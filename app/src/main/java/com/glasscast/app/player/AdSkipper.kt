@@ -26,9 +26,22 @@ object AdSkipper {
     /** The episode's guid and the breaks found in it. */
     val breaks: StateFlow<Pair<String, List<AdBreak>>> = _breaks.asStateFlow()
 
-    private val _skipped = MutableSharedFlow<String>(extraBufferCapacity = 4)
-    /** The guid of an episode whose ad was just skipped. No replay: a toast is for now or never. */
-    val skipped: SharedFlow<String> = _skipped.asSharedFlow()
+    /** An ad skipped: the episode, and where the break began (for Undo). */
+    data class Skip(val guid: String, val startMs: Long)
+
+    private val _skipped = MutableSharedFlow<Skip>(extraBufferCapacity = 4)
+    /** An ad just skipped. No replay: a toast is for now or never. */
+    val skipped: SharedFlow<Skip> = _skipped.asSharedFlow()
+
+    // Breaks someone chose to hear (Undo), by episode and start. Main thread.
+    private val allowed = HashSet<Pair<String, Long>>()
+
+    /** Undo: this break plays from now on (until the app is closed). */
+    fun allow(guid: String, startMs: Long) {
+        allowed += guid to startMs
+    }
+
+    internal fun isAllowed(guid: String, startMs: Long): Boolean = (guid to startMs) in allowed
 
     // Main thread only (the service's effects scope).
     private val cache = object : LinkedHashMap<String, List<AdBreak>>(16, 0.75f, true) {
@@ -36,21 +49,25 @@ object AdSkipper {
     }
     private var requested = ""
 
-    internal suspend fun load(episode: Episode) {
+    /**
+     * The episode's breaks: what its chapters and transcript say (AdFinder,
+     * fetched once and kept), plus [printed], the ones heard again in other
+     * episodes (AdPrints, 2.2), which can arrive while it plays.
+     */
+    internal suspend fun load(episode: Episode, printed: List<AdBreak> = emptyList()) {
         requested = episode.guid
         val key = episode.guid
-        cache[key]?.let {
-            _breaks.value = episode.guid to it
-            return
+        val found = cache[key] ?: run {
+            _breaks.value = episode.guid to printed
+            val read = withContext(Dispatchers.IO) { AdFinder.find(episode) }
+            cache[key] = read
+            read
         }
-        _breaks.value = episode.guid to emptyList()
-        val found = withContext(Dispatchers.IO) { AdFinder.find(episode) }
-        cache[key] = found
         // Another episode may have started while this one was being read.
-        if (requested == episode.guid) _breaks.value = episode.guid to found
+        if (requested == episode.guid) _breaks.value = episode.guid to (found + printed)
     }
 
-    internal fun announceSkip(guid: String) {
-        _skipped.tryEmit(guid)
+    internal fun announceSkip(guid: String, startMs: Long) {
+        _skipped.tryEmit(Skip(guid, startMs))
     }
 }

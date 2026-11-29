@@ -31,6 +31,7 @@ import kotlin.math.PI
 import kotlin.math.roundToInt
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -70,7 +71,7 @@ import com.glasscast.app.data.Feed
 import dev.chrisbanes.haze.HazeState
 
 /**
- * The now-playing chrome, as one element that changes shape — Cider's move.
+ * The now-playing chrome, as one element that changes shape.
  *
  * Scrolling down, the card shrinks toward its right end until only the cover
  * is left, then drops into the space beside the tab bar and becomes the
@@ -103,17 +104,19 @@ fun MiniPlayer(
     barBounds: () -> Rect?,
     onPlayPause: () -> Unit,
     onOpen: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** The progress line as a wave (Settings › Player, 2.3). */
+    waveLine: Boolean = true
 ) {
     val haptics = rememberHaptics()
     val art = episode.imageUrl.ifBlank { feed?.imageUrl.orEmpty() }
     val (colors, _) = rememberArtworkColors(art)
 
-    // Cider's card: solid, dark in both themes, in the cover's own hue.
+    // The card: solid, dark in both themes, in the cover's own hue.
     val surface by animateColorAsState(colors.chromeSurface, tween(600), label = "miniSurface")
     val button by animateColorAsState(colors.chromeButton, tween(600), label = "miniButton")
 
-    // The card's own pair. Over a light page, Cider's: the dark surface, with
+    // The card's own pair. Over a light page, the dark surface, with
     // the cover's pale tone on the play button and the progress line. Over a
     // dark page that dark card sank into it, so the card swaps them: a pale
     // card, the dark tone on the button. [pale] says how far it has swapped
@@ -167,6 +170,14 @@ fun MiniPlayer(
             .drawWithContent {
                 val p = collapse.value.coerceIn(0f, 1f)
                 val f = m.frame(p, size.width, barBounds(), selfBounds)
+                // Where the player closes on (see MiniHome).
+                selfBounds?.let { s ->
+                    MiniHome.card = f.rect.translate(s.topLeft)
+                    MiniHome.art = f.art.translate(s.topLeft)
+                    MiniHome.corner = f.radius
+                    MiniHome.color = cardBg
+                    MiniHome.solid = f.bgAlpha >= 0.999f
+                }
                 if (tokens != null && pigment != null) {
                     // The card's ground: drawn at the card's resting size and
                     // gone a third of the way into the collapse, so the
@@ -319,7 +330,7 @@ fun MiniPlayer(
                     Spacer(Modifier.height(5.dp))
                     WavySlider(
                         progress = progress,
-                        playing = isPlaying,
+                        playing = isPlaying && waveLine,
                         color = cardAccent,
                         enabled = false,
                         height = 8.dp,
@@ -585,16 +596,24 @@ internal class SteadyPlaying(initial: Boolean) {
     var value by mutableStateOf(initial)
         internal set
     internal var pressedAt = 0L
+    internal var presses by androidx.compose.runtime.mutableIntStateOf(0)
 
     /** The button was pressed: show the other state now. */
     fun pressed() {
         pressedAt = android.os.SystemClock.uptimeMillis()
         value = !value
+        presses++
     }
 }
 
+/**
+ * [loading], when given: whether the player is still loading what was asked
+ * for. Then a press the player never answers (nothing to play, an error)
+ * shows what's really happening after a moment, instead of staying on the
+ * state the press showed.
+ */
 @Composable
-internal fun rememberSteadyPlaying(isPlaying: Boolean): SteadyPlaying {
+internal fun rememberSteadyPlaying(isPlaying: Boolean, loading: Boolean? = null): SteadyPlaying {
     val steady = remember { SteadyPlaying(isPlaying) }
     androidx.compose.runtime.LaunchedEffect(isPlaying) {
         val justPressed = android.os.SystemClock.uptimeMillis() - steady.pressedAt < 1_500
@@ -603,6 +622,16 @@ internal fun rememberSteadyPlaying(isPlaying: Boolean): SteadyPlaying {
         } else {
             kotlinx.coroutines.delay(450)
             steady.value = false
+        }
+    }
+    if (loading != null) {
+        val latest by androidx.compose.runtime.rememberUpdatedState(isPlaying)
+        val stillLoading by androidx.compose.runtime.rememberUpdatedState(loading)
+        androidx.compose.runtime.LaunchedEffect(steady.presses) {
+            if (steady.presses == 0) return@LaunchedEffect
+            kotlinx.coroutines.delay(1_500)
+            while (stillLoading) kotlinx.coroutines.delay(250)
+            steady.value = latest
         }
     }
     return steady

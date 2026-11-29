@@ -1,6 +1,8 @@
 package com.glasscast.app.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -17,12 +19,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.QueueMusic
-import androidx.compose.material.icons.filled.QueuePlayNext
-import androidx.compose.material.icons.filled.RemoveCircleOutline
-import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -34,9 +30,6 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.DownloadForOffline
 import androidx.compose.material.icons.outlined.LibraryAddCheck
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -52,9 +45,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.glasscast.app.data.Episode
 import com.glasscast.app.data.EpisodeSort
 import com.glasscast.app.data.FeedStore
 import com.glasscast.app.data.Settings
@@ -275,211 +266,111 @@ fun SleepSheet(
  * on the way in, and neither job read as the primary one.
  */
 @OptIn(ExperimentalMaterial3Api::class)
+/**
+ * Add by RSS (2.3): a tray like the ⋯ menus, growing out of Library's +
+ * (under it, as it's at the top), with the feed's address to paste in a
+ * field of the tray's own tile and Add as its one button.
+ */
 @Composable
-fun AddFeedSheet(store: FeedStore, onDismiss: () -> Unit) {
+fun AddFeedPanel(expanded: Boolean, anchor: MenuAnchor?, store: FeedStore, onDismiss: () -> Unit) {
     val toast = LocalToast.current
     val scope = rememberCoroutineScope()
-    var url by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-
-    GlassSheet(
+    GlassPanel(
+        expanded = expanded,
         onDismiss = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        contentColor = MaterialTheme.colorScheme.onSurface
-    ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .imePadding()
-                .navigationBarsPadding()
-                .padding(horizontal = 24.dp)
-                .padding(bottom = 28.dp)
-        ) {
-            SheetLabel(tr("ADD BY URL"))
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = tr("Paste an RSS feed"),
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Spacer(Modifier.height(16.dp))
-
-            OutlinedTextField(
-                value = url,
-                onValueChange = { url = it; error = null },
-                singleLine = true,
-                placeholder = {
-                    Text(
-                        "https://example.com/feed.xml",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+        header = MenuHeader(tr("Paste an RSS feed"), tr("Add by RSS")),
+        anchor = anchor
+    ) { c ->
+        var url by remember { mutableStateOf("") }
+        var busy by remember { mutableStateOf(false) }
+        var error by remember { mutableStateOf<String?>(null) }
+        val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+        // The keyboard comes up as the tray settles: pasting is why it's open.
+        LaunchedEffect(Unit) {
+            delay(320)
+            runCatching { focus.requestFocus() }
+        }
+        fun add() {
+            if (busy || url.isBlank()) return
+            busy = true
+            error = null
+            scope.launch {
+                val reason = store.subscribe(url.trim())
+                busy = false
+                if (reason == null) {
+                    toast.show(
+                        tr("Added to library"),
+                        store.feeds.value.lastOrNull()?.imageUrl.orEmpty(),
+                        androidx.compose.material.icons.Icons.Outlined.LibraryAddCheck
                     )
-                },
-                textStyle = MaterialTheme.typography.bodyMedium,
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Uri,
-                    imeAction = ImeAction.Done
-                ),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = MaterialTheme.colorScheme.onSurface,
-                    unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
-                    focusedBorderColor = MaterialTheme.colorScheme.primary,
-                    unfocusedBorderColor = MaterialTheme.colorScheme.outline,
-                    cursorColor = MaterialTheme.colorScheme.primary
-                ),
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            error?.let {
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = it,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error
-                )
+                    onDismiss()
+                } else {
+                    error = reason
+                }
             }
-
-            Spacer(Modifier.height(18.dp))
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Pill(
-                    label = if (busy) "Adding…" else tr("Add"),
-                    active = true,
-                    onClick = {
-                        if (!busy && url.isNotBlank()) {
-                            busy = true
-                            error = null
-                            scope.launch {
-                                val reason = store.subscribe(url)
-                                busy = false
-                                if (reason == null) {
-                                    toast.show(
-                                        tr("Added to library"),
-                                        store.feeds.value.lastOrNull()?.imageUrl.orEmpty(),
-                                        androidx.compose.material.icons.Icons.Outlined.LibraryAddCheck
-                                    )
-                                    onDismiss()
-                                } else {
-                                    error = reason
-                                }
-                            }
-                        }
+        }
+        androidx.compose.foundation.text.BasicTextField(
+            value = url,
+            onValueChange = {
+                url = it
+                error = null
+            },
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.ink),
+            cursorBrush = androidx.compose.ui.graphics.SolidColor(c.accent),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { add() }),
+            modifier = Modifier
+                .fillMaxWidth()
+                .focusRequester(focus),
+            decorationBox = { field ->
+                androidx.compose.foundation.layout.Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(c.tile)
+                        .padding(horizontal = 18.dp, vertical = 16.dp)
+                ) {
+                    if (url.isEmpty()) {
+                        Text("https://example.com/feed.xml", style = MaterialTheme.typography.bodyLarge, color = c.muted, maxLines = 1)
                     }
-                )
-                if (busy) {
-                    Spacer(Modifier.size(12.dp))
-                    CircularProgressIndicator(
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp)
-                    )
+                    field()
                 }
             }
-
-            Spacer(Modifier.height(14.dp))
-            Text(
-                text = tr("Looking for a show by name? Use the Search tab."),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+        )
+        error?.let {
+            Spacer(Modifier.height(8.dp))
+            Text(text = it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }
-    }
-}
-
-/**
- * Long-press an episode anywhere and you get these. Apple puts them behind a
- * context menu; a sheet is the Material equivalent and is easier to hit
- * one-handed.
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun EpisodeActionsSheet(
-    episode: Episode,
-    queued: Boolean,
-    onPlay: () -> Unit,
-    onPlayNext: () -> Unit,
-    onAddToQueue: () -> Unit,
-    onRemoveFromQueue: () -> Unit,
-    onTogglePlayed: () -> Unit,
-    onDismiss: () -> Unit,
-    download: com.glasscast.app.data.DownloadEntry? = null,
-    onDownload: () -> Unit = {},
-    onRemoveDownload: () -> Unit = {}
-) {
-    val played = episode.effectivelyPlayed
-
-    GlassSheet(
-        onDismiss = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        contentColor = MaterialTheme.colorScheme.onSurface
-    ) {
-        Column(
+        Spacer(Modifier.height(10.dp))
+        val onAccent = if (c.accent.luminance() > 0.55f) Color(0xFF111114) else Color.White
+        Row(
             Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(bottom = 20.dp)
+                .height(54.dp)
+                .clip(RoundedCornerShape(percent = 50))
+                .background(if (url.isBlank()) c.tile else c.accent)
+                .clickable(enabled = url.isNotBlank() && !busy) { add() },
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(Modifier.padding(horizontal = 24.dp)) {
-                Text(
-                    text = episode.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(Modifier.height(14.dp))
+            if (busy) {
+                CircularProgressIndicator(strokeWidth = 2.dp, color = onAccent, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(10.dp))
             }
-
-            ActionRow(Icons.Filled.PlayArrow, tr("Play now")) { onPlay(); onDismiss() }
-            ActionRow(Icons.Filled.QueuePlayNext, tr("Play next")) { onPlayNext(); onDismiss() }
-            if (queued) {
-                ActionRow(Icons.Filled.RemoveCircleOutline, tr("Remove from Up Next")) {
-                    onRemoveFromQueue(); onDismiss()
-                }
-            } else {
-                ActionRow(Icons.Filled.QueueMusic, tr("Add to Up Next")) { onAddToQueue(); onDismiss() }
-            }
-            ActionRow(
-                if (played) Icons.Filled.UnfoldMore else Icons.Filled.CheckCircle,
-                if (played) tr("Mark as unplayed") else tr("Mark as played")
-            ) { onTogglePlayed(); onDismiss() }
-            when (download?.state) {
-                com.glasscast.app.data.DownloadState.DONE ->
-                    ActionRow(Icons.Outlined.DeleteOutline, tr("Remove download")) { onRemoveDownload(); onDismiss() }
-                com.glasscast.app.data.DownloadState.QUEUED, com.glasscast.app.data.DownloadState.RUNNING ->
-                    ActionRow(Icons.Outlined.Close, tr("Cancel download")) { onRemoveDownload(); onDismiss() }
-                else ->
-                    ActionRow(Icons.Outlined.DownloadForOffline, tr("Download")) { onDownload(); onDismiss() }
-            }
+            Text(
+                text = if (busy) tr("Adding…") else tr("Add"),
+                style = MaterialTheme.typography.titleMedium,
+                color = if (url.isBlank()) c.muted else onAccent
+            )
         }
-    }
-}
-
-@Composable
-private fun ActionRow(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    onClick: () -> Unit
-) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 24.dp, vertical = 15.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(21.dp)
-        )
-        Spacer(Modifier.size(16.dp))
+        Spacer(Modifier.height(12.dp))
         Text(
-            text = label,
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurface
+            text = tr("Looking for a show by name? Use the Search tab."),
+            style = MaterialTheme.typography.bodySmall,
+            color = c.muted,
+            modifier = Modifier.padding(horizontal = 4.dp)
         )
+        Spacer(Modifier.height(4.dp))
     }
 }

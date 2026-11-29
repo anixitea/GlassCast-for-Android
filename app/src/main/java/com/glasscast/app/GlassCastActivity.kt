@@ -89,6 +89,8 @@ class GlassCastActivity : ComponentActivity() {
                     ?: androidx.compose.ui.graphics.Color(customColor).takeIf { customColorOn }
 
             GlassCastTheme(themeMode, showAccent, look) {
+              // Menus about a show take its colors while dynamic color is on (2.3).
+              androidx.compose.runtime.CompositionLocalProvider(com.glasscast.app.ui.LocalDynamicColor provides dynamicColor) {
                 GlassCastRoot(
                     feedStore = app.feedStore,
                     imageStore = app.imageStore,
@@ -101,6 +103,7 @@ class GlassCastActivity : ComponentActivity() {
                     pendingShortcut = pendingShortcut,
                     onShortcutHandled = { app.pendingShortcut.value = null }
                 )
+              }
             }
             }
         }
@@ -150,10 +153,13 @@ class GlassCastActivity : ComponentActivity() {
         if (GOOGLE_SIGN_IN) lifecycleScope.launch(Dispatchers.IO) { app.account.syncSoon() }
         // New episodes as the app opens, at most every quarter hour.
         lifecycleScope.launch { runCatching { app.feedStore.refreshIfStale() } }
+        // Downloads past their time go (Settings › Downloads, 2.3).
+        lifecycleScope.launch(Dispatchers.IO) { runCatching { app.downloadCleanup.run() } }
     }
 
     override fun onStop() {
         if (GOOGLE_SIGN_IN) lifecycleScope.launch(Dispatchers.IO) { app.account.syncSoon() }
+        lifecycleScope.launch(Dispatchers.IO) { runCatching { app.downloadCleanup.run() } }
         super.onStop()
     }
 

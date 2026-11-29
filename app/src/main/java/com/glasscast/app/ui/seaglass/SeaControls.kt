@@ -21,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.IntOffset
@@ -148,8 +149,16 @@ fun Modifier.chromePill(
     return if (tokens != null) {
         this.seaGlass(pigment = tokens.fog, recipe = GlassRecipe.Quiet, seed = seed, dark = tokens.dark)
     } else if (liquid != null && backdrop != null) {
-        // Real glass over the page it floats on.
+        // Real glass over the page it floats on, with some body of its own
+        // (2.3): over a plain page it refracted only the page's own color
+        // and all but vanished until something scrolled under it.
         with(com.glasscast.app.ui.liquid.GlassPill) { this@chromePill.lens(backdrop, liquid.dark) }
+            .drawBehind {
+                drawRoundRect(
+                    if (liquid.dark) Color(0xFF2C2C2E).copy(alpha = 0.55f) else Color.White.copy(alpha = 0.62f),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2f)
+                )
+            }
             .clip(CircleShape)
     } else if (liquid != null) {
         // A page's own bar buttons sit inside the page, so they can't refract

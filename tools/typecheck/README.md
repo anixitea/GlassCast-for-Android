@@ -38,7 +38,9 @@ Into `$TC_JARS/cp/`: android.jar (android-35), and the classes.jar of each
 - palette 1.0.0, media 1.7.0, work-runtime 2.9.1, profileinstaller 1.3.1
 - haze 1.3.1 and haze-materials 1.3.1
 - kotlin-stdlib 2.0.21, kotlinx-coroutines-core and -android 1.9.0, guava
-  (with listenablefuture)
+  (with listenablefuture and failureaccess; without failureaccess,
+  SettableFuture in AutoLibrary fails with "cannot access
+  InternalFutureFailureAccess")
 
 Into `$TC_JARS/extra/` (Cast; also on the classpath): media3-cast 1.5.1,
 play-services-cast, play-services-cast-framework 21.5.0, play-services-base,

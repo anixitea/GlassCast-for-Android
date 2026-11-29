@@ -136,6 +136,7 @@ ADD BY URL || URL로 추가 || PER URL HINZUFÜGEN || AÑADIR POR URL || TOEVOEG
 Paste an RSS feed || RSS 피드 붙여 넣기 || RSS-Feed einfügen || Pegar un feed RSS || Plak een RSS-feed
 Add this feed || 이 피드 추가 || Diesen Feed hinzufügen || Añadir este feed || Deze feed toevoegen
 Add || 추가 || Hinzufügen || Añadir || Toevoegen
+Adding… || 추가 중… || Wird hinzugefügt … || Añadiendo… || Toevoegen…
 Add all || 모두 추가 || Alle hinzufügen || Añadir todos || Alles toevoegen
 Refresh || 새로고침 || Aktualisieren || Actualizar || Vernieuwen
 Refreshing… || 새로고침 중… || Wird aktualisiert … || Actualizando… || Vernieuwen…
@@ -146,6 +147,7 @@ Opening… || 여는 중… || Wird geöffnet … || Abriendo… || Openen…
 Loading… || 불러오는 중… || Wird geladen … || Cargando… || Laden…
 Recently updated || 최근 업데이트순 || Zuletzt aktualisiert || Actualizados recientemente || Recent bijgewerkt
 Recently played || 최근 재생순 || Zuletzt gespielt || Reproducidos recientemente || Recent afgespeeld
+A to Z || 이름순 || A bis Z || De la A a la Z || A tot Z
 SHOW ORDER || 프로그램 정렬 || SENDUNGEN SORTIEREN || ORDEN DE PROGRAMAS || VOLGORDE PROGRAMMA'S
 SKIP BUTTONS || 건너뛰기 버튼 || SPRUNGTASTEN || BOTONES DE SALTO || SPRINGKNOPPEN
 {0} seconds || {0}초 || {0} Sekunden || {0} segundos || {0} seconden
@@ -343,3 +345,108 @@ Prism || 프리즘 || Prisma || Prisma || Prisma
 Clear Glass || 클리어 글라스 || Klarglas || Vidrio claro || Helder glas
 Home || 홈 || Start || Inicio || Home
 Episodes || 에피소드 || Folgen || Episodios || Afleveringen
+1 show || 프로그램 1개 || 1 Sendung || 1 programa || 1 programma
+Folder name || 폴더 이름 || Ordnername || Nombre de la carpeta || Mapnaam
+Folder options || 폴더 옵션 || Ordneroptionen || Opciones de carpeta || Mapopties
+Move to folder || 폴더로 이동 || In Ordner verschieben || Mover a carpeta || Naar map verplaatsen
+No folder || 폴더 없음 || Kein Ordner || Sin carpeta || Geen map
+New folder || 새 폴더 || Neuer Ordner || Nueva carpeta || Nieuwe map
+Moved to {0} || {0}(으)로 이동했습니다 || In {0} verschoben || Movido a {0} || Verplaatst naar {0}
+Removed from {0} || {0}에서 뺐습니다 || Aus {0} entfernt || Quitado de {0} || Uit {0} gehaald
+Create || 만들기 || Erstellen || Crear || Maken
+Rename || 이름 변경 || Umbenennen || Cambiar nombre || Naam wijzigen
+Rename folder || 폴더 이름 변경 || Ordner umbenennen || Cambiar nombre de la carpeta || Map hernoemen
+Save || 저장 || Sichern || Guardar || Bewaren
+Ungroup || 폴더 해제 || Auflösen || Desagrupar || Groepering opheffen
+Ungrouped {0} || {0} 폴더를 해제했습니다 || {0} aufgelöst || {0} desagrupada || {0} opgeheven
+Grid size || 격자 크기 || Rastergröße || Tamaño de la cuadrícula || Rastergrootte
+Large || 크게 || Groß || Grande || Groot
+Small || 작게 || Klein || Pequeño || Klein
+Mark this and older as played || 이 에피소드와 이전 에피소드 재생됨으로 표시 || Diese und ältere als gespielt markieren || Marcar este y anteriores como reproducidos || Deze en oudere als afgespeeld markeren
+Marked {0} as played || {0}개를 재생됨으로 표시했습니다 || {0} als gespielt markiert || {0} marcados como reproducidos || {0} als afgespeeld gemarkeerd
+Heard before || 이미 들은 에피소드 || Schon gehört || Ya escuchado || Al gehoord
+Not heard before || 들은 적 없음 || Nicht gehört || No lo he escuchado || Niet eerder gehoord
+Not the same || 다른 에피소드예요 || Nicht dieselbe || No es el mismo || Niet dezelfde
+You played this on {0} || {0}에 재생했습니다 || Gespielt am {0} || Lo reprodujiste el {0} || Afgespeeld op {0}
+You've played this before || 전에 재생한 적이 있습니다 || Schon einmal gespielt || Ya lo reprodujiste || Eerder afgespeeld
+No matches || 일치하는 항목 없음 || Keine Treffer || Sin resultados || Geen resultaten
+Search your history || 기록 검색 || Verlauf durchsuchen || Buscar en tu historial || Geschiedenis doorzoeken
+This week || 이번 주 || Diese Woche || Esta semana || Deze week
+a day, on average || 하루 평균 || pro Tag im Schnitt || al día, de media || per dag, gemiddeld
+saved by speed and Skip silence || 속도와 무음 건너뛰기로 절약 || gespart durch Tempo und Stille überspringen || ahorrado con velocidad y Omitir silencios || bespaard met snelheid en Stiltes overslaan
+most played || 가장 많이 들음 || am meisten gehört || lo más escuchado || meest beluisterd
+Mark what's already out as played || 이미 나온 에피소드는 재생됨으로 표시 || Bereits erschienene als gespielt markieren || Marcar lo ya publicado como reproducido || Wat al uit is als afgespeeld markeren
+Choose cover || 커버 선택 || Cover auswählen || Elegir portada || Omslag kiezen
+Remove cover || 커버 제거 || Cover entfernen || Quitar portada || Omslag verwijderen
+Cover set || 커버를 설정했습니다 || Cover festgelegt || Portada lista || Omslag ingesteld
+Couldn't use that picture || 이 사진은 사용할 수 없습니다 || Dieses Bild geht nicht || No se pudo usar esa imagen || Die afbeelding werkt niet
+Undo || 실행 취소 || Rückgängig || Deshacer || Ongedaan maken
+Unplayed counts || 안 들은 에피소드 수 || Anzahl ungehörter Folgen || Episodios sin escuchar || Aantal niet beluisterd
+UNPLAYED COUNTS || 안 들은 에피소드 수 || ANZAHL UNGEHÖRTER FOLGEN || EPISODIOS SIN ESCUCHAR || AANTAL NIET BELUISTERD
+No downloaded episodes || 다운로드한 에피소드 없음 || Keine geladenen Folgen || No hay episodios descargados || Geen gedownloade afleveringen
+1 episode checked || 에피소드 1개 확인함 || 1 Folge geprüft || 1 episodio revisado || 1 aflevering gecontroleerd
+{0} episodes checked || 에피소드 {0}개 확인함 || {0} Folgen geprüft || {0} episodios revisados || {0} afleveringen gecontroleerd
+1 ad found || 광고 1개 찾음 || 1 Werbespot gefunden || 1 anuncio encontrado || 1 advertentie gevonden
+{0} ads found || 광고 {0}개 찾음 || {0} Werbespots gefunden || {0} anuncios encontrados || {0} advertenties gevonden
+{0} waiting || {0}개 대기 중 || {0} wartend || {0} en espera || {0} wachtend
+# 2.3
+Go to show || 프로그램으로 이동 || Zur Sendung || Ir al programa || Naar programma
+Downloaded only || 다운로드한 항목만 || Nur geladene || Solo descargados || Alleen gedownload
+PLAYER || 플레이어 || PLAYER || REPRODUCTOR || SPELER
+Wave line || 물결 진행선 || Wellenlinie || Línea ondulada || Golflijn
+Full-screen cover || 전체 화면 커버 || Cover im Vollbild || Portada a pantalla completa || Omslag op volledig scherm
+DOWNLOADS || 다운로드 || DOWNLOADS || DESCARGAS || DOWNLOADS
+Delete played downloads || 재생한 다운로드 삭제 || Gehörte Downloads löschen || Eliminar descargas reproducidas || Afgespeelde downloads verwijderen
+Delete old downloads || 오래된 다운로드 삭제 || Alte Downloads löschen || Eliminar descargas antiguas || Oude downloads verwijderen
+Never || 안 함 || Nie || Nunca || Nooit
+Right away || 바로 || Sofort || Enseguida || Meteen
+After a day || 하루 후 || Nach einem Tag || Después de un día || Na een dag
+After a week || 1주 후 || Nach einer Woche || Después de una semana || Na een week
+After two weeks || 2주 후 || Nach zwei Wochen || Después de dos semanas || Na twee weken
+After a month || 한 달 후 || Nach einem Monat || Después de un mes || Na een maand
+no longer in your library || 보관함에 더 이상 없음 || nicht mehr in der Mediathek || ya no está en tu biblioteca || niet meer in je bibliotheek
+You might also like || 이런 프로그램도 좋아할 거예요 || Das könnte dir auch gefallen || También te puede gustar || Misschien vind je dit ook leuk
+See all {0} episodes || 에피소드 {0}개 모두 보기 || Alle {0} Folgen ansehen || Ver los {0} episodios || Alle {0} afleveringen bekijken
+See all || 모두 보기 || Alle ansehen || Ver todo || Alles bekijken
+Week || 주 || Woche || Semana || Week
+Month || 월 || Monat || Mes || Maand
+Year || 연 || Jahr || Año || Jaar
+THIS WEEK || 이번 주 || DIESE WOCHE || ESTA SEMANA || DEZE WEEK
+THIS MONTH || 이번 달 || DIESEN MONAT || ESTE MES || DEZE MAAND
+THIS YEAR || 올해 || DIESES JAHR || ESTE AÑO || DIT JAAR
+{0} saved || {0} 절약 || {0} gespart || {0} ahorrados || {0} bespaard
+{0} a day, on average || 하루 평균 {0} || Im Schnitt {0} am Tag || {0} al día de media || Gemiddeld {0} per dag
+Later || 이후 || Später || Después || Later
+MOST PLAYED || 가장 많이 들음 || AM MEISTEN GEHÖRT || LO MÁS ESCUCHADO || MEEST BELUISTERD
+Welcome tour || 시작 안내 || Einführung || Recorrido de bienvenida || Rondleiding
+Skip tour || 건너뛰기 || Überspringen || Omitir || Overslaan
+Continue || 계속 || Weiter || Continuar || Doorgaan
+Get started || 시작하기 || Los geht's || Empezar || Aan de slag
+Find shows || 프로그램 찾기 || Sendungen finden || Buscar programas || Programma's zoeken
+Import OPML || OPML 가져오기 || OPML importieren || Importar OPML || OPML importeren
+Welcome to GlassCast || GlassCast에 오신 것을 환영합니다 || Willkommen bei GlassCast || Te damos la bienvenida a GlassCast || Welkom bij GlassCast
+Bring your shows || 프로그램 가져오기 || Bring deine Sendungen mit || Trae tus programas || Neem je programma's mee
+Swipe, hold, ⋯ || 밀기, 길게 누르기, ⋯ || Wischen, halten, ⋯ || Desliza, mantén, ⋯ || Vegen, vasthouden, ⋯
+On every screen you own || 가진 모든 화면에서 || Auf all deinen Bildschirmen || En todas tus pantallas || Op al je schermen
+Podcasts that look and feel as good as they sound. || 듣는 만큼 보기에도 좋은 팟캐스트. || Podcasts, die so gut aussehen, wie sie klingen. || Pódcasts que se ven tan bien como suenan. || Podcasts die er net zo goed uitzien als ze klinken.
+Search for any show, or bring everything from your old app with an OPML file. || 원하는 프로그램을 검색하거나, 쓰던 앱에서 OPML 파일로 전부 가져오세요. || Such nach jeder Sendung oder bring alles aus deiner alten App mit einer OPML-Datei mit. || Busca cualquier programa o trae todo desde tu app anterior con un archivo OPML. || Zoek een programma, of neem alles mee uit je oude app met een OPML-bestand.
+Swipe an episode left for Up Next, right to mark it played. Tap ⋯ or hold it for the rest. || 에피소드를 왼쪽으로 밀면 다음 재생에, 오른쪽으로 밀면 재생함으로 표시됩니다. 나머지는 ⋯를 누르거나 길게 누르세요. || Wisch eine Folge nach links für „Als Nächstes“, nach rechts, um sie als gespielt zu markieren. Für alles andere tippe auf ⋯ oder halte sie. || Desliza un episodio a la izquierda para A continuación y a la derecha para marcarlo como reproducido. Para lo demás, toca ⋯ o mantenlo pulsado. || Veeg een aflevering naar links voor Hierna, naar rechts om hem als afgespeeld te markeren. Tik op ⋯ of houd hem vast voor de rest.
+GlassCast learns the ads that repeat across your downloads and skips them. It all happens on your phone. || GlassCast는 다운로드한 에피소드에서 반복되는 광고를 익혀 건너뜁니다. 모든 것은 휴대폰 안에서 이뤄집니다. || GlassCast lernt die Werbung, die sich in deinen Downloads wiederholt, und überspringt sie. Alles passiert auf deinem Handy. || GlassCast aprende los anuncios que se repiten en tus descargas y los salta. Todo ocurre en tu teléfono. || GlassCast leert de advertenties die terugkomen in je downloads en slaat ze over. Alles gebeurt op je telefoon.
+Sign in with Google and your shows, progress and history follow you to your other phones and your TV. || Google로 로그인하면 프로그램, 재생 위치, 청취 기록이 다른 휴대폰과 TV에서도 이어집니다. || Melde dich mit Google an, und deine Sendungen, dein Fortschritt und dein Verlauf folgen dir auf deine anderen Handys und deinen Fernseher. || Inicia sesión con Google y tus programas, tu progreso y tu historial te siguen a tus otros teléfonos y a tu tele. || Log in met Google en je programma's, voortgang en geschiedenis gaan mee naar je andere telefoons en je tv.
+Play later || 나중에 재생 || Später abspielen || Reproducir después || Later afspelen
+Keep playing this show || 이 프로그램 계속 재생 || Diese Sendung weiterspielen || Seguir con este programa || Dit programma blijven afspelen
+Scroll by date || 날짜로 스크롤 || Nach Datum scrollen || Desplazar por fecha || Scrollen op datum
+Shuffle || 셔플 || Zufällig || Aleatorio || Willekeurig
+Bookmark || 북마크 || Lesezeichen || Marcador || Bladwijzer
+Move up || 위로 이동 || Nach oben || Subir || Omhoog
+Move down || 아래로 이동 || Nach unten || Bajar || Omlaag
+Swipe an episode || 에피소드를 밀어 보세요 || Wisch eine Folge || Desliza un episodio || Veeg een aflevering
+Left adds it to Up Next. Right marks it played. || 왼쪽으로 밀면 다음 재생에 추가되고, 오른쪽으로 밀면 재생함으로 표시됩니다. || Nach links kommt sie zu „Als Nächstes“, nach rechts wird sie als gespielt markiert. || A la izquierda va a A continuación; a la derecha se marca como reproducido. || Naar links gaat hij naar Hierna, naar rechts markeer je hem als afgespeeld.
+Tap the ⋯ || ⋯를 눌러 보세요 || Tippe auf ⋯ || Toca el ⋯ || Tik op ⋯
+Every episode, show and cover has one. Tap it, or hold the thing itself, and everything you can do with it is right there. || 모든 에피소드와 프로그램, 커버에 하나씩 있어요. 누르거나 그 항목을 길게 누르면 할 수 있는 모든 것이 바로 나타납니다. || Jede Folge, jede Sendung und jedes Cover hat eins. Tippe darauf oder halte das Element selbst, und alles, was du damit tun kannst, ist direkt da. || Cada episodio, programa y portada tiene uno. Tócalo, o mantén pulsado el elemento, y todo lo que puedes hacer con él está ahí. || Elke aflevering, show en cover heeft er een. Tik erop, of houd het ding zelf vast, en alles wat je ermee kunt doen staat klaar.
+Pick a look || 룩 고르기 || Wähle einen Look || Elige un estilo || Kies een stijl
+Rings on the Water || 물 위의 물결 || Ringe auf dem Wasser || Ondas en el agua || Kringen op het water
+The Tide Hour || 물때의 시간 || Die Gezeitenstunde || La hora de la marea || Het getijdenuur
+Three looks for the whole app. Change it any time in Settings. || 앱 전체에 적용되는 세 가지 룩이에요. 설정에서 언제든지 바꿀 수 있어요. || Drei Looks für die ganze App. Du kannst ihn jederzeit in den Einstellungen ändern. || Tres estilos para toda la app. Cámbialo cuando quieras en Ajustes. || Drie stijlen voor de hele app. Je kunt hem altijd wijzigen in Instellingen.
+The app takes on the colors of what's playing. Try a cover. || 앱이 재생 중인 콘텐츠의 색을 입어요. 커버를 눌러 보세요. || Die App nimmt die Farben dessen an, was gerade läuft. Probier ein Cover aus. || La app toma los colores de lo que suena. Prueba una portada. || De app neemt de kleuren aan van wat er speelt. Probeer een cover.
+View changelog || 변경 사항 보기 || Änderungen ansehen || Ver novedades || Wijzigingen bekijken

@@ -29,9 +29,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Refresh
@@ -97,14 +97,46 @@ fun SubscriptionsScreen(
     continueListening: List<com.glasscast.app.data.Episode> = emptyList(),
     feedFor: (com.glasscast.app.data.Episode) -> Feed? = { null },
     onResume: (com.glasscast.app.data.Episode) -> Unit = {},
-    onEpisodeActions: (com.glasscast.app.data.Episode) -> Unit = {},
-    onOpenHistory: () -> Unit = {}
+    onOpenHistory: () -> Unit = {},
+    /** Episodes not yet played on a show's cover (unplayedCount). */
+    unplayed: (Feed) -> Int = { 0 },
+    gridSize: com.glasscast.app.data.GridSize = com.glasscast.app.data.GridSize.LARGE,
+    onGridSize: (com.glasscast.app.data.GridSize) -> Unit = {},
+    /** A show's long-press: Move to folder, Unsubscribe. */
+    onShowActions: (Feed) -> Unit = {},
+    /** A folder's long-press: Rename, Ungroup. */
+    onFolderActions: (String) -> Unit = {},
+    /** Opens a folder, out of the point (a fraction of this page) its tile is at. */
+    onOpenFolder: (String, androidx.compose.ui.graphics.TransformOrigin) -> Unit = { _, _ -> },
+    /** A folder's own cover (FolderArt), or blank. */
+    folderCover: (String) -> String = { "" }
 ) {
     val scope = rememberCoroutineScope()
     val gridState = rememberLazyGridState()
 
     var showAdd by remember { mutableStateOf(false) }
-    var pendingDelete by remember { mutableStateOf<Feed?>(null) }
+    // Add by RSS grows out of the + in the bar (2.3).
+    val addFrom = rememberMenuAnchor()
+
+    // The grid as tiles: shows, and folders where their first show falls.
+    val items = remember(feeds) { libraryItems(feeds) }
+    val morph = rememberGridMorph(gridSize)
+    val small = morph.shown == com.glasscast.app.data.GridSize.SMALL
+    // Where this page is, for turning a folder tile's center into a point on
+    // it. Not state: read only at the moment of a tap.
+    val page = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
+    fun originOf(center: Offset): androidx.compose.ui.graphics.TransformOrigin {
+        val c = page[0]?.takeIf { it.isAttached }
+        if (c == null || center == Offset.Unspecified || c.size.width == 0 || c.size.height == 0) {
+            return androidx.compose.ui.graphics.TransformOrigin.Center
+        }
+        // The page sits still when a tile is tapped, so this is just a shift.
+        val local = center - c.localToRoot(Offset.Zero)
+        return androidx.compose.ui.graphics.TransformOrigin(
+            (local.x / c.size.width).coerceIn(0f, 1f),
+            (local.y / c.size.height).coerceIn(0f, 1f)
+        )
+    }
 
     val haptics = rememberHaptics()
 
@@ -148,7 +180,9 @@ fun SubscriptionsScreen(
             scope.launch { store.refreshAll() }
         },
         state = pullState,
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .onGloballyPositioned { page[0] = it },
         indicator = {
             CookieRefreshIndicator(
                 state = pullState,
@@ -161,19 +195,22 @@ fun SubscriptionsScreen(
     ) {
 
         LazyVerticalGrid(
-            // As many columns as fit at 160dp or more: two on a phone, as
-            // before; four or five on a tablet instead of two giant covers.
-            columns = GridCells.Adaptive(minSize = 160.dp),
+            // As many columns as fit at the grid size's width or more. Large:
+            // two on a phone, as before, four or five on a tablet. Small:
+            // three on a phone, more on a foldable or tablet.
+            columns = GridCells.Adaptive(minSize = morph.shown.cell()),
             state = gridState,
             modifier = Modifier
                 .fillMaxSize()
+                .measuredBy(morph)
+                .pinchToResize(gridSize, onGridSize)
                 // Frosted Glass: recorded for the bar buttons' glass.
                 .liquidBackdrop(pageGlass),
             contentPadding = PaddingValues(
                 start = 20.dp, end = 20.dp, bottom = bottomInset + 24.dp
             ),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+            horizontalArrangement = Arrangement.spacedBy(morph.shown.columnGap()),
+            verticalArrangement = Arrangement.spacedBy(morph.shown.rowGap())
         ) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Column {
@@ -201,8 +238,7 @@ fun SubscriptionsScreen(
                     ContinueListeningRow(
                         episodes = continueListening,
                         feedFor = feedFor,
-                        onResume = onResume,
-                        onEpisodeActions = onEpisodeActions
+                        onResume = onResume
                     )
                 }
             }
@@ -213,12 +249,36 @@ fun SubscriptionsScreen(
                 }
             }
 
-            items(feeds, key = { it.url }, contentType = { "show" }) { feed ->
-                ShowTile(
-                    feed = feed,
-                    onClick = { onOpenFeed(feed) },
-                    onLongClick = { pendingDelete = feed }
-                )
+            items(
+                items,
+                key = { it.key },
+                contentType = { if (it is LibraryItem.Folder) "folder" else "show" }
+            ) { item ->
+                // Every tile moves to its new place rather than jumping: a show
+                // leaving for a folder fades while the others close the gap.
+                val tile = Modifier
+                    .animateItem(fadeInSpec = tileFadeIn(), placementSpec = tilePlacement(), fadeOutSpec = tileFadeOut())
+                    .morphing(morph)
+                when (item) {
+                    is LibraryItem.Show -> LibraryShowTile(
+                        feed = item.feed,
+                        unplayed = unplayed(item.feed),
+                        small = small,
+                        onClick = { onOpenFeed(item.feed) },
+                        onLongClick = { onShowActions(item.feed) },
+                        modifier = tile
+                    )
+                    is LibraryItem.Folder -> FolderTile(
+                        name = item.name,
+                        feeds = item.feeds,
+                        unplayed = item.feeds.sumOf { unplayed(it) },
+                        small = small,
+                        coverUrl = folderCover(item.name),
+                        onClick = { center -> onOpenFolder(item.name, originOf(center)) },
+                        onLongClick = { onFolderActions(item.name) },
+                        modifier = tile
+                    )
+                }
             }
         }
 
@@ -236,9 +296,9 @@ fun SubscriptionsScreen(
         )
 
         /*
-         * The bar, as Cider draws it: controls sit in pills rather than
+         * The bar: controls sit in pills rather than
          * straight on the content, so they read over any cover scrolling
-         * beneath. Left, the title pill — Cider's "Home" — which arrives only
+         * beneath. Left, the title pill, which arrives only
          * once the big "Podcasts" heading has scrolled away (the two used to
          * overlap mid-scroll). Right, the icons, always in their pill.
          */
@@ -288,41 +348,30 @@ fun SubscriptionsScreen(
                 BarButton(Icons.Filled.Refresh, tr("Refresh all"), spinning = refreshing) {
                     scope.launch { store.refreshAll() }
                 }
-                BarButton(Icons.Filled.Add, tr("Add by RSS")) { showAdd = true }
+                BarButton(Icons.Filled.Add, tr("Add by RSS"), modifier = Modifier.menuAnchor(addFrom)) { showAdd = true }
             }
         }
     }
 
-    if (showAdd) {
-        AddFeedSheet(
-            store = store,
-            onDismiss = { showAdd = false }
-        )
-    }
+    AddFeedPanel(
+        expanded = showAdd,
+        anchor = addFrom,
+        store = store,
+        onDismiss = { showAdd = false }
+    )
 
-    pendingDelete?.let { feed ->
-        ConfirmSheet(
-            artUrl = feed.imageUrl,
-            title = feed.title,
-            subtitle = feed.author,
-            meta = store.episodesFor(feed.url).size.takeIf { it > 0 }?.let { tr("{0} EPISODES", it) },
-            action = tr("Unsubscribe"),
-            icon = Icons.Outlined.DeleteOutline,
-            onConfirm = { scope.launch { store.unsubscribe(feed) } },
-            onDismiss = { pendingDelete = null }
-        )
-    }
 }
 
 @Composable
-private fun BarButton(
+internal fun BarButton(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     description: String,
     spinning: Boolean = false,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     Box(
-        Modifier
+        modifier
             .size(40.dp)
             .clip(CircleShape)
             .clickable(onClick = onClick),
@@ -345,50 +394,6 @@ private fun BarButton(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun ShowTile(
-    feed: Feed,
-    onClick: () -> Unit,
-    onLongClick: () -> Unit
-) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-    ) {
-        // Sea Glass: rounder covers, each lying in a pool of its own color,
-        // and the show's name in the serif.
-        val sea = com.glasscast.app.ui.seaglass.LocalSea.current != null
-        // 18dp in every look: about a ninth of the cover, the same share as
-        // Discover's covers (16dp on 148dp). 12dp read as nearly square.
-        Artwork(
-            url = feed.imageUrl,
-            sizeDp = 180.dp,
-            corner = 18.dp,
-            fill = true,
-            modifier = Modifier.seaCoverPool(feed.imageUrl, 18.dp, strength = 0.9f)
-        )
-        Spacer(Modifier.height(if (sea) 12.dp else 9.dp))
-        Text(
-            text = feed.title,
-            style = com.glasscast.app.ui.seaglass.rowTitleStyle(),
-            color = MaterialTheme.colorScheme.onBackground,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
-        if (feed.author.isNotBlank()) {
-            Text(
-                text = feed.author,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
 /**
  * Continue Listening, at the top of Library, laid out the way Apple Music
  * lays out a shelf of songs: columns of three rows that page sideways, the
@@ -402,11 +407,11 @@ private fun ShowTile(
 private fun ContinueListeningRow(
     episodes: List<com.glasscast.app.data.Episode>,
     feedFor: (com.glasscast.app.data.Episode) -> Feed?,
-    onResume: (com.glasscast.app.data.Episode) -> Unit,
-    onEpisodeActions: (com.glasscast.app.data.Episode) -> Unit
+    onResume: (com.glasscast.app.data.Episode) -> Unit
 ) {
     val sea = com.glasscast.app.ui.seaglass.LocalSea.current != null
     val haptics = rememberHaptics()
+    val menus = episodeMenuAvailable()
     val columns = remember(episodes) { episodes.chunked(3) }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     val corner = if (sea) 12.dp else 10.dp
@@ -446,18 +451,45 @@ private fun ContinueListeningRow(
             ) {
                 items(columns.size, key = { "continue-col:" + columns[it].first().guid }) { c ->
                     Column(Modifier.width(columnWidth)) {
+                        // Each row's anchor up front, so the line between two
+                        // rows can see whether either is being held.
+                        val anchors = List(columns[c].size) { rememberMenuAnchor() }
                         columns[c].forEachIndexed { i, episode ->
                             val feed = feedFor(episode)
                             val art = episode.imageUrl.ifBlank { feed?.imageUrl.orEmpty() }
                             val left = (episode.durationMs - episode.positionMs).coerceAtLeast(0L)
+                            // Its menu, from its ⋯ or by holding the row (2.4),
+                            // the row swelling and lifting as it opens.
+                            var menuOpen by remember { mutableStateOf(false) }
+                            var held by remember { mutableStateOf(false) }
+                            val row = anchors[i]
                             Row(
                                 Modifier
                                     .fillMaxWidth()
                                     .height(86.dp)
-                                    .clickable {
-                                        haptics.play(Haptic.Resume)
-                                        onResume(episode)
-                                    },
+                                    // Held, it lifts as a card with as much page
+                                    // left of the cover as right of the ⋯: the row
+                                    // reaches that far out past the cover (it
+                                    // started at the cover's edge, 2.4).
+                                    .layout { measurable, constraints ->
+                                        val extra = LiftMargin.roundToPx()
+                                        val w = constraints.maxWidth + extra
+                                        val p = measurable.measure(constraints.copy(minWidth = w, maxWidth = w))
+                                        layout(constraints.maxWidth, p.height) { p.place(-extra, 0) }
+                                    }
+                                    .menuAnchor(row, corner + LiftMargin)
+                                    .holdForMenu(
+                                        row,
+                                        onClick = {
+                                            haptics.play(Haptic.Resume)
+                                            onResume(episode)
+                                        },
+                                        onHold = if (menus) ({
+                                            held = true
+                                            menuOpen = true
+                                        }) else null
+                                    )
+                                    .padding(start = LiftMargin),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Artwork(url = art, sizeDp = 64.dp, corner = corner)
@@ -506,30 +538,37 @@ private fun ContinueListeningRow(
                                             )
                                         }
                                     }
-                                    if (i < columns[c].lastIndex) {
-                                        Box(
-                                            Modifier
-                                                .align(Alignment.BottomStart)
-                                                .fillMaxWidth()
-                                                .height(0.5.dp)
-                                                .background(MaterialTheme.colorScheme.onBackground.copy(alpha = 0.12f))
-                                        )
-                                    }
                                 }
+                                // Its ⋯, the menu growing out of it (2.3).
+                                EpisodeMoreButton(
+                                    episode = episode,
+                                    expanded = menuOpen,
+                                    onExpandedChange = {
+                                        if (it) held = false
+                                        menuOpen = it
+                                    },
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    size = 40.dp,
+                                    anchor = if (held) PressedAnchor else null
+                                )
+                            }
+                            // The line under the words, between two rows. Out of
+                            // the rows, and gone while either swells, so a held
+                            // row lifts as a clean card (the lines used to show
+                            // along its top and bottom edges).
+                            if (i < columns[c].lastIndex) {
+                                val below = anchors[i + 1]
                                 Box(
                                     Modifier
-                                        .size(40.dp)
-                                        .clip(CircleShape)
-                                        .clickable { onEpisodeActions(episode) },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        Icons.Filled.MoreVert,
-                                        contentDescription = tr("More"),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                }
+                                        .padding(start = 64.dp + 13.dp, end = 40.dp)
+                                        .fillMaxWidth()
+                                        .height(0.5.dp)
+                                        .graphicsLayer {
+                                            val swell = maxOf(row.lift.value, below.lift.value) - 1f
+                                            alpha = 1f - (swell / 0.01f).coerceIn(0f, 1f)
+                                        }
+                                        .background(MaterialTheme.colorScheme.onBackground.copy(alpha = 0.12f))
+                                )
                             }
                         }
                     }
@@ -538,6 +577,13 @@ private fun ContinueListeningRow(
         }
     }
 }
+
+/**
+ * How far a Continue Listening row reaches out past its cover, so held it
+ * lifts with the same margin of page left of the cover as right of the ⋯
+ * (whose button keeps about this much beside the dots).
+ */
+private val LiftMargin = 12.dp
 
 @Composable
 private fun EmptyLibrary(onAdd: () -> Unit) {

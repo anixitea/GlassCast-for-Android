@@ -98,16 +98,20 @@ fun Modifier.seaGlass(
 /**
  * The page under a cover: a soft shadow and a pool of the cover's color, as
  * if the cover were a sheet of colored glass. [cornerDp] is the cover's corner.
+ * [fade] is read as it draws (the player's cover leaving it behind as it
+ * shrinks into the mini player).
  */
-fun Modifier.coverPool(pigment: Pigment, cornerDp: Float, dark: Boolean, strength: Float = 1f): Modifier =
+fun Modifier.coverPool(pigment: Pigment, cornerDp: Float, dark: Boolean, strength: Float = 1f, fade: () -> Float = { 1f }): Modifier =
     this.drawBehind {
+        val s = strength * fade().coerceIn(0f, 1f)
+        if (s <= 0f) return@drawBehind
         drawCoverGround(
             width = size.width / density,
             height = size.height / density,
             radius = cornerDp,
             pigment = pigment,
             dark = dark,
-            strength = strength
+            strength = s
         )
     }
 

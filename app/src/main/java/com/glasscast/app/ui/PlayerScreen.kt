@@ -6,11 +6,10 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.union
 import androidx.compose.ui.unit.LayoutDirection
 import android.app.Activity
-import androidx.compose.material.icons.outlined.DownloadForOffline
-import androidx.compose.material.icons.filled.DownloadForOffline
 import androidx.compose.runtime.key
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -56,6 +55,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AllInclusive
+import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.outlined.BookmarkAdd
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.automirrored.filled.VolumeDown
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Bedtime
@@ -83,6 +86,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -120,12 +124,44 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.glasscast.app.ui.liquid.liquidBackdrop
 import com.glasscast.app.ui.liquid.liquidGlass
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.geometry.isSpecified
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.material.icons.filled.FastForward
+import kotlinx.coroutines.Job
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.unit.Density
+import kotlin.math.pow
 
 private val OnPlayer = Color(0xFFF7F7F9)
 private val PlayGlyph = Color(0xFF141418)
 
 /**
- * The full player, rebuilt on Cider's construction.
+ * The full player.
  *
  * **The background is the artwork, blurred.** Every previous version tried to
  * *derive* a background from the cover — a palette, then a mesh of four
@@ -140,8 +176,8 @@ private val PlayGlyph = Color(0xFF141418)
  * there is only one image.
  *
  * A dark scrim deepens toward the foot so the controls are always white on
- * something dark enough — which is how Cider gets away with a pale cover and
- * white type on the same screen.
+ * something dark enough, which is how a pale cover and white type can share
+ * the same screen.
  */
 @Composable
 fun PlayerScreen(
@@ -162,12 +198,26 @@ fun PlayerScreen(
     onSpeedChange: (Float) -> Unit,
     upNextCount: Int,
     upNext: List<Episode>,
+    /** Keep playing's line after Up Next (2.3), in the order it will play. */
+    keepLine: List<Episode> = emptyList(),
+    /** Plays an episode now (a row of [keepLine] was tapped). */
+    onPlayEpisode: (Episode) -> Unit = {},
     feedFor: (Episode) -> Feed?,
     onPlayFromUpNext: (Int) -> Unit,
     onRemoveFromQueue: (Episode) -> Unit,
     onClearQueue: () -> Unit,
     onRestartEpisode: () -> Unit,
     onSkipNext: () -> Unit,
+    /** Next held down: true while it's held (playing faster), false once it's let go. */
+    onHoldFast: (Boolean) -> Unit = {},
+    /** Up Next's handles: a queued episode a place up (-1) or down (1). */
+    onMoveInQueue: (String, Int) -> Boolean = { _, _ -> false },
+    /** Up Next: an episode swiped out of keep playing's line. */
+    onDropFromLine: (Episode) -> Unit = {},
+    /** Up Next: an episode of the line dragged up into the queue, queued at its end. */
+    onQueue: (Episode) -> Unit = {},
+    /** Up Next, scrolled up: what's been heard lately, oldest first. */
+    heard: List<Episode> = emptyList(),
     shakeToRestart: Boolean,
     skipSilence: Boolean = false,
     voiceBoost: Boolean = false,
@@ -177,6 +227,12 @@ fun PlayerScreen(
     onSkipAdsChange: (Boolean) -> Unit = {},
     onShakeToggle: (Boolean) -> Unit,
     onCollapse: () -> Unit,
+    /**
+     * Closes the player as it shrinks into the mini player (2.4, see
+     * Minimize): called the moment it starts, while the card is still
+     * closing. Null keeps the old close (the cover flies, the rest fades).
+     */
+    onMinimize: (() -> Unit)? = null,
     /** The title or show name was tapped: close the player onto the show's page. */
     onOpenShow: () -> Unit = {},
     /** This episode's bookmarks, in order. */
@@ -185,9 +241,17 @@ fun PlayerScreen(
     onAddBookmark: () -> Long = { 0L },
     onBookmarkMemo: (Long, String) -> Unit = { _, _ -> },
     onRemoveBookmark: (Long) -> Unit = {},
+    /** This episode's download, for the ring round the ⋯ while it's coming in. */
     download: com.glasscast.app.data.DownloadEntry? = null,
-    onDownload: () -> Unit = {},
-    onRemoveDownload: () -> Unit = {}
+    /** The progress line as a wave; off, a plain line (Settings › Player, 2.3). */
+    waveLine: Boolean = true,
+    /** The cover across the top, dissolving; off, a card on its blur (Settings › Player, 2.3). */
+    fullCover: Boolean = true,
+    /** Keep playing the show when Up Next runs out, and in what order (2.3). */
+    keepPlaying: Boolean = false,
+    onKeepPlaying: (Boolean) -> Unit = {},
+    shuffleShow: Boolean = false,
+    onShuffleShow: (Boolean) -> Unit = {}
 ) {
     val art = episode.imageUrl.ifBlank { feed?.imageUrl.orEmpty() }
     val (colors, _) = rememberArtworkColors(art)
@@ -249,11 +313,31 @@ fun PlayerScreen(
         label = "panelAccent"
     )
     val haptics = rememberHaptics()
-
+    val toast = LocalToast.current
     // 0 = panel collapsed to its strip, 1 = pulled all the way up.
     val expand = remember { Animatable(0f) }
     var panelTab by remember { mutableStateOf(PanelTab.UP_NEXT) }
     var showDevices by remember { mutableStateOf(false) }
+    // The player's ⋯ (2.3): its own row of buttons (a bookmark where you
+    // are, keep playing, shuffle, restart), ahead of the episode's tiles.
+    val playerQuick = listOf(
+        MenuItem(tr("Bookmark"), Icons.Outlined.BookmarkAdd) {
+            val at = formatTime(positionMs)
+            onAddBookmark()
+            toast.show(text = tr("Bookmark {0}", at), artUrl = art, icon = Icons.Outlined.BookmarkAdd)
+        },
+        MenuItem(tr("Keep playing this show"), Icons.Filled.AllInclusive, checked = keepPlaying, keepOpen = true) { onKeepPlaying(!keepPlaying) },
+        MenuItem(tr("Shuffle"), ShuffleIcon, checked = shuffleShow && keepPlaying, keepOpen = true) {
+            // Shuffle is keep playing's order, so turning it on turns that on too.
+            if (!keepPlaying) onKeepPlaying(true)
+            onShuffleShow(!(shuffleShow && keepPlaying))
+        },
+        MenuItem(tr("Restart episode"), Icons.Filled.Replay) { onRestartEpisode() }
+    )
+    val playerTiles = listOf(
+        MenuItem(tr("Play on another device"), Icons.Filled.Cast) { showDevices = true }
+    )
+
     var panelTravel by remember { mutableStateOf(1f) }
     var draggingPanel by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -299,9 +383,9 @@ fun PlayerScreen(
     }
 
     /*
-     * Drag down to dismiss. Unchanged from before, including the one rule that
-     * mattered: the offset is never reset after onCollapse(), because the
-     * composable outlives that call by the length of the exit transition.
+     * Drag down to dismiss. The one rule that mattered still holds: the
+     * offset is never reset after onCollapse(), because the composable
+     * outlives that call by the length of the exit transition.
      */
     val dragOffset = remember { Animatable(0f) }
     val dismissThreshold = with(LocalDensity.current) { 140.dp.toPx() }
@@ -311,13 +395,67 @@ fun PlayerScreen(
     val scope = rememberCoroutineScope()
 
     // Landscape closes as one sheet sliding away (see settle).
-    val landscapeScreen = LocalConfiguration.current.let { it.screenWidthDp > it.screenHeightDp }
+    val landscapeScreen = LocalConfiguration.current.let { playerSideBySide(it.screenWidthDp.toFloat(), it.screenHeightDp.toFloat()) }
     var closing by remember { mutableStateOf(false) }
 
+    // The minimize (2.4; see Minimize). Let go, [release] runs 0 → 1 while
+    // the card closes on the mini player; opened, it runs 1 → 0 as the card
+    // grows out of it. Upright only: beside the controls the cover still
+    // flies between them (sharedArtwork).
+    val morphs = !landscapeScreen && onMinimize != null
+    val release = remember { Animatable(if (morphs) 1f else 0f) }
+    var minimizing by remember { mutableStateOf(false) }
+    val minimizeDensity = LocalDensity.current
+    val toMini = remember(minimizeDensity) { Minimize(minimizeDensity).also { it.fadingIn = morphs } }
+    LaunchedEffect(Unit) {
+        if (release.value > 0f) {
+            release.animateTo(0f, MinimizeSpring)
+            toMini.fadingIn = false
+        }
+    }
+    // Opened again while it was still closing (the mini player tapped as
+    // the card lands): it grows back out from wherever it had got to.
+    val shownAs = LocalPlayerScope.current?.transition?.targetState
+    LaunchedEffect(shownAs) {
+        if (shownAs == EnterExitState.Visible && minimizing) {
+            minimizing = false
+            toMini.fadingIn = false
+            launch { dragOffset.animateTo(0f, MinimizeSpring) }
+            release.animateTo(0f, MinimizeSpring)
+        }
+    }
+    // What the card turns to when there's no card to land on: the mini
+    // player's own default.
+    val closeFace = if (tokens != null) tokens.card else colors.chromeSurface
+    // The full screen's own pieces (the top scrim, the handle) go as the
+    // cover draws in, and at once when it's let go.
+    val chromeLeft: () -> Float = {
+        if (landscapeScreen) 1f
+        else {
+            val k = toMini.drawIn(dragOffset.value, toMini.home())
+            (1f - k * 2.5f).coerceIn(0f, 1f) * (1f - release.value / 0.15f).coerceIn(0f, 1f)
+        }
+    }
+
+    // From wherever the finger left it: the card and its cover close on the
+    // mini player together, both worked out from [release] every frame.
+    // No haptic: closing the player isn't an event to feel (Jonathan, 2.4).
+    fun minimize() {
+        if (minimizing) return
+        minimizing = true
+        toMini.fadingIn = false
+        onMinimize?.invoke()
+        scope.launch { release.animateTo(1f, MinimizeSpring) }
+    }
+
     fun settle(velocity: Float) {
+        if (minimizing) return
         scope.launch {
             if (dragOffset.value > dismissThreshold || velocity > 1800f) {
-                haptics.play(Haptic.Select)
+                if (!landscapeScreen && onMinimize != null) {
+                    minimize()
+                    return@launch
+                }
                 if (landscapeScreen) {
                     // Landscape: the player leaves as one sheet, sliding down,
                     // while the mini player fades in. Flying the cover from the
@@ -378,28 +516,56 @@ fun PlayerScreen(
     }
 
     BackHandler(enabled = expand.value > 0.5f) { settlePanel(2000f) }
-
-    // The flight lands on the inset cover's corners in Sea Glass.
-    val bigCorner = with(LocalDensity.current) { if (tokens != null) SeaCoverCorner.toPx() else 0f }
-    SideEffect { MiniArtShape.bigCorner = bigCorner }
+    // Back closes it the same way the drag does.
+    BackHandler(enabled = expand.value <= 0.5f && !landscapeScreen && onMinimize != null && !minimizing) { minimize() }
 
     CompositionLocalProvider(LocalContentColor provides onPlayer) {
         BoxWithConstraints(
             Modifier
                 .fillMaxSize()
+                .onPlaced {
+                    toMini.origin = it.positionInRoot()
+                    toMini.width = it.size.width.toFloat()
+                    toMini.height = it.size.height.toFloat()
+                }
                 .graphicsLayer {
-                    translationY = dragOffset.value
-                    val p = (dragOffset.value / screenHeight).coerceIn(0f, 1f)
-                    val shrink = 1f - p * 0.06f
-                    scaleX = shrink
-                    scaleY = shrink
+                    if (landscapeScreen) {
+                        // Landscape still slides away as one sheet (see settle).
+                        translationY = dragOffset.value
+                        val p = (dragOffset.value / screenHeight).coerceIn(0f, 1f)
+                        val shrink = 1f - p * 0.06f
+                        scaleX = shrink
+                        scaleY = shrink
+                    } else {
+                        // A card: its top follows the finger with everything
+                        // on it, then it closes on the mini player (or grows
+                        // out of it, opening).
+                        toMini.width = size.width
+                        toMini.height = size.height
+                        val d = dragOffset.value
+                        val r = release.value
+                        if (d > 0f || r > 0f) {
+                            val home = toMini.home()
+                            val card = toMini.card(d, r, home)
+                            translationY = card.top
+                            shape = toMini.outline(card.translate(0f, -card.top), d, r, home)
+                            clip = true
+                            // The bubble and glass have no card to land on: it fades into them.
+                            var shown = if (home.solid) 1f else 1f - smoothstep((r - 0.5f) / 0.5f)
+                            // Opening, it comes up over the mini player in its
+                            // first steps, so the mini player's words go under it
+                            // rather than vanishing.
+                            if (toMini.fadingIn) shown = minOf(shown, ((1f - r) / 0.2f).coerceIn(0f, 1f))
+                            alpha = shown
+                        }
+                    }
                 }
                 .background(tokens?.ground ?: Color.Black)
                 .pointerInput(Unit) {
                     /*
                      * One gesture, two meanings, decided by direction at the
                      * start and then held: pulling up anywhere on the player
-                     * raises the panel, as Cider's does; pulling down dismisses
+                     * raises the panel; pulling down dismisses
                      * the player. Once the panel is partly open, all vertical
                      * movement belongs to it, so it can't be dismissed from
                      * underneath the queue.
@@ -412,6 +578,7 @@ fun PlayerScreen(
                         },
                         onVerticalDrag = { change, amount ->
                             change.consume()
+                            if (minimizing) return@detectVerticalDragGestures
                             velocity = amount
                             if (!draggingPanel && dragOffset.value == 0f && amount < 0f) {
                                 draggingPanel = true
@@ -435,7 +602,7 @@ fun PlayerScreen(
                 }
                 .pointerInput(Unit) {}
         ) {
-            // Zoomed a little past square, as Cider's is — but never so tall
+            // Zoomed a little past square, but never so tall
             // that the title lands on the cover's sharp part. The title sits
             // 292dp above the panel strip (see the morph below); the cover is
             // cut so that's 86% of the way down it, where the dissolve is past
@@ -459,9 +626,52 @@ fun PlayerScreen(
             // one, which needs about 400dp above the panel strip: on a phone's
             // ~390dp the title went up under the status bar and the cover was
             // only the blur behind the controls.
-            val landscape = maxWidth > maxHeight
+            //
+            // 2.1: and a screen that's close to square, a foldable's inner
+            // screen held upright. The portrait layout cut its cover into a
+            // wide strip there; beside the controls it stays whole.
+            val landscape = playerSideBySide(maxWidth.value, maxHeight.value)
             val shortLandscape = landscape && maxHeight < 480.dp
             val artWidth = if (landscape) minOf(maxHeight, maxWidth * 0.55f) else maxWidth
+            // Beside the controls on a screen taller than its cover band (the
+            // near-square one), a band the full height would crop the cover
+            // to a tall strip. There it's the whole cover instead, rounded and
+            // centered in its half, over the same blur.
+            val coverOnly = landscape && (maxHeight > artWidth * 1.15f || !fullCover)
+            val wholeCover = (artWidth - 64.dp).coerceAtMost(maxHeight - 120.dp).coerceAtLeast(120.dp)
+            // Full-screen cover off (2.3), upright: the cover is a card, whole
+            // and rounded, in the room between the handle and the title, on
+            // the same blur. The title sits 292dp above the strip, as below.
+            val coverCard = !fullCover && !landscape && tokens == null
+            // Sea Glass with Full-screen cover on (2.3): the cover across the
+            // top as in the other looks, dissolving into the paper instead of
+            // into its own blur. Off, it's the inset card Sea Glass has had.
+            val seaFull = tokens != null && fullCover && !landscape
+            val cardTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 44.dp
+            val cardSize = minOf(maxWidth - 56.dp, titleTopPortrait - 24.dp - cardTop).coerceAtLeast(120.dp)
+            // The cover's own corners, which its shape on the way to the mini
+            // player starts from (FlightClip): square across the top, rounded
+            // as a card or as Sea Glass's inset cover.
+            val bigCorner = with(LocalDensity.current) {
+                when {
+                    tokens != null && !seaFull -> SeaCoverCorner.toPx()
+                    coverCard -> CoverCardCorner.toPx()
+                    coverOnly -> 24.dp.toPx()
+                    else -> 0f
+                }
+            }
+            // And a card's side, for a card smaller than the shape's start.
+            val bigSide = with(LocalDensity.current) {
+                when {
+                    coverCard -> cardSize.toPx()
+                    coverOnly -> wholeCover.toPx()
+                    else -> 0f
+                }
+            }
+            SideEffect {
+                MiniArtShape.bigCorner = bigCorner
+                if (tokens == null || seaFull) MiniArtShape.bigSide = bigSide
+            }
 
             if (tokens != null && wash != null) {
                 SeaPlayerGround(
@@ -470,6 +680,34 @@ fun PlayerScreen(
                     landscape = landscape,
                     modifier = Modifier.fillMaxSize()
                 )
+                if (!landscape) MinimizeWash(toMini, { dragOffset.value }, { release.value }, closeFace)
+                if (seaFull) {
+                    // (Upright only, so it never flies: it's drawn in with the card.)
+                    PlayerArtwork(
+                        url = art,
+                        modifier = Modifier
+                            .drawnIn(toMini, { dragOffset.value }, { release.value }) { Rect(0f, 0f, maxWidth.toPx(), artHeight.toPx()) }
+                            .graphicsLayer {
+                                // On its way to the mini player, it takes its shape as it shrinks.
+                                clip = toMini.morph(dragOffset.value, release.value) > 0f
+                                shape = FlightClip
+                            }
+                            .fillMaxWidth()
+                            .height(artHeight),
+                        sideways = false,
+                        dissolve = true,
+                        dissolveLeft = { 1f - toMini.morph(dragOffset.value, release.value) / 0.6f }
+                    )
+                    // A little paper over its top edge, so the handle and the
+                    // status bar read on any cover, as the page does at its foot.
+                    Box(
+                        Modifier
+                            .graphicsLayer { alpha = chromeLeft() }
+                            .fillMaxWidth()
+                            .height(120.dp)
+                            .background(Brush.verticalGradient(listOf(tokens.ground.copy(alpha = 0.6f), Color.Transparent)))
+                    )
+                }
             } else {
             // One box, so Liquid Glass can record the whole picture for its glass.
             val screenW = maxWidth
@@ -487,28 +725,71 @@ fun PlayerScreen(
                 aspect = if (landscape) screenH / artWidth else artHeight / screenW,
                 modifier = Modifier.fillMaxSize()
             )
+            if (!landscape) MinimizeWash(toMini, { dragOffset.value }, { release.value }, closeFace)
 
             // ---- sharp artwork, dissolving into its own blur ----
             PlayerArtwork(
                 url = art,
                 modifier = Modifier
+                    // Placed before the flight, so the cover flies to where it sits.
                     .then(
-                        if (closing) Modifier
+                        when {
+                            coverOnly -> Modifier.offset(x = (artWidth - 24.dp - wholeCover) / 2 + 4.dp, y = (screenH - wholeCover) / 2)
+                            coverCard -> Modifier
+                                .drawnIn(toMini, { dragOffset.value }, { release.value }) {
+                                    Rect(Offset(((screenW - cardSize) / 2).toPx(), cardTop.toPx()), Size(cardSize.toPx(), cardSize.toPx()))
+                                }
+                                // It leaves as the panel rises, as the Sea Glass cover does.
+                                .graphicsLayer { alpha = (1f - expand.value * 1.6f).coerceIn(0f, 1f) }
+                            landscape -> Modifier
+                            else -> Modifier.drawnIn(toMini, { dragOffset.value }, { release.value }) { Rect(0f, 0f, screenW.toPx(), artHeight.toPx()) }
+                        }
+                    )
+                    .then(
+                        // Only beside the controls does the cover fly; upright
+                        // it's drawn in with the card (see Minimize).
+                        if (closing || !landscape) Modifier
                         else Modifier.sharedArtwork(artKey, LocalPlayerScope.current, clip = FlightClip)
                     )
                     .then(
-                        if (landscape) Modifier.width(artWidth).fillMaxHeight()
-                        else Modifier.fillMaxWidth().height(artHeight)
+                        when {
+                            coverOnly -> Modifier
+                                .size(wholeCover)
+                                .shadow(28.dp, RoundedCornerShape(24.dp), clip = false)
+                                .clip(RoundedCornerShape(24.dp))
+                            // On its way to the mini player it takes its shape
+                            // as it shrinks, its shadow going as it does.
+                            coverCard -> Modifier
+                                .size(cardSize)
+                                .graphicsLayer {
+                                    val p = toMini.morph(dragOffset.value, release.value)
+                                    shadowElevation = 28.dp.toPx() * (1f - p / 0.6f).coerceIn(0f, 1f)
+                                    shape = if (p > 0f) FlightClip else CoverCardShape
+                                    clip = true
+                                }
+                            landscape -> Modifier.width(artWidth).fillMaxHeight()
+                            else -> Modifier
+                                .graphicsLayer {
+                                    clip = toMini.morph(dragOffset.value, release.value) > 0f
+                                    shape = FlightClip
+                                }
+                                .fillMaxWidth()
+                                .height(artHeight)
+                        }
                     ),
-                sideways = landscape
+                sideways = landscape,
+                dissolve = !coverOnly && !coverCard,
+                dissolveLeft = { if (landscape) 1f else 1f - toMini.morph(dragOffset.value, release.value) / 0.6f }
             )
 
             // Top scrim for the status bar and the handle; the cover up there
-            // could be anything, including white. Above the cover while it
-            // flies in, or it only appears once the cover lands.
+            // could be anything, including white. Beside the controls it's
+            // above the cover while that flies in, or it only appears once
+            // the cover lands.
             Box(
                 Modifier
-                    .aboveFlyingArtwork(LocalPlayerScope.current)
+                    .aboveFlyingArtwork(if (landscape) LocalPlayerScope.current else null)
+                    .graphicsLayer { alpha = chromeLeft() }
                     .fillMaxWidth()
                     .height(140.dp)
                     .background(
@@ -538,9 +819,9 @@ fun PlayerScreen(
             Box(
                 Modifier
                     .align(Alignment.TopCenter)
-                    .aboveFlyingArtwork(LocalPlayerScope.current)
+                    .aboveFlyingArtwork(if (landscape) LocalPlayerScope.current else null)
                     .graphicsLayer {
-                        if (shortLandscape) alpha = (1f - expand.value * 2.5f).coerceIn(0f, 1f)
+                        alpha = chromeLeft() * if (shortLandscape) (1f - expand.value * 2.5f).coerceIn(0f, 1f) else 1f
                     }
                     .statusBarsPadding()
                     .padding(top = 10.dp)
@@ -618,8 +899,8 @@ fun PlayerScreen(
             // Sea Glass: the cover sits on the page, inset and rounded, in the
             // room between the line of small type at the top and the title;
             // in landscape, centered in its half.
-            val seaPortrait = tokens != null && !landscape
-            if (tokens != null && pigment != null) {
+            val seaPortrait = tokens != null && !landscape && !seaFull
+            if (tokens != null && pigment != null && !seaFull) {
                 val coverTop = statusInset + 58.dp
                 val coverSize = if (landscape) {
                     minOf(artWidth - 56.dp, maxHeight - statusInset - navInset - 40.dp).coerceAtLeast(120.dp)
@@ -627,18 +908,29 @@ fun PlayerScreen(
                     minOf(w - 56.dp, titleTop - 18.dp - coverTop).coerceAtLeast(120.dp)
                 }
                 val coverX = if (landscape) (artWidth - 24.dp - coverSize) / 2 + 4.dp else (w - coverSize) / 2
+                val coverSidePx = with(LocalDensity.current) { coverSize.toPx() }
+                SideEffect { MiniArtShape.bigSide = coverSidePx }
                 val coverY = if (landscape) statusInset + (maxHeight - statusInset - navInset - coverSize) / 2 else coverTop
                 // In portrait it leaves as the panel rises (it would only be a
                 // ghost behind the header's controls), its pool with it.
                 val coverShown = if (landscape) 1f else (1f - e * 1.6f).coerceIn(0f, 1f)
+                // Upright it's drawn in with the card, its pool going as it
+                // shrinks; beside the controls it flies (see Minimize).
+                val seaMorph: () -> Float = { if (landscape) 0f else toMini.morph(dragOffset.value, release.value) }
                 SeaPlayerCover(
                     url = art,
+                    morph = seaMorph,
                     modifier = Modifier
-                        .offset(coverX, coverY)
-                        .size(coverSize)
-                        .coverPool(pigment, SeaCoverCorner.value, tokens.dark, strength = coverShown)
                         .then(
-                            if (closing) Modifier
+                            if (landscape) Modifier.offset(coverX, coverY)
+                            else Modifier.drawnIn(toMini, { dragOffset.value }, { release.value }) {
+                                Rect(Offset(coverX.toPx(), coverY.toPx()), Size(coverSize.toPx(), coverSize.toPx()))
+                            }
+                        )
+                        .size(coverSize)
+                        .coverPool(pigment, SeaCoverCorner.value, tokens.dark, strength = coverShown, fade = { 1f - seaMorph() })
+                        .then(
+                            if (closing || !landscape) Modifier
                             else Modifier.sharedArtwork(artKey, LocalPlayerScope.current, clip = FlightClip)
                         )
                         .graphicsLayer { alpha = coverShown }
@@ -662,6 +954,11 @@ fun PlayerScreen(
                 )
             }
 
+            // Everything from here on is the player's controls: they ride down
+            // with the card, and go at once as it closes on the mini player
+            // (and come last as it grows out of it).
+            val fullHeight = maxHeight
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = (1f - release.value / 0.25f).coerceIn(0f, 1f) }) {
             /*
              * ---- the morph ----
              *
@@ -670,7 +967,7 @@ fun PlayerScreen(
              * and where it sits in the compact header above the open panel.
              * Their position, size, corners and icon sizes are interpolated by
              * `e` — how far the panel is open — and `e` follows the finger. So
-             * they travel with the drag, every frame, the way Cider's do,
+             * they travel with the drag, every frame,
              * instead of fading out below and fading back in above.
              *
              * The full layout is computed from the bottom up, anchored to the
@@ -680,7 +977,7 @@ fun PlayerScreen(
             // The icons beside the title: download and cast. (A moon joined
             // them while a timer ran; it took room from the title and repeated
             // the one in the panel bar, which now shows a running timer.)
-            val iconsWidth = 96.dp
+            val iconsWidth = 48.dp
             val titleFull = DpRect(colLeft, titleTop, if (seaPortrait) colW else colW - iconsWidth - 4.dp, 60.dp)
             val titleCompact = DpRect(cLeft, compactTop, cW - 178.dp - 12.dp, 48.dp)
             val titleScale = mix(1f, 0.8f, e)
@@ -776,19 +1073,12 @@ fun PlayerScreen(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
-                    DownloadIconButton(download, tint = onPlayer) {
-                        haptics.play(Haptic.Tap)
-                        if (download == null || download.state == com.glasscast.app.data.DownloadState.FAILED) onDownload()
-                        else onRemoveDownload()
-                    }
-                    PlayerIconButton(Icons.Filled.Cast, tr("Play on another device"), tint = onPlayer) {
-                        haptics.play(Haptic.Tap)
-                        showDevices = true
-                    }
+                    // Play on another device is in the ⋯ (2.3).
+                    PlayerMoreButton(episode, download, tint = onPlayer, quick = playerQuick, tiles = playerTiles)
                 }
             }
 
-            // Download and cast.
+            // The ⋯, beside the title (Play on another device is in it, 2.3).
             if (fade > 0f && !seaPortrait) {
                 Row(
                     Modifier
@@ -798,15 +1088,7 @@ fun PlayerScreen(
                     horizontalArrangement = Arrangement.spacedBy(if (playerGlass != null) 8.dp else 0.dp, Alignment.End),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    DownloadIconButton(download, tint = onPlayer, glass = playerGlass) {
-                        haptics.play(Haptic.Tap)
-                        if (download == null || download.state == com.glasscast.app.data.DownloadState.FAILED) onDownload()
-                        else onRemoveDownload()
-                    }
-                    PlayerIconButton(Icons.Filled.Cast, tr("Play on another device"), tint = onPlayer, glass = playerGlass) {
-                        haptics.play(Haptic.Tap)
-                        showDevices = true
-                    }
+                    PlayerMoreButton(episode, download, tint = onPlayer, glass = playerGlass, quick = playerQuick, tiles = playerTiles)
                 }
             }
 
@@ -818,7 +1100,8 @@ fun PlayerScreen(
             )
             WavySlider(
                 progress = if (scrubbing) scrubValue else progress,
-                playing = isPlaying,
+                // Wave line off: the line lies flat and still.
+                playing = isPlaying && waveLine,
                 color = seaInk ?: onPlayer,
                 thumbGlass = pigment,
                 thumbGlassDark = tokens?.dark == true,
@@ -878,16 +1161,10 @@ fun PlayerScreen(
                 .split(listOf(0.78f, 1f, 1.7f, 1f, 0.78f), 4.dp)
             val compactSlots = DpRect(cLeft + cW - 178.dp, compactTop, 178.dp, 48.dp)
                 .split(listOf(1f, 1.3f, 1f), 4.dp)
-            val playCorner by animateDpAsState(
-                targetValue = if (isPlaying) 22.dp else 38.dp,
-                animationSpec = spring(dampingRatio = 0.55f, stiffness = 380f),
-                label = "playShape"
-            )
-            val playCornerSmall by animateDpAsState(
-                targetValue = if (isPlaying) 14.dp else 24.dp,
-                animationSpec = spring(dampingRatio = 0.55f, stiffness = 380f),
-                label = "playShapeSmall"
-            )
+            // Play shows what a press asked for at once, and holds steady
+            // through the stall a skip causes.
+            val shown = rememberSteadyPlaying(isPlaying, loading = buffering)
+            val playing = shown.value
             // Liquid Glass: Apple's player has no tiles under its controls,
             // just the symbols on the picture's own blur.
             val liquidLook = com.glasscast.app.ui.liquid.LocalLiquid.current != null
@@ -898,13 +1175,54 @@ fun PlayerScreen(
             // size and scaled into the header, so the morph never redraws them.
             val skipGlass = tokens?.let { SkipGlass(it.clearGlass(pigment), it.dark, minOf(fullSlots[1].w, fullSlots[1].h).coerceAtLeast(8.dp)) }
 
+            // The group answers a press: the pressed button swells about 12%
+            // wider, half into each neighbour (all into the one there is, at
+            // an end), and they're squeezed by as much, their far edges
+            // staying put; let go, it springs back past its width and settles.
+            // Original look, at full size; read at layout, so a press doesn't
+            // recompose the player.
+            val original = tokens == null && playerGlass == null
+            val presses = remember { List(5) { MutableInteractionSource() } }
+            val swells = presses.map { rememberSwell(it) }
+            val swellBy = if (original) fade else 0f
+            fun boundary(b: Int): Dp {
+                val left = fullSlots[b].w * (SwellRatio * swells[b].value * swellBy)
+                val right = fullSlots[b + 1].w * (SwellRatio * swells[b + 1].value * swellBy)
+                return (if (b == 0) left else left / 2) - (if (b + 1 == 4) right else right / 2)
+            }
+            fun edges(i: Int): () -> EdgeShift = {
+                EdgeShift(if (i == 0) 0.dp else boundary(i - 1), if (i == 4) 0.dp else boundary(i))
+            }
+            // At full size the swell is the press; in the header, a squash.
+            val squeeze = if (original) mix(0.93f, 1f, fade) else 0.93f
+            val quietWash = if (original) onPlayer else null
+            // Play's corners, as a share of its height: round paused, a
+            // little less so under the finger, a softer square playing.
+            val playPressed by presses[2].collectIsPressedAsState()
+            val playRound by animateFloatAsState(
+                targetValue = when {
+                    playing -> 0.24f
+                    playPressed -> 0.46f
+                    else -> 0.5f
+                },
+                animationSpec = spring(dampingRatio = 0.6f, stiffness = 900f),
+                label = "playShape"
+            )
+            val playPress = {
+                haptics.play(if (playing) Haptic.Pause else Haptic.Resume)
+                shown.pressed()
+                onPlayPause()
+            }
+
             if (fade > 0f) {
                 MorphButton(
                     rect = mix(fullSlots[0], leftEdge, e),
+                    edges = edges(0),
                     corners = Corners(30.dp, 10.dp, 10.dp, 30.dp),
                     container = quiet, content = onPlayer,
                     icon = Icons.Filled.SkipPrevious, description = tr("Restart episode"),
-                    iconSize = 24.dp, alpha = fade, glassBackdrop = playerGlass
+                    iconSize = 24.dp, alpha = fade, glassBackdrop = playerGlass,
+                    interaction = presses[0], squeeze = squeeze, wash = quietWash
                 ) {
                     haptics.play(Haptic.SkipBack)
                     onRestartEpisode()
@@ -912,12 +1230,14 @@ fun PlayerScreen(
             }
             MorphButton(
                 rect = mix(fullSlots[1], compactSlots[0], e),
+                edges = edges(1),
                 corners = mix(Corners(10.dp, 10.dp, 10.dp, 10.dp), Corners(20.dp, 8.dp, 8.dp, 20.dp), e),
                 container = quiet, content = onPlayer,
                 icon = skipBackIcon(skipSeconds), description = tr("Back {0} seconds", skipSeconds),
                 iconSize = if (liquidLook) mix(36.dp, 22.dp, e) else mix(28.dp, 20.dp, e),
                 glass = skipGlass?.copy(seed = 32),
-                glassBackdrop = playerGlass
+                glassBackdrop = playerGlass,
+                interaction = presses[1], squeeze = squeeze, wash = quietWash
             ) {
                 haptics.play(Haptic.SkipBack)
                 onSeekBy(-skipSeconds * 1_000L)
@@ -927,7 +1247,6 @@ fun PlayerScreen(
                     .offset(mix(fullSlots[2].x, compactSlots[1].x, e), mix(fullSlots[2].y, compactSlots[1].y, e))
                     .size(mix(fullSlots[2].w, compactSlots[1].w, e), mix(fullSlots[2].h, compactSlots[1].h, e))
             ) {
-                val c = mix(playCorner, playCornerSmall, e)
                 if (tokens != null && pigment != null) {
                     // Drawn at its full size and scaled, like the skips.
                     val fullH = fullSlots[2].h.coerceAtLeast(8.dp)
@@ -956,52 +1275,47 @@ fun PlayerScreen(
                     // Liquid Glass: play is a disc of clear glass on the
                     // picture, round while paused and a softer square while
                     // playing (the Original button's change of shape), and it
-                    // gives a little under the finger.
+                    // gives under the finger and springs back.
                     val disc = minOf(mix(fullSlots[2].w, compactSlots[1].w, e), mix(fullSlots[2].h, compactSlots[1].h, e))
-                    val interaction = remember { MutableInteractionSource() }
-                    val pressed by interaction.collectIsPressedAsState()
-                    val squash by animateFloatAsState(
-                        targetValue = if (pressed) 0.92f else 1f,
-                        animationSpec = spring(dampingRatio = 0.55f),
-                        label = "liquidPlayPress"
-                    )
+                    val c = disc * playRound
+                    val give = swells[2]
                     Box(
                         Modifier
                             .align(Alignment.Center)
                             .size(disc)
                             .graphicsLayer {
-                                scaleX = squash
-                                scaleY = squash
+                                val k = 1f - 0.08f * give.value
+                                scaleX = k
+                                scaleY = k
                             }
                             .liquidGlass(playerGlass, com.glasscast.app.ui.liquid.LiquidMaterial.disc(), corner = c, dark = true)
                             .clip(RoundedCornerShape(c))
-                            .clickable(interactionSource = interaction, indication = null) {
-                                haptics.play(if (isPlaying) Haptic.Pause else Haptic.Resume)
-                                onPlayPause()
-                            }
-                            .semantics { contentDescription = if (isPlaying) tr("Pause") else tr("Play") },
+                            .clickable(interactionSource = presses[2], indication = null, onClick = playPress)
+                            .semantics { contentDescription = if (playing) tr("Pause") else tr("Play") },
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                            contentDescription = null,
+                        SwapIcon(
+                            icon = if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                            description = null,
                             tint = OnPlayer,
-                            modifier = Modifier.size(mix(42.dp, 26.dp, e))
+                            size = mix(42.dp, 26.dp, e)
                         )
                     }
                 } else {
-                MorphButton(
-                    rect = DpRect(0.dp, 0.dp, mix(fullSlots[2].w, compactSlots[1].w, e), mix(fullSlots[2].h, compactSlots[1].h, e)),
-                    corners = Corners(c, c, c, c),
-                    container = OnPlayer,
-                    content = PlayGlyph,
-                    icon = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                    description = if (isPlaying) tr("Pause") else tr("Play"),
-                    iconSize = mix(38.dp, 24.dp, e)
-                ) {
-                    haptics.play(if (isPlaying) Haptic.Pause else Haptic.Resume)
-                    onPlayPause()
-                }
+                    val h = mix(fullSlots[2].h, compactSlots[1].h, e)
+                    val c = h * playRound
+                    MorphButton(
+                        rect = DpRect(0.dp, 0.dp, mix(fullSlots[2].w, compactSlots[1].w, e), h),
+                        edges = edges(2),
+                        corners = Corners(c, c, c, c),
+                        container = OnPlayer,
+                        content = PlayGlyph,
+                        icon = if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                        description = if (playing) tr("Pause") else tr("Play"),
+                        iconSize = mix(38.dp, 24.dp, e),
+                        interaction = presses[2], squeeze = squeeze, wash = PlayGlyph,
+                        onClick = playPress
+                    )
                 }
                 if (buffering) {
                     CircularProgressIndicator(
@@ -1015,24 +1329,35 @@ fun PlayerScreen(
             }
             MorphButton(
                 rect = mix(fullSlots[3], compactSlots[2], e),
+                edges = edges(3),
                 corners = mix(Corners(10.dp, 10.dp, 10.dp, 10.dp), Corners(8.dp, 20.dp, 20.dp, 8.dp), e),
                 container = quiet, content = onPlayer,
                 icon = skipForwardIcon(skipSeconds), description = tr("Forward {0} seconds", skipSeconds),
                 iconSize = if (liquidLook) mix(36.dp, 22.dp, e) else mix(28.dp, 20.dp, e),
                 glass = skipGlass?.copy(seed = 33),
-                glassBackdrop = playerGlass
+                glassBackdrop = playerGlass,
+                interaction = presses[3], squeeze = squeeze, wash = quietWash
             ) {
                 haptics.play(Haptic.SkipForward)
                 onSeekBy(skipSeconds * 1_000L)
             }
             if (fade > 0f) {
+                // Next, and held down, faster until it's let go.
+                var fast by remember { mutableStateOf(false) }
                 MorphButton(
                     rect = mix(fullSlots[4], rightEdge, e),
+                    edges = edges(4),
                     corners = Corners(10.dp, 30.dp, 30.dp, 10.dp),
                     container = quiet, content = onPlayer,
-                    icon = Icons.Filled.SkipNext,
-                    description = if (upNextCount > 0) tr("Next episode") else tr("Nothing queued"),
-                    iconSize = 24.dp, alpha = fade, enabled = upNextCount > 0, glassBackdrop = playerGlass
+                    icon = if (fast) Icons.Filled.FastForward else Icons.Filled.SkipNext,
+                    description = tr("Next episode"),
+                    iconSize = 24.dp, alpha = fade, glassBackdrop = playerGlass,
+                    interaction = presses[4], squeeze = squeeze, wash = quietWash,
+                    onHold = { on ->
+                        fast = on
+                        haptics.play(if (on) Haptic.ToggleOn else Haptic.ToggleOff)
+                        onHoldFast(on)
+                    }
                 ) {
                     haptics.play(Haptic.SkipForward)
                     onSkipNext()
@@ -1072,19 +1397,31 @@ fun PlayerScreen(
                         if (landscape) Modifier.offset(x = colLeft - 10.dp).width(colW + side + endInset + 10.dp)
                         else Modifier.fillMaxWidth()
                     )
-                    .height(maxHeight - expandedTop)
+                    .height(fullHeight - expandedTop)
                     .offset(y = mix(collapsedTop, expandedTop, e))
             ) { tab ->
                 when (tab) {
                     PanelTab.UP_NEXT -> PanelQueue(
                         upNext = upNext,
+                        then = keepLine,
+                        onPlayThen = onPlayEpisode,
                         feedFor = feedFor,
                         // On glass the rows are the glass itself.
                         surface = if (playerGlass != null) Color.Transparent else panelColor,
                         onPlayAt = onPlayFromUpNext,
                         onRemove = onRemoveFromQueue,
                         onClear = onClearQueue,
-                        bottomInset = navInset
+                        bottomInset = navInset,
+                        keepPlaying = keepPlaying,
+                        onKeepPlaying = onKeepPlaying,
+                        shuffle = shuffleShow,
+                        onShuffle = onShuffleShow,
+                        onMove = onMoveInQueue,
+                        onDropFromLine = onDropFromLine,
+                        onQueue = onQueue,
+                        heard = heard,
+                        playing = episode,
+                        isPlaying = isPlaying
                     )
                     PanelTab.INFO -> EpisodeInfoContent(
                         episode = episode,
@@ -1130,6 +1467,7 @@ fun PlayerScreen(
                     )
                 }
             }
+            }
         }
     }
 
@@ -1168,10 +1506,165 @@ private fun mix(a: Corners, b: Corners, t: Float) = Corners(
     mix(a.bottomEnd, b.bottomEnd, t), mix(a.bottomStart, b.bottomStart, t)
 )
 
+/** How far a button's edges have moved from its slot's (positive: rightward). */
+private data class EdgeShift(val left: Dp, val right: Dp)
+
+/** How much wider a pressed transport button gets. */
+private const val SwellRatio = 0.12f
+
+/** Its press, measured: out in about a tenth of a second, no overshoot. */
+private val SwellIn = spring<Float>(dampingRatio = 1f, stiffness = 3000f)
+
+/** And back: a sixth past its width the other way, settled in a quarter second. */
+private val SwellOut = spring<Float>(dampingRatio = 0.48f, stiffness = 950f)
+
+/** How long Next is held before it plays faster instead of skipping. */
+private const val HoldForFastMs = 350L
+
+/**
+ * A press's swell: 1 under the finger, back to 0 with a bounce when it's let
+ * go (a little below 0 on the way). A tap quicker than the swell still shows
+ * it, out and back.
+ */
+@Composable
+private fun rememberSwell(source: InteractionSource): Animatable<Float, AnimationVector1D> {
+    val swell = remember { Animatable(0f) }
+    LaunchedEffect(source) {
+        source.interactions.collect { i ->
+            when (i) {
+                is PressInteraction.Press -> launch { swell.animateTo(1f, SwellIn) }
+                is PressInteraction.Release, is PressInteraction.Cancel -> launch {
+                    if (swell.value < 0.5f) swell.animateTo(1f, tween(90, easing = FastOutSlowInEasing))
+                    swell.animateTo(0f, SwellOut)
+                }
+            }
+        }
+    }
+    return swell
+}
+
+/**
+ * A press's wash: a soft round of the symbol's
+ * color spreads from the finger to fill the button, stays a moment after
+ * it lifts, and fades.
+ */
+private class Wash {
+    var origin by mutableStateOf(Offset.Unspecified)
+    val spread = Animatable(0f)
+    val strength = Animatable(0f)
+}
+
+@Composable
+private fun rememberWash(source: InteractionSource): Wash {
+    val wash = remember { Wash() }
+    LaunchedEffect(source) {
+        var spreading: Job? = null
+        source.interactions.collect { i ->
+            when (i) {
+                is PressInteraction.Press -> {
+                    wash.origin = i.pressPosition
+                    spreading = launch {
+                        launch { wash.strength.animateTo(1f, tween(90)) }
+                        wash.spread.snapTo(0f)
+                        wash.spread.animateTo(1f, tween(260, easing = FastOutSlowInEasing))
+                    }
+                }
+                is PressInteraction.Release, is PressInteraction.Cancel -> {
+                    val growing = spreading
+                    launch {
+                        growing?.join()
+                        delay(90)
+                        wash.strength.animateTo(0f, tween(420, easing = LinearOutSlowInEasing))
+                    }
+                }
+            }
+        }
+    }
+    return wash
+}
+
+private fun DrawScope.drawWash(wash: Wash, color: Color) {
+    val s = wash.strength.value
+    if (s <= 0f) return
+    val o = if (wash.origin.isSpecified) wash.origin else center
+    val far = maxOf(
+        o.getDistance(),
+        (o - Offset(size.width, 0f)).getDistance(),
+        (o - Offset(0f, size.height)).getDistance(),
+        (o - Offset(size.width, size.height)).getDistance()
+    )
+    val r = (far * (0.15f + 1.25f * wash.spread.value)).coerceAtLeast(1f)
+    val c = color.copy(alpha = 0.1f * s)
+    drawCircle(
+        brush = Brush.radialGradient(0f to c, 0.8f to c, 1f to c.copy(alpha = 0f), center = o, radius = r),
+        radius = r,
+        center = o
+    )
+}
+
+/** A symbol that fades through to the next when it changes (play to pause): the old one out at once, the new one in. */
+@Composable
+private fun SwapIcon(icon: ImageVector, description: String?, tint: Color, size: Dp) {
+    AnimatedContent(
+        targetState = icon,
+        transitionSpec = { fadeIn(tween(110, delayMillis = 30)) togetherWith fadeOut(tween(50)) using null },
+        contentAlignment = Alignment.Center,
+        label = "swapIcon"
+    ) { shownIcon ->
+        Icon(imageVector = shownIcon, contentDescription = description, tint = tint, modifier = Modifier.size(size))
+    }
+}
+
+/**
+ * A click, or with [onHold] a press that becomes a hold once it's down for
+ * [HoldForFastMs]: [onHold] true then, false when it's let go, and no click.
+ */
+@Composable
+private fun pressModifier(
+    source: MutableInteractionSource,
+    enabled: Boolean,
+    onHold: ((Boolean) -> Unit)?,
+    tap: () -> Unit
+): Modifier {
+    if (onHold == null) {
+        return Modifier.clickable(enabled = enabled, interactionSource = source, indication = null, onClick = tap)
+    }
+    val click by rememberUpdatedState(tap)
+    val hold by rememberUpdatedState(onHold)
+    val scope = rememberCoroutineScope()
+    return Modifier
+        .semantics(mergeDescendants = true) {
+            role = Role.Button
+            if (enabled) onClick { click(); true } else disabled()
+        }
+        .pointerInput(enabled) {
+            if (!enabled) return@pointerInput
+            detectTapGestures(onPress = { at ->
+                val press = PressInteraction.Press(at)
+                source.emit(press)
+                var held = false
+                val timer = scope.launch {
+                    delay(HoldForFastMs)
+                    held = true
+                    hold(true)
+                }
+                try {
+                    val up = tryAwaitRelease()
+                    timer.cancel()
+                    source.emit(if (up) PressInteraction.Release(press) else PressInteraction.Cancel(press))
+                    if (up && !held) click()
+                } finally {
+                    timer.cancel()
+                    if (held) hold(false)
+                }
+            })
+        }
+}
+
 /**
  * A transport button placed by rectangle rather than by a Row — so it can be
- * anywhere between its full and compact slots. Squashes on press like the
- * group buttons.
+ * anywhere between its full and compact slots, its edges moved by the
+ * group's swell ([edges], read at layout).
  */
 @Composable
 private fun MorphButton(
@@ -1179,7 +1672,7 @@ private fun MorphButton(
     corners: Corners,
     container: Color,
     content: Color,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     description: String,
     iconSize: Dp,
     alpha: Float = 1f,
@@ -1188,32 +1681,47 @@ private fun MorphButton(
     glass: SkipGlass? = null,
     /** Liquid Glass: a disc of glass rises under the symbol while it's held. */
     glassBackdrop: com.glasscast.app.ui.liquid.LiquidBackdrop? = null,
+    /** The group's swell, moving this button's edges. */
+    edges: (() -> EdgeShift)? = null,
+    /** Shared with the group, which swells the pressed button. */
+    interaction: MutableInteractionSource? = null,
+    /** How far a press squashes it (1: not at all; the swell is the press). */
+    squeeze: Float = 0.93f,
+    /** Original look: the press's wash, in this color. */
+    wash: Color? = null,
+    /** Held down: true, then false when it's let go (and no click). */
+    onHold: ((Boolean) -> Unit)? = null,
     onClick: () -> Unit
 ) {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
+    val source = interaction ?: remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
     val squash by animateFloatAsState(
-        targetValue = if (pressed) 0.93f else 1f,
+        targetValue = if (pressed) squeeze else 1f,
         animationSpec = spring(dampingRatio = 0.55f),
         label = "morphPress"
     )
+    val live = enabled && alpha > 0.3f
+    val press = pressModifier(source, live, onHold, onClick)
+    // Placed by hand: the slot, with its edges where the swell has them.
+    val place = Modifier.layout { measurable, _ ->
+        val shift = edges?.invoke()
+        val left = shift?.left ?: 0.dp
+        val right = shift?.right ?: 0.dp
+        val w = (rect.w - left + right).roundToPx().coerceAtLeast(0)
+        val h = rect.h.roundToPx().coerceAtLeast(0)
+        val placeable = measurable.measure(Constraints.fixed(w, h))
+        layout(w, h) { placeable.place((rect.x + left).roundToPx(), rect.y.roundToPx()) }
+    }
     if (glass != null) {
         val glow by animateFloatAsState(if (pressed) 1f else 0f, tween(if (pressed) 90 else 260), label = "morphGlow")
         Box(
-            Modifier
-                .offset(rect.x, rect.y)
-                .size(rect.w, rect.h)
+            place
                 .graphicsLayer {
                     scaleX = squash
                     scaleY = squash
                     this.alpha = alpha
                 }
-                .clickable(
-                    enabled = enabled && alpha > 0.3f,
-                    interactionSource = interaction,
-                    indication = null,
-                    onClick = onClick
-                ),
+                .then(press),
             contentAlignment = Alignment.Center
         ) {
             Box(
@@ -1232,20 +1740,19 @@ private fun MorphButton(
                         glow = { glow }
                     )
             )
-            Icon(
-                imageVector = icon,
-                contentDescription = description,
+            SwapIcon(
+                icon = icon,
+                description = description,
                 tint = if (enabled) glass.pigment.ink else glass.pigment.ink.copy(alpha = 0.35f),
-                modifier = Modifier.size(iconSize)
+                size = iconSize
             )
         }
         return
     }
     val shape = RoundedCornerShape(corners.topStart, corners.topEnd, corners.bottomEnd, corners.bottomStart)
+    val washing = wash?.let { rememberWash(source) }
     Box(
-        Modifier
-            .offset(rect.x, rect.y)
-            .size(rect.w, rect.h)
+        place
             .graphicsLayer {
                 scaleX = squash
                 scaleY = squash
@@ -1253,12 +1760,8 @@ private fun MorphButton(
             }
             .clip(shape)
             .background(if (enabled) container else container.copy(alpha = container.alpha * 0.5f))
-            .clickable(
-                enabled = enabled && alpha > 0.3f,
-                interactionSource = interaction,
-                indication = null,
-                onClick = onClick
-            ),
+            .then(if (washing != null && wash != null) Modifier.drawBehind { drawWash(washing, wash) } else Modifier)
+            .then(press),
         contentAlignment = Alignment.Center
     ) {
         if (glassBackdrop != null) {
@@ -1281,17 +1784,17 @@ private fun MorphButton(
                 )
             }
         }
-        Icon(
-            imageVector = icon,
-            contentDescription = description,
+        SwapIcon(
+            icon = icon,
+            description = description,
             tint = if (enabled) content else content.copy(alpha = 0.35f),
-            modifier = Modifier.size(iconSize)
+            size = iconSize
         )
     }
 }
 
 /**
- * The field behind everything — built the way Cider builds it.
+ * The field behind everything.
  *
  * The first version blurred a separate, full-screen copy of the cover. That
  * copy was framed differently from the sharp artwork above it (zoomed to the
@@ -1299,7 +1802,7 @@ private fun MorphButton(
  * came from the *middle* of the image. On a cover whose center differs from its
  * foot, the color broke at the seam and settled into a mud of the whole.
  *
- * Cider mirrors the cover vertically underneath itself. Then the first thing
+ * Now the cover is mirrored vertically underneath itself. Then the first thing
  * below the bottom edge is that same edge, reflected, and every color carries
  * straight on down — the legs in a photo continue as their own reflection, a
  * colored band at the foot of the art continues as the same band. The pair
@@ -1407,11 +1910,21 @@ private fun PlayerBackdrop(url: String, band: Dp, length: Dp, sideways: Boolean,
 
 /** The sharp cover, erased at its foot — a mask, never a color overlay. */
 @Composable
-private fun PlayerArtwork(url: String, modifier: Modifier = Modifier, sideways: Boolean = false) {
+private fun PlayerArtwork(
+    url: String,
+    modifier: Modifier = Modifier,
+    sideways: Boolean = false,
+    /** Off for a whole cover standing on its own (a near-square screen). */
+    dissolve: Boolean = true,
+    /** How much of the dissolve is left (1 all of it): it goes as the cover draws in toward the mini player. */
+    dissolveLeft: () -> Float = { 1f }
+) {
     val store = LocalImageStore.current
-    var bitmap by remember(url) { mutableStateOf(store.peek(url, 1080)) }
+    // Any size already in memory (the mini player's) for the first frames,
+    // so the cover is there as the player grows out of the mini player.
+    var bitmap by remember(url) { mutableStateOf(store.peek(url, 1080) ?: store.peekLargest(url)) }
     LaunchedEffect(url) {
-        if (bitmap == null && url.isNotBlank()) bitmap = store.load(url, 1080)
+        if (url.isNotBlank() && store.peek(url, 1080) == null) store.load(url, 1080)?.let { bitmap = it }
     }
 
     Box(
@@ -1419,14 +1932,18 @@ private fun PlayerArtwork(url: String, modifier: Modifier = Modifier, sideways: 
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .drawWithContent {
                 drawContent()
+                if (!dissolve) return@drawWithContent
+                val left = dissolveLeft().coerceIn(0f, 1f)
+                if (left <= 0f) return@drawWithContent
+                fun kept(a: Float) = Color.Black.copy(alpha = 1f - (1f - a) * left)
                 // The same dissolve either way: downward in portrait, toward the
                 // controls in landscape.
                 val stops = arrayOf(
                     0.00f to Color.Black,
                     0.56f to Color.Black,
-                    0.74f to Color.Black.copy(alpha = 0.70f),
-                    0.88f to Color.Black.copy(alpha = 0.28f),
-                    1.00f to Color.Transparent
+                    0.74f to kept(0.70f),
+                    0.88f to kept(0.28f),
+                    1.00f to kept(0f)
                 )
                 drawRect(
                     brush = if (sideways) Brush.horizontalGradient(*stops) else Brush.verticalGradient(*stops),
@@ -1452,58 +1969,72 @@ private fun Modifier.playerDisc(glass: com.glasscast.app.ui.liquid.LiquidBackdro
         .padding(2.dp)
         .liquidGlass(glass, com.glasscast.app.ui.liquid.LiquidMaterial.disc(), dark = true)
 
+/**
+ * The player's ⋯: the episode's menu with the player's own choices ahead of
+ * it, growing out of the button. While the episode downloads, a ring round
+ * the button fills, so the download still shows without its own button.
+ */
 @Composable
-private fun DownloadIconButton(
+private fun PlayerMoreButton(
+    episode: com.glasscast.app.data.Episode,
     entry: com.glasscast.app.data.DownloadEntry?,
     tint: Color = OnPlayer,
     glass: com.glasscast.app.ui.liquid.LiquidBackdrop? = null,
-    onClick: () -> Unit
+    quick: List<MenuItem>,
+    tiles: List<MenuItem>
 ) {
+    val source = LocalEpisodeMenu.current
+    var open by remember { mutableStateOf(false) }
+    val haptics = rememberHaptics()
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val scale = rememberPressScale(interaction, 0.86f)
+    val anchor = rememberMenuAnchor()
     Box(
         Modifier
             .size(44.dp)
+            .menuAnchor(anchor)
+            .graphicsLayer {
+                val k = scale()
+                scaleX = k
+                scaleY = k
+            }
             .playerDisc(glass)
             .clip(CircleShape)
-            .clickable(onClick = onClick),
+            .clickable(interaction, indication = null) {
+                haptics.play(Haptic.Tap)
+                open = !open
+            },
         contentAlignment = Alignment.Center
     ) {
-        when (entry?.state) {
-            com.glasscast.app.data.DownloadState.QUEUED, com.glasscast.app.data.DownloadState.RUNNING ->
-                CircularProgressIndicator(
-                    progress = { entry.progress.coerceAtLeast(0.04f) },
-                    strokeWidth = 2.5.dp,
-                    color = tint,
-                    trackColor = tint.copy(alpha = 0.25f),
-                    modifier = Modifier.size(20.dp)
-                )
-            com.glasscast.app.data.DownloadState.DONE ->
-                Icon(Icons.Filled.DownloadForOffline, contentDescription = tr("Remove download"), tint = tint, modifier = Modifier.size(24.dp))
-            else ->
-                Icon(Icons.Outlined.DownloadForOffline, contentDescription = tr("Download"), tint = tint, modifier = Modifier.size(24.dp))
+        if (entry?.state == com.glasscast.app.data.DownloadState.QUEUED || entry?.state == com.glasscast.app.data.DownloadState.RUNNING) {
+            CircularProgressIndicator(
+                progress = { entry.progress.coerceAtLeast(0.04f) },
+                strokeWidth = 2.dp,
+                color = tint,
+                trackColor = tint.copy(alpha = 0.22f),
+                modifier = Modifier.size(34.dp)
+            )
+        }
+        Icon(Icons.Filled.MoreHoriz, contentDescription = tr("More"), tint = tint, modifier = Modifier.size(if (glass != null) 21.dp else 24.dp))
+        if (source != null) {
+            // The episode's tray, with the player's row of buttons first and
+            // its tiles joining the episode's. Always dark: the player is.
+            val own = source.content(episode, false)
+            GlassMenu(
+                expanded = open,
+                onDismiss = { open = false },
+                content = MenuContent(
+                    header = own.header,
+                    quick = listOf(quick) + own.quick,
+                    wide = own.wide,
+                    groups = own.groups.mapIndexed { i, g -> if (i == 0) g + tiles else g }.ifEmpty { listOf(tiles) }
+                ),
+                dark = true,
+                anchor = anchor
+            )
         }
     }
 }
-
-@Composable
-private fun PlayerIconButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    description: String,
-    tint: Color = OnPlayer,
-    glass: com.glasscast.app.ui.liquid.LiquidBackdrop? = null,
-    onClick: () -> Unit
-) {
-    Box(
-        Modifier
-            .size(44.dp)
-            .playerDisc(glass)
-            .clip(CircleShape)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(icon, contentDescription = description, tint = tint, modifier = Modifier.size(if (glass != null) 21.dp else 24.dp))
-    }
-}
-
 
 /**
  * System volume, not a per-app gain.
@@ -1597,6 +2128,11 @@ private fun VolumeRow(accent: Color, onGround: Color) {
 
 /** The Sea Glass cover's corner, here and where the flight lands. */
 private val SeaCoverCorner = 24.dp
+private val SeaCoverShape = RoundedCornerShape(SeaCoverCorner)
+
+/** The cover as a card, Full-screen cover off (2.3). */
+private val CoverCardCorner = 22.dp
+private val CoverCardShape = RoundedCornerShape(CoverCardCorner)
 
 /** A skip button's glass: its pigment, and the size it's drawn at before scaling. */
 private data class SkipGlass(
@@ -1626,15 +2162,26 @@ private fun SeaPlayerGround(
     )
 }
 
-/** The cover as Sea Glass sets it: inset on the page, rounded, whole. */
+/**
+ * The cover as Sea Glass sets it: inset on the page, rounded, whole. While
+ * [morph] is past 0 it's on its way to the mini player and takes that shape
+ * as it shrinks (FlightClip).
+ */
 @Composable
-private fun SeaPlayerCover(url: String, modifier: Modifier = Modifier) {
+private fun SeaPlayerCover(url: String, modifier: Modifier = Modifier, morph: () -> Float = { 0f }) {
     val store = LocalImageStore.current
-    var bitmap by remember(url) { mutableStateOf(store.peek(url, 1080)) }
+    // Any size already in memory (the mini player's) for the first frames,
+    // so the cover is there as the player grows out of the mini player.
+    var bitmap by remember(url) { mutableStateOf(store.peek(url, 1080) ?: store.peekLargest(url)) }
     LaunchedEffect(url) {
-        if (bitmap == null && url.isNotBlank()) bitmap = store.load(url, 1080)
+        if (url.isNotBlank() && store.peek(url, 1080) == null) store.load(url, 1080)?.let { bitmap = it }
     }
-    Box(modifier.clip(RoundedCornerShape(SeaCoverCorner))) {
+    Box(
+        modifier.graphicsLayer {
+            shape = if (morph() > 0f) FlightClip else SeaCoverShape
+            clip = true
+        }
+    ) {
         bitmap?.let { bmp ->
             Image(
                 bitmap = bmp.asImageBitmap(),
@@ -1661,4 +2208,193 @@ private fun formatLength(ms: Long): String {
         m == 0 -> tr("{0} hr", h)
         else -> tr("{0} hr {1} min", h, m)
     }
+}
+
+/**
+ * Whether the player puts its cover beside the controls: any screen wider
+ * than it is tall, and one within a fifth of square (a foldable unfolded,
+ * either way up). A phone upright, or a tablet, is far taller than that.
+ */
+internal fun playerSideBySide(widthDp: Float, heightDp: Float): Boolean = widthDp > heightDp * 0.8f
+
+/**
+ * The minimize (2.4): the player is a card that closes on the mini player,
+ * matched frame by frame to the recordings Jonathan sent.
+ *
+ * Pulled down, the card's top follows the finger and everything on it goes
+ * down with it, rounding at the top, while the cover draws in toward where
+ * the mini player's cover sits (shrinking as the card does, to the mini
+ * player's side of it, the right for the bubble), takes its shape on the
+ * way, and leaves the card's own color around it. Let go past the point of
+ * no return, the card closes on the mini player's card or the bubble, its
+ * cover landing on the mini player's cover and its face turning to the mini
+ * player's color, so what lands is the mini player itself; then it fades
+ * away over it. Opening is the same run backward: the card grows out of the
+ * mini player, its controls coming last.
+ *
+ * Upright, nothing here flies on the shared-transition overlay: the cover
+ * is laid out inside the card, so the card's clip and position always hold
+ * it. (Flown on the overlay, it was sometimes drawn where the card had been
+ * a frame before, outside the card, at the top of the screen.) Everything
+ * is read while placing and drawing, from the drag and from [release] in
+ * PlayerScreen; nothing recomposes.
+ */
+private class Minimize(density: Density) {
+    private val corner = with(density) { 28.dp.toPx() }
+    /** How far it's pulled before its top corners are fully round. */
+    private val cornerReach = with(density) { 36.dp.toPx() }
+    private val gutter = with(density) { GlassGutter.toPx() }
+    private val cardH = with(density) { 68.dp.toPx() }
+    private val cardCorner = with(density) { 30.dp.toPx() }
+    private val artSide = with(density) { 48.dp.toPx() }
+    private val artIn = with(density) { 10.dp.toPx() }
+    /** With no mini player drawn yet: about where its card sits above the screen's foot. */
+    private val lift = with(density) { 150.dp.toPx() }
+
+    /** The player's top-left in the window, and its size. */
+    var origin = Offset.Zero
+    var width = 0f
+    var height = 0f
+
+    /** Opening: the card comes up over the mini player in its first steps (see PlayerScreen). */
+    var fadingIn = false
+
+    class Home(val card: Rect, val art: Rect, val corner: Float, val color: Color, val solid: Boolean)
+
+    /** The mini player's card and cover, where it last stood (see MiniHome), in the player's coordinates. */
+    fun home(): Home {
+        val card = MiniHome.card?.translate(-origin.x, -origin.y)
+        val art = MiniHome.art?.translate(-origin.x, -origin.y)
+        // Only if it fits the player as it is now (it was placed before a turn, say).
+        if (card != null && art != null && card.width > 1f && card.height > 1f &&
+            card.left >= -1f && card.top >= -1f && card.right <= width + 1f && card.bottom <= height + 1f
+        ) {
+            return Home(card, art, MiniHome.corner, MiniHome.color, MiniHome.solid)
+        }
+        val top = height - lift
+        val stand = Rect(gutter, top, width - gutter, top + cardH)
+        return Home(stand, Rect(Offset(stand.left + artIn, stand.top + artIn), Size(artSide, artSide)), cardCorner, Color.Unspecified, true)
+    }
+
+    /**
+     * How far the cover has drawn in at [drag]: 0 in its place, 1 the mini
+     * player's. It keeps pace with the card's height, a little ahead of it
+     * (the recording's: at a third of the way down it's nearly half way in).
+     */
+    fun drawIn(drag: Float, home: Home): Float {
+        if (drag <= 0f) return 0f
+        val k = (drag / (height - home.card.height).coerceAtLeast(1f)).coerceIn(0f, 1f)
+        return 1f - (1f - k).pow(1.3f)
+    }
+
+    /** The card in the player's coordinates: pulled down by [drag], then [release] of the way to the mini player. */
+    fun card(drag: Float, release: Float, home: Home): Rect = mixRect(Rect(0f, drag, width, height), home.card, release)
+
+    /** The card's outline, [card] given in its own coordinates. */
+    fun outline(card: Rect, drag: Float, release: Float, home: Home): Shape = CardShape(
+        rect = card,
+        top = mix(corner * (drag / cornerReach).coerceIn(0f, 1f), home.corner, release),
+        bottom = home.corner * release
+    )
+
+    /**
+     * How far the cover is on its way to the mini player's, either way it
+     * goes: drawn in by the drag, or carried there by [release].
+     */
+    fun morph(drag: Float, release: Float): Float {
+        if (drag <= 0f && release <= 0f) return 0f
+        return maxOf(drawIn(drag, home()), release.coerceIn(0f, 1f))
+    }
+
+    /**
+     * The cover's place, in the content's coordinates (the content moves
+     * with the card's top). Pulled down by [drag], it draws in from [natural]
+     * toward where the mini player's cover sits in its card; then [release]
+     * carries it the rest of the way, onto the mini player's cover itself,
+     * on the screen. Its place is worked out on the screen and the card's
+     * top taken off, so it always lands exactly where the card does.
+     */
+    fun art(natural: Rect, drag: Float, release: Float, home: Home): Rect {
+        val k = drawIn(drag, home)
+        val drawn = if (k > 0f) mixRect(natural, home.art.translate(0f, -home.card.top), k) else natural
+        if (release <= 0f) return drawn
+        val onScreen = mixRect(drawn.translate(0f, drag), home.art, release)
+        return onScreen.translate(0f, -card(drag, release, home).top)
+    }
+
+    /** The color the card lands as: the mini player's card, or [fallback] where there's none to land on. */
+    fun face(home: Home, fallback: Color): Color =
+        if (home.solid && home.color != Color.Unspecified) home.color else fallback
+}
+
+/** The card's own outline: rounded at the top while it's pulled, all round as it lands. */
+private class CardShape(val rect: Rect, val top: Float, val bottom: Float) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val half = minOf(rect.width, rect.height) / 2f
+        val t = CornerRadius(top.coerceIn(0f, half))
+        val b = CornerRadius(bottom.coerceIn(0f, half))
+        return Outline.Rounded(RoundRect(rect, topLeft = t, topRight = t, bottomRight = b, bottomLeft = b))
+    }
+}
+
+/** The card's spring, closing and opening: the one the cover flies on beside the controls (ArtBounds). */
+private val MinimizeSpring = spring<Float>(dampingRatio = 0.86f, stiffness = 320f)
+
+private fun mixRect(a: Rect, b: Rect, t: Float) =
+    Rect(mix(a.left, b.left, t), mix(a.top, b.top, t), mix(a.right, b.right, t), mix(a.bottom, b.bottom, t))
+
+private fun smoothstep(x: Float): Float {
+    val t = x.coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
+}
+
+/**
+ * Places the cover at its [natural] place in the player, or on its way to the
+ * mini player's cover, pulled down or let go or opening (see Minimize). Laid
+ * out there rather than moved by a layer, read at layout from the drag and
+ * [release], so nothing recomposes.
+ */
+private fun Modifier.drawnIn(toMini: Minimize, drag: () -> Float, release: () -> Float, natural: Density.() -> Rect): Modifier =
+    layout { measurable, constraints ->
+        // The player's size (the cover's parent fills it), in case this is
+        // the first frame and the player hasn't drawn yet.
+        if (constraints.hasBoundedWidth && constraints.hasBoundedHeight) {
+            toMini.width = constraints.maxWidth.toFloat()
+            toMini.height = constraints.maxHeight.toFloat()
+        }
+        val n = natural()
+        val d = drag()
+        val r = release()
+        val rect = if (d > 0f || r > 0f) toMini.art(n, d, r, toMini.home()) else n
+        val placeable = measurable.measure(
+            Constraints.fixed(rect.width.roundToInt().coerceAtLeast(1), rect.height.roundToInt().coerceAtLeast(1))
+        )
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            placeable.place(rect.left.roundToInt(), rect.top.roundToInt())
+        }
+    }
+
+/**
+ * Under the cover on its way to the mini player: the card's own color
+ * coming up round it, where the blurred picture was, turning to the mini
+ * player's color as it lands, so what lands is the mini player's card (see
+ * Minimize). Opening, the same in reverse.
+ */
+@Composable
+private fun MinimizeWash(toMini: Minimize, drag: () -> Float, release: () -> Float, color: Color) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .drawBehind {
+                val d = drag()
+                val r = release().coerceIn(0f, 1f)
+                if (d <= 0f && r <= 0f) return@drawBehind
+                val home = toMini.home()
+                val k = toMini.drawIn(d, home)
+                drawRect(
+                    androidx.compose.ui.graphics.lerp(color, toMini.face(home, color), r),
+                    alpha = maxOf(k / 0.5f, r / 0.4f).coerceIn(0f, 1f)
+                )
+            }
+    )
 }

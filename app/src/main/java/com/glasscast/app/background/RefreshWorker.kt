@@ -57,6 +57,8 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
 
         // Queued before this returns: the process can go once it does.
         runCatching { app.autoDownload.run() }
+        // Downloads past the time Settings › Downloads keeps them go (2.3).
+        runCatching { app.downloadCleanup.run() }
 
         // Pick up progress and follows from other devices while we're here.
         runCatching { app.gpodder.sync() }

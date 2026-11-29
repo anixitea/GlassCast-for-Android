@@ -3,6 +3,7 @@ package com.glasscast.app.ui
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -62,6 +63,9 @@ fun OpmlSheet(
     var entries by remember { mutableStateOf<List<OpmlEntry>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var exported by remember { mutableStateOf<String?>(null) }
+    // Coming over from another app: what's out already counts as heard, so
+    // only new episodes show as unplayed (2.1).
+    var markPlayed by remember { mutableStateOf(false) }
 
     suspend fun read(uri: Uri) {
         error = null
@@ -176,12 +180,29 @@ fun OpmlSheet(
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                    Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable { markPlayed = !markPlayed }
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = tr("Mark what's already out as played"),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(Modifier.size(12.dp))
+                        AppSwitch(checked = markPlayed, onCheckedChange = { markPlayed = it })
+                    }
+                    Spacer(Modifier.height(12.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Pill(
                             label = tr("Add all"),
                             active = true,
-                            onClick = { scope.launch { store.importOpml(found) } }
+                            onClick = { scope.launch { store.importOpml(found, markExistingPlayed = markPlayed) } }
                         )
                         Spacer(Modifier.size(10.dp))
                         Pill(label = tr("Choose another"), onClick = { openFile.launch(arrayOf("*/*")) })

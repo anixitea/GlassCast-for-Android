@@ -7,7 +7,6 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,13 +26,17 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.Downloading
+import androidx.compose.material.icons.filled.Done
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.DownloadForOffline
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -41,6 +44,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.derivedStateOf
@@ -107,7 +111,6 @@ fun FeedScreen(
     onSubscribe: () -> Unit = {},
     onBack: () -> Unit,
     onPlay: (Episode) -> Unit,
-    onEpisodeActions: (Episode) -> Unit,
     onPlayNext: (Episode) -> Unit = {},
     onAddToQueue: (Episode) -> Unit = {},
     onTogglePlayed: (Episode) -> Unit = {},
@@ -117,6 +120,12 @@ fun FeedScreen(
     /** Whether this show downloads new episodes on Wi-Fi; null hides the switch (a preview). */
     autoDownload: Boolean = false,
     onAutoDownloadChange: ((Boolean) -> Unit)? = null,
+    /** Opens a show from the shelf of shows like this one (2.3). Null: no shelf. */
+    onOpenShow: ((com.glasscast.app.data.DirectoryResult) -> Unit)? = null,
+    /** The shelf's show being fetched to open, for its "Opening…". */
+    openingUrl: String? = null,
+    /** Shows marked Not interested in Discover: kept off the shelf too. */
+    hidden: Set<String> = emptySet(),
     hazeState: HazeState
 ) {
     val scope = rememberCoroutineScope()
@@ -134,6 +143,24 @@ fun FeedScreen(
     // "Downloaded" narrows the list to what's on the phone — for a flight, or
     // a commute underground. Not saved: it's a moment's filter, not a setting.
     var downloadedOnly by rememberSaveable { mutableStateOf(false) }
+    // See all is a choice made each visit (2.3): back on the page, it opens on the latest again.
+    var showAll by remember(feed.url) { mutableStateOf(false) }
+
+    // Shows like this one (2.3): the chart of the show's own category, less
+    // what's in the library, this show, and anything marked Not interested.
+    var similar by remember(feed.url) { mutableStateOf<List<com.glasscast.app.data.DirectoryResult>>(emptyList()) }
+    if (onOpenShow != null) {
+        LaunchedEffect(feed.url) {
+            val genre = feed.categories.firstNotNullOfOrNull { genreFor(it) } ?: return@LaunchedEffect
+            val have = store.feeds.value.mapTo(HashSet()) { it.url.lowercase() }
+            similar = runCatching { com.glasscast.app.data.ITunesDirectory.top(genre, 40) }.getOrDefault(emptyList())
+                .filter {
+                    it.feedUrl.lowercase() !in have && it.feedUrl !in hidden &&
+                        !it.feedUrl.equals(feed.url, true) && !it.title.equals(feed.title, true)
+                }
+                .take(12)
+        }
+    }
     val ordered = remember(sorted, hidePlayed, subscribed, downloadedOnly, downloads) {
         (if (hidePlayed && subscribed) sorted.filterNot { it.effectivelyPlayed } else sorted)
             .let { list -> if (downloadedOnly) list.filter { downloads[it.guid]?.state == com.glasscast.app.data.DownloadState.DONE } else list }
@@ -235,7 +262,7 @@ fun FeedScreen(
                 }
     }
 
-    // The actions under the header: Cider's button group and the filters.
+    // The actions under the header: the button group and the filters.
     @Composable
     fun ShowActions() {
         // Sea Glass: the clear glass here picks up the show's color.
@@ -243,7 +270,7 @@ fun FeedScreen(
 
         /*
          * One connected group rather than three separate buttons —
-         * Cider's album actions. Play takes the wide center slot and the
+         * The show's actions. Play takes the wide center slot and the
          * library/refresh actions the narrow ends, so the thing you came
          * here to do is also the biggest target.
          */
@@ -286,62 +313,99 @@ fun FeedScreen(
             ) {
                 next?.let(onPlay)
             }
+            /*
+             * The ⋯ (2.3): refresh, the filters, the order and the show's own
+             * setting, which used to be a row of pills under the group and a
+             * refresh button here. They're kept a tap away instead of always
+             * on the page.
+             */
+            var showMenu by remember { mutableStateOf(false) }
+            val anyDownloaded = downloads.values.any { it.feedUrl == feed.url && it.state == com.glasscast.app.data.DownloadState.DONE }
             GroupButton(
                 position = GroupPosition.End,
-                container = quiet,
+                container = if (showMenu) washColors.content.copy(alpha = 0.2f) else quiet,
                 content = washColors.content,
-                icon = Icons.Filled.Refresh,
-                description = if (refreshing) "Refreshing" else tr("Refresh"),
+                icon = Icons.Filled.MoreHoriz,
+                description = tr("More"),
                 iconSize = 24.dp,
-                // Dimmed while running rather than spinning: the list
-                // itself shows new episodes arriving, which is the
-                // feedback that matters.
-                enabled = subscribed && !refreshing
+                // A preview has nothing to filter or refresh yet.
+                enabled = subscribed,
+                overlay = {
+                    GlassMenu(
+                        expanded = showMenu,
+                        onDismiss = { showMenu = false },
+                        content = MenuContent(
+                            header = MenuHeader(feed.title, feed.author, feed.imageUrl),
+                            // The order, as a pair of buttons, the chosen one lit.
+                            quick = listOf(
+                                listOf(
+                                    MenuItem(tr("Newest first"), NewestFirstIcon, checked = sort == EpisodeSort.NEWEST_FIRST, keepOpen = true) {
+                                        if (sort != EpisodeSort.NEWEST_FIRST) onToggleSort()
+                                    },
+                                    MenuItem(tr("Oldest first"), OldestFirstIcon, checked = sort == EpisodeSort.OLDEST_FIRST, keepOpen = true) {
+                                        if (sort != EpisodeSort.OLDEST_FIRST) onToggleSort()
+                                    }
+                                )
+                            ),
+                            wide = MenuItem(
+                                if (refreshing) tr("Refreshing…") else tr("Refresh"),
+                                Icons.Filled.Refresh
+                            ) { if (!refreshing) scope.launch { store.refresh(feed) } },
+                            groups = listOf(
+                                buildList {
+                                    add(MenuItem(tr("Hide played"), Icons.Filled.Done, checked = hidePlayed, keepOpen = true) {
+                                        onHidePlayedChange(!hidePlayed)
+                                    })
+                                    if (anyDownloaded || downloadedOnly) {
+                                        add(MenuItem(tr("Downloaded only"), Icons.Filled.FilterList, checked = downloadedOnly, keepOpen = true) {
+                                            downloadedOnly = !downloadedOnly
+                                        })
+                                    }
+                                    if (onAutoDownloadChange != null) {
+                                        add(MenuItem(tr("Download new episodes"), com.glasscast.app.ui.liquid.LiquidIcons.Downloads, checked = autoDownload, keepOpen = true) {
+                                            onAutoDownloadChange(!autoDownload)
+                                        })
+                                    }
+                                }
+                            )
+                        )
+                    )
+                }
             ) {
-                scope.launch { store.refresh(feed) }
+                showMenu = !showMenu
             }
         }
 
-        if (subscribed) {
-            // Hide played, Downloaded (once there is one) and sort, in one
-            // row that always fits: sort keeps its size and the filters
-            // shorten with an ellipsis if a translation runs long. The
-            // "N unplayed" count is gone — Hide played covers it, and it
-            // was what pushed the row past the edge.
+        // A filter that's on says so under the group, so a short list is
+        // never a mystery; tapping it turns the filter off.
+        if (subscribed && downloadedOnly) {
             Row(
                 Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                horizontalArrangement = Arrangement.Center
             ) {
                 Pill(
-                    label = tr("Hide played"),
-                    active = hidePlayed,
+                    label = tr("Downloaded only"),
+                    active = true,
                     accent = washColors.accent,
-                    modifier = Modifier.weight(1f, fill = false),
-                    onClick = { onHidePlayedChange(!hidePlayed) }
+                    onClick = { downloadedOnly = false }
                 )
-                if (downloads.values.any { it.feedUrl == feed.url && it.state == com.glasscast.app.data.DownloadState.DONE }) {
-                    Pill(
-                        label = tr("Downloaded"),
-                        active = downloadedOnly,
-                        accent = washColors.accent,
-                        modifier = Modifier.weight(1f, fill = false),
-                        onClick = { downloadedOnly = !downloadedOnly }
-                    )
-                }
-                SortPill(sort = sort, onToggle = onToggleSort)
             }
         }
         }
     }
 
+    // Newest first, the page opens on the latest few; See all brings the
+    // rest (2.3). Oldest first is for going through a show from the start,
+    // so that order shows everything.
+    val cut = sort == EpisodeSort.NEWEST_FIRST && !showAll && ordered.size > LATEST_FIRST
+    val listed = remember(ordered, cut) { if (cut) ordered.take(LATEST_FIRST) else ordered }
+
     fun LazyListScope.showEpisodes() {
 
-
-        items(ordered, key = { it.guid }) { episode ->
+        items(listed, key = { it.guid }) { episode ->
             SwipeToQueue(
                 accent = washColors.accent,
                 onAddToQueue = { onAddToQueue(episode) },
@@ -356,8 +420,24 @@ fun FeedScreen(
                     playing = episode.guid == playingGuid,
                     isPlaying = isPlaying,
                     download = downloads[episode.guid],
-                    onClick = { onPlay(episode) },
-                    onLongClick = { onEpisodeActions(episode) }
+                    // A preview's episodes aren't in the library to act on.
+                    menu = subscribed,
+                    onClick = { onPlay(episode) }
+                )
+            }
+        }
+        if (cut) {
+            item(key = "seeAll") {
+                SeeAllEpisodes(count = ordered.size, colors = washColors) { showAll = true }
+            }
+        }
+        if (similar.isNotEmpty() && onOpenShow != null) {
+            item(key = "similar") {
+                SimilarShows(
+                    shows = similar,
+                    colors = washColors,
+                    openingUrl = openingUrl,
+                    onOpen = onOpenShow
                 )
             }
         }
@@ -460,8 +540,8 @@ fun FeedScreen(
         }
         }
 
-        // The soft blur only once the header has scrolled away, as Cider does —
-        // over the header itself it would just smear the artwork.
+        // The soft blur only once the header has scrolled away: over the
+        // header itself it would just smear the artwork.
         val feedScrolled by remember {
             derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0 }
         }
@@ -473,6 +553,20 @@ fun FeedScreen(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .alpha(collapse)
+        )
+
+        // A long show's scrubber, at the right edge, clear of the back and
+        // info buttons and of the mini player and tab bar (2.3).
+        DateScrubber(
+            state = listState,
+            episodes = listed,
+            colors = washColors,
+            glass = glass,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .fillMaxHeight()
+                .statusBarsPadding()
+                .padding(top = 64.dp, bottom = bottomInset + 12.dp)
         )
 
         /*
@@ -528,10 +622,12 @@ fun FeedScreen(
             )
         }
 
-        // Show info, the back button's twin on the right. Also where the
-        // show's own setting lives, so it's always there for a followed show.
-        val showSettings = subscribed && onAutoDownloadChange != null
-        if ((feed.description.isNotBlank() || feed.categories.isNotEmpty() || showSettings) && tokens != null) {
+        // Show info, the back button's twin on the right: the show's
+        // description in a tray that grows out of it (2.3; the show's
+        // Download new episodes setting is in the ⋯ now, not here too).
+        val hasInfo = feed.description.isNotBlank() || feed.categories.isNotEmpty()
+        val infoFrom = rememberMenuAnchor()
+        if (hasInfo && tokens != null) {
             com.glasscast.app.ui.seaglass.GlassButton(
                 onClick = { showInfo = true },
                 pigment = tokens.clearGlass(glass),
@@ -542,10 +638,11 @@ fun FeedScreen(
                     .statusBarsPadding()
                     .padding(end = 14.dp, top = 6.dp)
                     .size(44.dp)
+                    .menuAnchor(infoFrom)
             ) {
                 Icon(Icons.Outlined.Info, contentDescription = tr("Info"), tint = tokens.ink, modifier = Modifier.size(22.dp))
             }
-        } else if ((feed.description.isNotBlank() || feed.categories.isNotEmpty() || showSettings) && pageGlass != null) {
+        } else if (hasInfo && pageGlass != null) {
             com.glasscast.app.ui.liquid.LiquidGlassButton(
                 backdrop = pageGlass,
                 icon = Icons.Outlined.Info,
@@ -554,16 +651,18 @@ fun FeedScreen(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .statusBarsPadding()
-                    .padding(end = 14.dp, top = 6.dp),
+                    .padding(end = 14.dp, top = 6.dp)
+                    .menuAnchor(infoFrom),
                 onClick = { showInfo = true }
             )
-        } else if (feed.description.isNotBlank() || feed.categories.isNotEmpty() || showSettings) {
+        } else if (hasInfo) {
             Box(
                 Modifier
                     .align(Alignment.TopEnd)
                     .statusBarsPadding()
                     .padding(end = 14.dp, top = 6.dp)
                     .size(44.dp)
+                    .menuAnchor(infoFrom)
                     .clip(CircleShape)
                     .background(Color.Black.copy(alpha = 0.34f))
                     .clickable { showInfo = true },
@@ -577,168 +676,68 @@ fun FeedScreen(
                 )
             }
         }
-        if (showInfo) {
-            ShowInfoSheet(
-                feed = feed,
-                episodeCount = episodes.size,
-                colors = washColors,
-                autoDownload = autoDownload,
-                onAutoDownloadChange = onAutoDownloadChange.takeIf { showSettings },
-                onDismiss = { showInfo = false }
-            )
-        }
+        ShowInfoPanel(
+            expanded = showInfo,
+            feed = feed,
+            episodeCount = episodes.size,
+            anchor = infoFrom,
+            onDismiss = { showInfo = false }
+        )
     }
 }
 
 /**
- * Show info, from the (i) on the show page: cover, name and publisher, the
- * episode count, the show's own setting (auto-download), the categories, and
- * the feed's description in full — the header has room for a few lines of it
- * at most. In the show's own colors.
+ * Show info, from the ⓘ on the show page (2.3): a tray like the ⋯'s, growing
+ * out of the button and folding back into it, with the show at its head and
+ * under it the episode count, the categories and the feed's description in
+ * full (the header has room for a few lines of it at most). In the show's
+ * colors when dynamic color is on, as the ⋯ is.
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ShowInfoSheet(
+private fun ShowInfoPanel(
+    expanded: Boolean,
     feed: Feed,
     episodeCount: Int,
-    colors: ArtworkColors,
-    autoDownload: Boolean,
-    onAutoDownloadChange: ((Boolean) -> Unit)?,
+    anchor: MenuAnchor,
     onDismiss: () -> Unit
 ) {
-    val ink = if (colors.background.luminance() > 0.5f) Color(0xFF16141A) else Color.White
-    val description = remember(feed.description) { stripHtml(feed.description) }
-    GlassSheet(
+    GlassPanel(
+        expanded = expanded,
         onDismiss = onDismiss,
-        containerColor = colors.background,
-        contentColor = ink
-    ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
-                .padding(horizontal = 24.dp)
-                .padding(bottom = 28.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Artwork(url = feed.imageUrl, sizeDp = 76.dp, corner = 16.dp)
-                Spacer(Modifier.width(16.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        feed.title,
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                        color = ink,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (feed.author.isNotBlank()) {
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            feed.author,
-                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = colors.accent,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(16.dp))
-            Text(
-                tr("{0} EPISODES", episodeCount),
-                style = MaterialTheme.typography.labelMedium,
-                color = ink.copy(alpha = 0.6f)
-            )
-            if (onAutoDownloadChange != null) {
-                Spacer(Modifier.height(16.dp))
-                AutoDownloadCard(
-                    checked = autoDownload,
-                    ink = ink,
-                    accent = colors.accent,
-                    onChange = onAutoDownloadChange
-                )
-            }
-            if (feed.categories.isNotEmpty()) {
-                Spacer(Modifier.height(12.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    feed.categories.distinct().take(8).forEach { category ->
-                        Text(
-                            category,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = ink,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(percent = 50))
-                                .background(ink.copy(alpha = 0.08f))
-                                .padding(horizontal = 12.dp, vertical = 6.dp)
-                        )
-                    }
-                }
-            }
-            if (description.isNotBlank()) {
-                Spacer(Modifier.height(18.dp))
-                Text(description, style = MaterialTheme.typography.bodyLarge, color = ink.copy(alpha = 0.86f))
-            }
-        }
-    }
-}
-
-/**
- * The show's auto-download switch, as a Settings row (badge, label, switch)
- * on a card in the sheet's ink, since the sheet takes the show's colors.
- */
-@Composable
-private fun AutoDownloadCard(checked: Boolean, ink: Color, accent: Color, onChange: (Boolean) -> Unit) {
-    val haptics = rememberHaptics()
-    fun flip(to: Boolean) {
-        haptics.play(if (to) Haptic.ToggleOn else Haptic.ToggleOff)
-        onChange(to)
-    }
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
-            .background(ink.copy(alpha = 0.08f))
-            .clickable { flip(!checked) }
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        IconBadge(Icons.Filled.DownloadForOffline, Badge.Green)
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                tr("Download new episodes"),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Medium,
-                color = ink,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                tr("Wi-Fi only"),
-                style = MaterialTheme.typography.bodySmall,
-                color = ink.copy(alpha = 0.6f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        Spacer(Modifier.width(10.dp))
-        AppSwitch(
-            checked = checked,
-            onCheckedChange = { flip(it) },
-            accent = accent,
-            colors = SwitchDefaults.colors(
-                checkedTrackColor = accent,
-                checkedThumbColor = if (accent.luminance() > 0.6f) Color(0xFF16141A) else Color.White,
-                checkedBorderColor = accent,
-                uncheckedTrackColor = ink.copy(alpha = 0.12f),
-                uncheckedThumbColor = ink.copy(alpha = 0.6f),
-                uncheckedBorderColor = ink.copy(alpha = 0.3f)
-            )
+        header = MenuHeader(feed.title, feed.author, feed.imageUrl),
+        anchor = anchor
+    ) { c ->
+        val description = remember(feed.description) { stripHtml(feed.description) }
+        Text(
+            tr("{0} EPISODES", episodeCount),
+            style = MaterialTheme.typography.labelMedium,
+            color = c.muted
         )
+        if (feed.categories.isNotEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                feed.categories.distinct().take(8).forEach { category ->
+                    Text(
+                        category,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = c.ink,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(percent = 50))
+                            .background(c.tile)
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
+                }
+            }
+        }
+        if (description.isNotBlank()) {
+            Spacer(Modifier.height(16.dp))
+            Text(description, style = MaterialTheme.typography.bodyLarge, color = c.ink.copy(alpha = 0.88f))
+        }
+        Spacer(Modifier.height(6.dp))
     }
 }
 
@@ -750,11 +749,17 @@ private fun EpisodeRow(
     playing: Boolean,
     isPlaying: Boolean,
     download: com.glasscast.app.data.DownloadEntry? = null,
-    onClick: () -> Unit,
-    onLongClick: () -> Unit
+    menu: Boolean = true,
+    onClick: () -> Unit
 ) {
     val played = episode.effectivelyPlayed
     val summary = remember(episode.description) { stripHtml(episode.description) }
+    // The ⋯ menu, opened from its button or by holding the row (2.3). Held,
+    // the row swells and lifts and the menu grows out of it (holdForMenu).
+    var menuOpen by remember { mutableStateOf(false) }
+    var held by remember { mutableStateOf(false) }
+    val row = rememberMenuAnchor()
+    val hasMenu = menu && episodeMenuAvailable()
 
     /*
      * A card, and an opaque one. It has to be: the swipe reveal sits behind
@@ -769,6 +774,7 @@ private fun EpisodeRow(
     Column(
         Modifier
             .fillMaxWidth()
+            .menuAnchor(row, 20.dp)
             .then(
                 if (liquid != null) {
                     with(com.glasscast.app.ui.liquid.FrostedGlass) {
@@ -785,8 +791,11 @@ private fun EpisodeRow(
             .clip(RoundedCornerShape(20.dp))
             .then(if (liquid == null) Modifier.background(colors.card.takeOrElse { colors.elevated }) else Modifier)
             .then(if (tokens != null) Modifier.border(0.75.dp, tokens.hairline, RoundedCornerShape(20.dp)) else Modifier)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(horizontal = 18.dp, vertical = 14.dp)
+            .holdForMenu(row, onClick = onClick, onHold = if (hasMenu) ({
+                held = true
+                menuOpen = true
+            }) else null)
+            .padding(start = 18.dp, end = 12.dp, top = 14.dp, bottom = 10.dp)
     ) {
     Column(Modifier.alpha(if (played && !playing) 0.55f else 1f)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -836,6 +845,7 @@ private fun EpisodeRow(
                 formatCompact(episode.durationMs)
             }
             if (label.isNotBlank()) LengthPill(label = label)
+            HeardBeforeChip(episode)
             if (download != null) {
                 Spacer(Modifier.width(8.dp))
                 DownloadBadge(download)
@@ -853,8 +863,120 @@ private fun EpisodeRow(
                     gapSize = 0.dp,
                     drawStopIndicator = {}
                 )
+            } else {
+                Spacer(Modifier.weight(1f))
+            }
+            if (hasMenu) {
+                Spacer(Modifier.width(6.dp))
+                EpisodeMoreButton(
+                    episode = episode,
+                    expanded = menuOpen,
+                    onExpandedChange = {
+                        if (it) held = false
+                        menuOpen = it
+                    },
+                    tint = colors.contentVariant,
+                    onShowPage = true,
+                    size = 32.dp,
+                    anchor = if (held) PressedAnchor else null
+                )
             }
         }
     }
+    }
+}
+
+/** How many episodes a show's page opens on, newest first, before See all. */
+private const val LATEST_FIRST = 10
+
+/** See all, under a show's latest episodes: how many there are, in the show's accent. */
+@Composable
+private fun SeeAllEpisodes(count: Int, colors: ArtworkColors, onClick: () -> Unit) {
+    val haptics = rememberHaptics()
+    val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .pressGive(press)
+            .clip(RoundedCornerShape(20.dp))
+            .background(colors.content.copy(alpha = 0.07f))
+            .clickable(interactionSource = press, indication = null) {
+                haptics.play(Haptic.Tap)
+                onClick()
+            }
+            .padding(horizontal = 18.dp, vertical = 15.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = tr("See all {0} episodes", count),
+            style = MaterialTheme.typography.titleSmall,
+            color = colors.accent,
+            modifier = Modifier.weight(1f)
+        )
+        Icon(
+            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = colors.accent,
+            modifier = Modifier.size(22.dp)
+        )
+    }
+}
+
+/**
+ * Shows like this one, under its episodes: a shelf of covers, as Apple
+ * Music and Apple Podcasts close an album or a show. Tapping one opens it
+ * the way a search result does, without adding it.
+ */
+@Composable
+private fun SimilarShows(
+    shows: List<com.glasscast.app.data.DirectoryResult>,
+    colors: ArtworkColors,
+    openingUrl: String?,
+    onOpen: (com.glasscast.app.data.DirectoryResult) -> Unit
+) {
+    val haptics = rememberHaptics()
+    Column(Modifier.padding(top = 26.dp, bottom = 8.dp)) {
+        Text(
+            text = tr("You might also like"),
+            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+            color = colors.content,
+            modifier = Modifier.padding(horizontal = 24.dp)
+        )
+        Spacer(Modifier.height(12.dp))
+        androidx.compose.foundation.lazy.LazyRow(
+            contentPadding = PaddingValues(horizontal = 24.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            items(shows, key = { it.feedUrl }) { show ->
+                val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                Column(
+                    Modifier
+                        .width(132.dp)
+                        .pressGive(press, 0.95f)
+                        .clickable(interactionSource = press, indication = null) {
+                            haptics.play(Haptic.Tap)
+                            onOpen(show)
+                        }
+                ) {
+                    Artwork(url = show.artworkUrl, sizeDp = 132.dp, corner = 16.dp)
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = show.title,
+                        style = com.glasscast.app.ui.seaglass.rowTitleStyle(),
+                        color = colors.content,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = if (openingUrl == show.feedUrl) tr("Opening…") else show.author,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.contentVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
     }
 }

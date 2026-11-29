@@ -1,5 +1,25 @@
 package com.glasscast.app.ui
 
+import androidx.compose.material.icons.filled.History
+import androidx.compose.animation.core.spring
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.material.icons.filled.DragHandle
+import androidx.compose.ui.geometry.Offset
 import android.content.Context
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
@@ -35,6 +55,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AllInclusive
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -52,6 +73,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -226,6 +248,7 @@ private fun LiquidPanelContent(
                 // still shifted left, which left a gap down the right side.
                 .wrapContentSize(Alignment.TopStart, unbounded = true)
                 .size(maxWidth - inset * 2 + overhang * 2, shapeH + 24.dp * e)
+                .panelShadow(34.dp) { 0.16f + 0.24f * (e * 3f).coerceIn(0f, 1f) }
                 .liquidGlass(backdrop, com.glasscast.app.ui.liquid.LiquidMaterial.panel(), corner = 34.dp, dark = true)
         )
         Column(
@@ -357,7 +380,9 @@ private fun LiquidPanelContent(
                     .weight(1f)
                     .graphicsLayer { alpha = ((e - 0.2f) / 0.5f).coerceIn(0f, 1f) }
             ) {
-                PanelColors(accent) { body(tab) }
+                PanelColors(accent) {
+                    androidx.compose.runtime.CompositionLocalProvider(LocalPanelOpen provides (e > 0.3f)) { body(tab) }
+                }
             }
         }
     }
@@ -408,6 +433,9 @@ private fun PanelContent(
                     Modifier
                 }
             )
+            // Original (2.3): it casts a shadow up over the
+            // player as it's pulled up.
+            .then(if (tokens == null) Modifier.panelShadow(30.dp) { 0.5f * (expand * 3f).coerceIn(0f, 1f) } else Modifier)
             .clip(shape)
             .background(surface)
             .then(if (tokens != null) Modifier.border(0.75.dp, tokens.hairline, shape) else Modifier)
@@ -491,7 +519,7 @@ private fun PanelContent(
                     }
                 }
 
-                // Cider's button pill, with speed and timer joining Up Next and
+                // The button pill, with speed and timer joining Up Next and
                 // info. Each opens the panel on its own tab; the lit one is the
                 // tab showing, and only while the panel is actually open.
                 Row(
@@ -558,7 +586,9 @@ private fun PanelContent(
                 .weight(1f)
                 .graphicsLayer { alpha = ((expand - 0.2f) / 0.5f).coerceIn(0f, 1f) }
         ) {
-            PanelColors(accent) { body(tab) }
+            PanelColors(accent) {
+                androidx.compose.runtime.CompositionLocalProvider(LocalPanelOpen provides (expand > 0.3f)) { body(tab) }
+            }
         }
     }
 }
@@ -713,13 +743,59 @@ private fun PanelColors(accent: Color, content: @Composable () -> Unit) {
 // ------------------------------------------------------------------ queue
 
 /**
- * Up Next as Cider lays it out: cover, title, show, duration.
+ * A soft shadow around the panel's shape, [strength] dark: a blurred copy of
+ * it drawn behind, so it follows the round corners instead of ending in a
+ * straight band. Read at draw time.
+ */
+private fun Modifier.panelShadow(corner: Dp, strength: () -> Float): Modifier = drawBehind {
+    val a = strength().coerceIn(0f, 1f)
+    // The blur needs Android 9's drawing; before it, no shadow at all.
+    if (a <= 0.004f || android.os.Build.VERSION.SDK_INT < 28) return@drawBehind
+    val r = corner.toPx()
+    drawIntoCanvas { canvas ->
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.argb((a * 255).toInt(), 0, 0, 0)
+            maskFilter = android.graphics.BlurMaskFilter(24.dp.toPx(), android.graphics.BlurMaskFilter.Blur.NORMAL)
+        }
+        canvas.nativeCanvas.drawRoundRect(0f, -6.dp.toPx(), size.width, size.height, r, r, paint)
+    }
+}
+
+/** Whether the panel is pulled up, for what flows in as it opens (Up Next's rows). */
+internal val LocalPanelOpen = androidx.compose.runtime.compositionLocalOf { true }
+
+/**
+ * Up Next's rows flowing in as the panel opens: a row every 80ms, each
+ * rising in over 220ms.
+ */
+private const val FlowStaggerMs = 80f
+private const val FlowRowMs = 220f
+private const val FlowRows = 10
+
+/** One row of Up Next's draggable part: a queued episode, keep playing's head, or one of its line. */
+private sealed interface NextRow { val key: String }
+private class QueuedRow(val episode: Episode) : NextRow { override val key: String get() = episode.guid }
+private class LineRow(val episode: Episode) : NextRow { override val key: String get() = "then-" + episode.guid }
+private object LineHead : NextRow { override val key: String = "then-head" }
+
+/**
+ * Up Next (2.3): each episode on a tile of its own, the tiles stacked as
+ * groups (round at their ends, close between), a handle on each to drag it
+ * to another place. It opens on the queue; above it, scrolled up to, is
+ * what's been heard lately and what's playing. As the panel opens the rows
+ * flow in, one after another, rising into place.
  *
- * Built here rather than borrowed from the old sheet, whose rows had the same
- * flaw the episode rows once did — a "Remove" reveal drawn permanently behind
- * a transparent row. Here each row is opaque in the panel's own color and the
- * reveal draws only mid-swipe. Unlike queueing, removing *is* a dismissal, so
- * the swipe is allowed to complete and the row leaves the list.
+ * Dragging moves the row in a list of its own while it's held, and the
+ * player is changed once, when it's let go. A queued episode stays in the
+ * queue. One of keep playing's line dragged up into the queue joins it
+ * there; dragged higher in the line, it's queued at the end, so it plays
+ * before the rest of the line. While a row moves, the list keeps its place
+ * (a list keeps its place by its top row, and followed that row when it
+ * was the one moving).
+ *
+ * Swipe a row left to take it out, queued or not: out of keep playing's
+ * line, it stays out (the show goes on without it). The tile that shows
+ * under a swipe is the show page's, in red.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -730,127 +806,505 @@ fun PanelQueue(
     onPlayAt: (Int) -> Unit,
     onRemove: (Episode) -> Unit,
     onClear: () -> Unit,
-    bottomInset: Dp
+    bottomInset: Dp,
+    /** Keep playing (2.3): when Up Next runs out, the show goes on. */
+    keepPlaying: Boolean = false,
+    onKeepPlaying: (Boolean) -> Unit = {},
+    /** With keep playing: the show's unplayed episodes at random. */
+    shuffle: Boolean = false,
+    onShuffle: (Boolean) -> Unit = {},
+    /** Keep playing's line, after what's queued, in the order it plays. */
+    then: List<Episode> = emptyList(),
+    /** Plays an episode now (a row of the line, or of what's been heard). */
+    onPlayThen: (Episode) -> Unit = {},
+    /** Moves a queued episode [Int] places (negative: up); false if it couldn't. */
+    onMove: (String, Int) -> Boolean = { _, _ -> false },
+    /** Takes an episode out of keep playing's line. */
+    onDropFromLine: (Episode) -> Unit = {},
+    /** Queues an episode at the end of Up Next (one dragged up out of the line). */
+    onQueue: (Episode) -> Unit = {},
+    /** What's been heard lately, oldest first, above the queue. */
+    heard: List<Episode> = emptyList(),
+    /** What's playing, between what's been heard and what's next. */
+    playing: Episode? = null,
+    isPlaying: Boolean = false
 ) {
-    if (upNext.isEmpty()) {
-        Column(
-            Modifier
-                .fillMaxSize()
-                .padding(horizontal = 32.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Icon(
-                Icons.AutoMirrored.Filled.QueueMusic,
-                contentDescription = null,
-                tint = InkDim,
-                modifier = Modifier.size(40.dp)
-            )
-            Spacer(Modifier.height(12.dp))
-            Text(tr("Nothing queued"), style = MaterialTheme.typography.titleMedium, color = Ink)
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = tr("Swipe any episode left to add it here."),
-                style = MaterialTheme.typography.bodyMedium,
-                color = InkDim
-            )
-            Spacer(Modifier.height(bottomInset + 60.dp))
-        }
-        return
-    }
-
-    Column(Modifier.fillMaxSize()) {
+    // Up Next's head: keep playing (∞) and shuffle at the start, Clear at
+    // the end once there's something to clear.
+    @Composable
+    fun Head(modifier: Modifier = Modifier) {
         Row(
-            Modifier
+            modifier
                 .fillMaxWidth()
-                .padding(horizontal = 22.dp)
+                .padding(horizontal = 10.dp)
                 .padding(top = 4.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            QueueToggle(Icons.Filled.AllInclusive, tr("Keep playing this show"), keepPlaying) { onKeepPlaying(!keepPlaying) }
+            Spacer(Modifier.width(8.dp))
+            QueueToggle(ShuffleIcon, tr("Shuffle"), shuffle, enabled = keepPlaying) { onShuffle(!shuffle) }
             Spacer(Modifier.weight(1f))
-            Box(
-                Modifier
-                    .panelQuiet(0.10f)
-                    .clickable(onClick = onClear)
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-            ) {
-                Text(tr("Clear"), style = MaterialTheme.typography.titleSmall, color = Ink)
+            if (upNext.isNotEmpty()) {
+                Box(
+                    Modifier
+                        .panelQuiet(0.10f)
+                        .clickable(onClick = onClear)
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                ) {
+                    Text(tr("Clear"), style = MaterialTheme.typography.titleSmall, color = Ink)
+                }
             }
         }
+    }
+
+    // The rows flow in each time the panel opens (or Up Next is turned to).
+    val open = LocalPanelOpen.current
+    val flow = remember { Animatable(0f) }
+    val rise = with(LocalDensity.current) { 20.dp.toPx() }
+    fun Modifier.flowIn(i: Int): Modifier = graphicsLayer {
+        val total = FlowStaggerMs * FlowRows + FlowRowMs
+        val t = ((flow.value * total - minOf(i, FlowRows) * FlowStaggerMs) / FlowRowMs).coerceIn(0f, 1f)
+        val k = FastOutSlowInEasing.transform(t)
+        alpha = k
+        translationY = (1f - k) * rise
+    }
+
+    // The tiles: the panel's ink, faint, made solid against the panel so
+    // the tile under a swipe doesn't show through (on glass, faint glass).
+    val solid = surface.alpha >= 0.99f
+    val tile = if (solid) Ink.copy(alpha = 0.075f).compositeOver(surface) else Ink.copy(alpha = 0.085f)
+    val quietTile = if (solid) Ink.copy(alpha = 0.045f).compositeOver(surface) else Ink.copy(alpha = 0.05f)
+    val liftedTile = if (solid) Ink.copy(alpha = 0.14f).compositeOver(surface) else Ink.copy(alpha = 0.16f)
+
+    val built = remember(upNext, then) {
+        buildList<NextRow> {
+            upNext.forEach { add(QueuedRow(it)) }
+            if (then.isNotEmpty()) {
+                add(LineHead)
+                then.forEach { add(LineRow(it)) }
+            }
+        }
+    }
+    // Where things are in the list: what's been heard (a heading and its
+    // rows), what's playing, the head, then the rows.
+    val pastCount = (if (heard.isNotEmpty()) 1 + heard.size else 0) + (if (playing != null) 1 else 0)
+    val headIndex = pastCount
+    val rowsBase = headIndex + 1
+
+    val haptics = rememberHaptics()
+    val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = headIndex)
+    // Each time it opens, it opens on what's next, not what's been heard.
+    LaunchedEffect(open) {
+        flow.snapTo(0f)
+        if (open) {
+            runCatching { listState.scrollToItem(headIndex) }
+            flow.animateTo(1f, tween((FlowStaggerMs * FlowRows + FlowRowMs).toInt(), easing = LinearEasing))
+        }
+    }
+
+    var order by remember { mutableStateOf<List<NextRow>?>(null) }
+    var lifted by remember { mutableStateOf<String?>(null) }
+
+    /*
+     * What's been heard has a door (2.4). The list rests with the head at
+     * its top; scrolled up a little and let go, it eases back there with a
+     * beat (most of the time that's a scroll that went the wrong way), and
+     * only a real scroll up stays in what's been heard. Coming back down out
+     * of it, the moment it's all out of view is a beat too, and a fling stops
+     * there, at the head, rather than running on into the queue: you're back
+     * where you were, the way you left.
+     */
+    val dragging by listState.interactionSource.collectIsDraggedAsState()
+    val snapBack = with(LocalDensity.current) { 150.dp.toPx() }
+    LaunchedEffect(listState, headIndex, pastCount, open) {
+        if (pastCount == 0 || !open) return@LaunchedEffect
+        // Only what a finger did counts: the list's own moves (opening on
+        // the head, keeping its place while a row is dragged) never do.
+        var touched = false
+        var fromPast = false
+        androidx.compose.runtime.snapshotFlow {
+            Triple(listState.firstVisibleItemIndex, listState.isScrollInProgress, dragging)
+        }.collect { (first, moving, finger) ->
+            if (lifted != null) return@collect
+            if (finger) touched = true
+            val inPast = first < headIndex
+            if (inPast) {
+                if (touched) fromPast = true
+            } else if (fromPast) {
+                // Out of it, coming back down: a beat, and a fling stops here.
+                fromPast = false
+                haptics.play(Haptic.Select)
+                if (moving && !finger) {
+                    // Taking the list over ends the fling.
+                    runCatching { listState.animateScrollToItem(headIndex) }
+                }
+                return@collect
+            }
+            if (inPast && touched && !moving && !finger) {
+                touched = false
+                // Let go with only a little of it showing: back to the head.
+                val info = listState.layoutInfo
+                val head = info.visibleItemsInfo.firstOrNull { it.index == headIndex }
+                val showing = head?.let { (it.offset - info.viewportStartOffset).toFloat() }
+                if (showing != null && showing < minOf(snapBack, info.viewportSize.height * 0.35f)) {
+                    fromPast = false
+                    haptics.play(Haptic.Select)
+                    runCatching { listState.animateScrollToItem(headIndex) }
+                }
+            }
+        }
+    }
+    var liftBy by remember { mutableFloatStateOf(0f) }
+    // The row just let go, easing from where the finger left it into its place.
+    var dropped by remember { mutableStateOf<String?>(null) }
+    val landing = remember { Animatable(0f) }
+    var settling by remember { mutableStateOf(false) }
+    val rows = order ?: built
+    val latestBuilt by rememberUpdatedState(built)
+    val latestQueue by rememberUpdatedState(upNext)
+    val move by rememberUpdatedState(onMove)
+    val queueIt by rememberUpdatedState(onQueue)
+    // The player's answer is in: show its order (or, failing that, a moment later anyway).
+    LaunchedEffect(built) {
+        if (settling) {
+            order = null
+            settling = false
+        }
+    }
+    LaunchedEffect(settling) {
+        if (settling) {
+            kotlinx.coroutines.delay(700)
+            order = null
+            settling = false
+        }
+    }
+
+    fun settle() {
+        val key = lifted ?: return
+        val list = order ?: return
+        val i = list.indexOfFirst { it.key == key }
+        if (i < 0) return
+        val me = list[i]
+        val items = listState.layoutInfo.visibleItemsInfo
+        // Not laid out in its new place yet: wait for it.
+        val mine = items.firstOrNull { it.key == key }?.takeIf { it.index == rowsBase + i } ?: return
+        val j = when {
+            liftBy > 0f && i < list.lastIndex -> i + 1
+            liftBy < 0f && i > 0 -> i - 1
+            else -> return
+        }
+        val other = list[j]
+        // A queued episode stays in the queue.
+        if (me is QueuedRow && other is LineHead) return
+        val theirs = items.firstOrNull { it.key == other.key } ?: return
+        val middle = mine.offset + liftBy + mine.size / 2f
+        val passed = if (j > i) middle > theirs.offset + theirs.size / 2f else middle < theirs.offset + theirs.size / 2f
+        if (!passed) return
+        val anchor = listState.firstVisibleItemIndex
+        val anchorOffset = listState.firstVisibleItemScrollOffset
+        order = list.toMutableList().apply { add(j, removeAt(i)) }
+        liftBy -= if (j > i) {
+            ((theirs.offset + theirs.size) - (mine.offset + mine.size)).toFloat()
+        } else {
+            (theirs.offset - mine.offset).toFloat()
+        }
+        // The list stays where it is, whichever row is at its top.
+        listState.requestScrollToItem(anchor, anchorOffset)
+        haptics.play(Haptic.Tick)
+    }
+
+    fun commit() {
+        val key = lifted
+        val list = order
+        val from = liftBy
+        lifted = null
+        liftBy = 0f
+        if (key == null || list == null) {
+            order = null
+            return
+        }
+        dropped = key
+        scope.launch {
+            landing.snapTo(from)
+            landing.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = 600f))
+            if (dropped == key) dropped = null
+        }
+        val headAt = list.indexOfFirst { it is LineHead }.let { if (it < 0) list.size else it }
+        val want = list.take(headAt).mapNotNull {
+            when (it) {
+                is QueuedRow -> it.episode
+                is LineRow -> it.episode
+                else -> null
+            }
+        }.toMutableList()
+        val dragged = list.firstOrNull { it.key == key }
+        if (dragged is LineRow && want.none { it.guid == dragged.episode.guid }) {
+            val was = latestBuilt.indexOfFirst { it.key == key }
+            val now = list.indexOfFirst { it.key == key }
+            if (now in 0 until was) want += dragged.episode
+        }
+        val queued = latestQueue.map { it.guid }
+        val current = queued.toMutableList()
+        var changed = false
+        want.filter { it.guid !in queued }.forEach {
+            queueIt(it)
+            current += it.guid
+            changed = true
+        }
+        want.forEachIndexed { target, ep ->
+            val at = current.indexOf(ep.guid)
+            if (at >= 0 && at != target && move(ep.guid, target - at)) {
+                current.add(target, current.removeAt(at))
+                changed = true
+            }
+        }
+        if (changed) settling = true else order = null
+    }
+
+    Column(Modifier.fillMaxSize()) {
         LazyColumn(
-            contentPadding = PaddingValues(bottom = bottomInset + 16.dp),
+            state = listState,
+            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = bottomInset + 16.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
             modifier = Modifier.fillMaxSize()
         ) {
-            itemsIndexed(upNext, key = { _, ep -> ep.guid }) { index, episode ->
-                val latestRemove by rememberUpdatedState { onRemove(episode) }
-                val state = rememberSwipeToDismissBoxState(
-                    confirmValueChange = { value ->
-                        if (value == SwipeToDismissBoxValue.EndToStart) {
-                            latestRemove()
-                            true
-                        } else {
-                            false
-                        }
-                    },
-                    positionalThreshold = { it * 0.35f }
-                )
-                SwipeToDismissBox(
-                    state = state,
-                    enableDismissFromStartToEnd = false,
-                    modifier = Modifier.animateItem(),
-                    backgroundContent = {
-                        if (state.dismissDirection == SwipeToDismissBoxValue.EndToStart) {
-                            Box(
-                                Modifier
-                                    .fillMaxSize()
-                                    .background(Color(0xFFB3261E).copy(alpha = 0.55f))
-                                    .padding(end = 28.dp),
-                                contentAlignment = Alignment.CenterEnd
-                            ) {
-                                Icon(Icons.Filled.DeleteOutline, tr("Remove"), tint = Ink)
-                            }
-                        }
-                    }
-                ) {
-                    val feed = feedFor(episode)
+            // What's been heard, scrolled up to.
+            if (heard.isNotEmpty()) {
+                item(key = "heard-head") {
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .background(surface)
-                            .clickable { onPlayAt(index) }
-                            .padding(horizontal = 22.dp, vertical = 10.dp),
+                            .padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 3.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Artwork(
-                            url = episode.imageUrl.ifBlank { feed?.imageUrl.orEmpty() },
-                            sizeDp = 54.dp,
-                            corner = 12.dp
-                        )
-                        Spacer(Modifier.width(14.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                text = episode.title,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = Ink,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = feed?.title.orEmpty(),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = InkDim,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                        Icon(Icons.Filled.History, contentDescription = null, tint = InkDim, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(tr("History"), style = MaterialTheme.typography.labelLarge, color = InkDim)
+                    }
+                }
+                itemsIndexed(heard, key = { _, ep -> "heard-" + ep.guid }) { index, episode ->
+                    QueueRow(
+                        episode = episode,
+                        feed = feedFor(episode),
+                        tile = quietTile,
+                        shape = tileShape(index, heard.size + (if (playing != null) 1 else 0), false),
+                        quiet = true,
+                        showShow = true
+                    ) { onPlayThen(episode) }
+                }
+            }
+            if (playing != null) {
+                item(key = "playing-" + playing.guid) {
+                    QueueRow(
+                        episode = playing,
+                        feed = feedFor(playing),
+                        tile = liftedTile,
+                        shape = tileShape(heard.size, heard.size + 1, false),
+                        quiet = false,
+                        showShow = true,
+                        trailing = {
+                            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                                Equalizer(color = Ink, playing = isPlaying, size = 18.dp)
+                            }
                         }
-                        Spacer(Modifier.width(12.dp))
+                    ) {}
+                }
+            }
+            item(key = "head") { Head(Modifier.padding(top = if (pastCount > 0) 10.dp else 0.dp)) }
+            if (rows.isEmpty()) {
+                item(key = "empty") {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 40.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = null, tint = InkDim, modifier = Modifier.size(40.dp))
+                        Spacer(Modifier.height(12.dp))
+                        Text(tr("Nothing queued"), style = MaterialTheme.typography.titleMedium, color = Ink)
+                        Spacer(Modifier.height(4.dp))
                         Text(
-                            text = formatCompact(episode.durationMs),
-                            style = MaterialTheme.typography.bodySmall,
+                            text = tr("Swipe any episode left to add it here."),
+                            style = MaterialTheme.typography.bodyMedium,
                             color = InkDim
                         )
                     }
                 }
+            }
+            val headAt = rows.indexOfFirst { it is LineHead }.let { if (it < 0) rows.size else it }
+            itemsIndexed(rows, key = { _, row -> row.key }) { index, row ->
+                when (row) {
+                    is LineHead -> Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .animateItem()
+                            .flowIn(index)
+                            .padding(start = 10.dp, end = 10.dp, top = if (index == 0) 2.dp else 15.dp, bottom = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            if (shuffle) ShuffleIcon else Icons.Filled.AllInclusive,
+                            contentDescription = null,
+                            tint = InkDim,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = then.firstOrNull()?.let { feedFor(it)?.title }.orEmpty(),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = InkDim,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    else -> {
+                        val episode = (row as? QueuedRow)?.episode ?: (row as LineRow).episode
+                        val inQueue = index < headAt
+                        val held = lifted == row.key
+                        val landingHere = dropped == row.key
+                        val shape = if (inQueue) tileShape(index, headAt, held) else tileShape(index - headAt - 1, rows.size - headAt - 1, held)
+                        val handle = Modifier.pointerInput(row.key) {
+                            detectDragGestures(
+                                onDragStart = {
+                                    order = latestBuilt
+                                    lifted = row.key
+                                    liftBy = 0f
+                                    haptics.play(Haptic.Select)
+                                },
+                                onDragEnd = { commit() },
+                                onDragCancel = { commit() }
+                            ) { change, amount ->
+                                change.consume()
+                                liftBy += amount.y
+                                settle()
+                            }
+                        }
+                        val moves = if (row is QueuedRow) listOf(
+                            CustomAccessibilityAction(tr("Move up")) { move(episode.guid, -1) },
+                            CustomAccessibilityAction(tr("Move down")) { move(episode.guid, 1) }
+                        ) else emptyList()
+                        SwipeToDelete(
+                            onDelete = { if (row is QueuedRow) onRemove(episode) else onDropFromLine(episode) },
+                            description = tr("Remove"),
+                            enabled = !held,
+                            modifier = Modifier
+                                .then(if (held || landingHere) Modifier.zIndex(1f) else Modifier.animateItem())
+                                .flowIn(index)
+                                .graphicsLayer {
+                                    if (held || landingHere) {
+                                        translationY = if (held) liftBy else landing.value
+                                        val k = if (held) 1.02f else 1f
+                                        scaleX = k
+                                        scaleY = k
+                                        shadowElevation = if (held) 10.dp.toPx() else 0f
+                                        this.shape = RoundedCornerShape(22.dp)
+                                        clip = false
+                                    }
+                                }
+                                .semantics { customActions = moves }
+                        ) {
+                            QueueRow(
+                                episode = episode,
+                                feed = feedFor(episode),
+                                tile = when {
+                                    held -> liftedTile
+                                    inQueue -> tile
+                                    else -> quietTile
+                                },
+                                shape = shape,
+                                quiet = !inQueue,
+                                handle = handle
+                            ) {
+                                if (row is QueuedRow) onPlayAt(upNext.indexOfFirst { it.guid == episode.guid }.coerceAtLeast(0))
+                                else onPlayThen(episode)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * A tile's shape in its group (Material's expressive lists): round at the
+ * group's top and foot, close between; held, round all the way, lifted off
+ * the rest.
+ */
+private fun tileShape(index: Int, count: Int, held: Boolean): RoundedCornerShape {
+    val outer = 22.dp
+    val inner = 6.dp
+    if (held || count <= 1) return RoundedCornerShape(outer)
+    val top = if (index == 0) outer else inner
+    val bottom = if (index == count - 1) outer else inner
+    return RoundedCornerShape(topStart = top, topEnd = top, bottomEnd = bottom, bottomStart = bottom)
+}
+
+/**
+ * One row of Up Next on its tile: cover, title, the show (or for keep
+ * playing's line, the date) and length, and a handle, or whatever
+ * [trailing] puts at its end. [quiet] for keep playing's line and what's
+ * been heard, a step back from what you queued.
+ */
+@Composable
+private fun QueueRow(
+    episode: Episode,
+    feed: Feed?,
+    tile: Color,
+    shape: androidx.compose.ui.graphics.Shape,
+    quiet: Boolean,
+    /** The handle's drag, or null for no handle. */
+    handle: Modifier? = null,
+    /** The show's name under the title even when [quiet] (what's been heard is from any show). */
+    showShow: Boolean = false,
+    trailing: (@Composable () -> Unit)? = null,
+    onClick: () -> Unit
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(tile)
+            .clickable(onClick = onClick)
+            .padding(start = 9.dp, end = if (handle != null || trailing != null) 2.dp else 16.dp, top = 9.dp, bottom = 9.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.graphicsLayer { alpha = if (quiet) 0.78f else 1f }) {
+            Artwork(
+                url = episode.imageUrl.ifBlank { feed?.imageUrl.orEmpty() },
+                sizeDp = 48.dp,
+                corner = 9.dp
+            )
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = episode.title,
+                style = MaterialTheme.typography.titleMedium,
+                color = if (quiet) Ink.copy(alpha = 0.74f) else Ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            val where = if (quiet && !showShow) formatDate(episode.pubDate) else feed?.title.orEmpty()
+            val long = formatCompact(episode.durationMs)
+            Text(
+                text = listOf(where, long).filter { it.isNotBlank() }.joinToString(" · "),
+                style = MaterialTheme.typography.bodyMedium,
+                color = InkDim,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        when {
+            trailing != null -> trailing()
+            handle != null -> Box(
+                Modifier
+                    .size(48.dp)
+                    .then(handle),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Filled.DragHandle, contentDescription = null, tint = InkDim, modifier = Modifier.size(22.dp))
             }
         }
     }
@@ -1237,6 +1691,12 @@ fun SpeedPanel(
             accent = accent,
             onChange = onVoiceBoost
         )
+        PanelSwitchRow(
+            title = tr("Skip ads"),
+            checked = skipAds,
+            accent = accent,
+            onChange = onSkipAds
+        )
     }
 }
 
@@ -1409,5 +1869,32 @@ private fun Modifier.panelQuiet(alpha: Float): Modifier {
         this
             .clip(shape)
             .background(Ink.copy(alpha = alpha))
+    }
+}
+
+/** One of Up Next's round toggles: filled while on, faint while it can't be used. */
+@Composable
+private fun QueueToggle(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    description: String,
+    on: Boolean,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) {
+    val haptics = rememberHaptics()
+    val fill by animateFloatAsState(if (on && enabled) 1f else 0f, Motion.effects(), label = "queueToggle")
+    Box(
+        Modifier
+            .size(40.dp)
+            .graphicsLayer { alpha = if (enabled) 1f else 0.35f }
+            .panelQuiet(0.10f)
+            .background(Ink.copy(alpha = 0.18f * fill), CircleShape)
+            .clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Switch) {
+                haptics.play(if (on) Haptic.ToggleOff else Haptic.ToggleOn)
+                onClick()
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(icon, contentDescription = description, tint = if (on && enabled) Ink else InkDim, modifier = Modifier.size(20.dp))
     }
 }

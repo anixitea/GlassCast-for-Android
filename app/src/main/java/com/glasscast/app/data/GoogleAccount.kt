@@ -70,11 +70,19 @@ sealed interface GoogleAuth {
  * Sign in with Google: your library, progress and bookmarks follow your
  * Google account to every phone you sign in on.
  *
- * There's no GlassCast server. What's kept for an account lives in that
- * account's own Google storage, in GlassCast's app folder: hidden, readable
- * only by GlassCast, and unable to touch anything else there. It's one
- * permission (`drive.appdata`), which Google classes as non-sensitive. The
- * name, email and photo shown in Settings come from the same permission.
+ * There's no GlassCast server. What's kept for an account is one file in
+ * that account's own Google Drive, "GlassCast library.json" in My Drive.
+ * It's one permission (`drive.file`), which only lets GlassCast open files
+ * it made itself, and which Google classes as non-sensitive. The name,
+ * email and photo shown in Settings come from the same permission.
+ *
+ * Until 2.0 the file lived in Drive's hidden app folder (`drive.appdata`).
+ * Google's sign-in for TVs refuses that permission (its docs list it as
+ * allowed; the device endpoint answers "Invalid device flow scope"), but
+ * takes `drive.file`, and both clients are in one Cloud project, so the
+ * phones and the TV now share the file in My Drive. A phone that finds no
+ * file there brings the old one over once ([legacyLibrary]), silently,
+ * with the hidden-folder access it was already given.
  *
  * Access goes through Play services' AuthorizationClient: the account picker
  * and consent once, then short-lived tokens on request, silently, in the app
@@ -88,6 +96,8 @@ sealed interface GoogleAuth {
  *  - played marks and places: whichever is further along;
  *  - bookmarks: the newest memo wins; one deleted anywhere is deleted
  *    everywhere ([recordBookmarkDeleted]);
+ *  - folders (2.1): each show's, and each folder's cover, whichever device
+ *    chose last; Heard before dismissals from every device;
  *  - settings and the queue: taken from the account once, on a phone's first
  *    sign-in, and kept per phone after that.
  * It runs on signing in, when the app opens or closes (SyncWorker), once a
@@ -119,6 +129,11 @@ class GoogleAccount(private val app: GlassCastApp) {
 
     private val request = AuthorizationRequest.builder()
         .setRequestedScopes(listOf(Scope(SCOPE)))
+        .build()
+
+    /** The hidden app folder of 1.8 to 2.0, only to read the old library from. */
+    private val legacyRequest = AuthorizationRequest.builder()
+        .setRequestedScopes(listOf(Scope(LEGACY_SCOPE)))
         .build()
 
     // ---------------------------------------------------------------- access
@@ -244,13 +259,17 @@ class GoogleAccount(private val app: GlassCastApp) {
         if (tv.signedIn) {
             tv.signOut()
         } else if (email.isNotBlank()) {
-            runCatching {
-                Identity.getAuthorizationClient(context).revokeAccess(
-                    RevokeAccessRequest.builder()
-                        .setAccount(Account(email, "com.google"))
-                        .setScopes(listOf(Scope(SCOPE)))
-                        .build()
-                ).await()
+            // Each on its own: an account that never gave the old folder
+            // mustn't stop the main permission being taken back.
+            for (s in listOf(SCOPE, LEGACY_SCOPE)) {
+                runCatching {
+                    Identity.getAuthorizationClient(context).revokeAccess(
+                        RevokeAccessRequest.builder()
+                            .setAccount(Account(email, "com.google"))
+                            .setScopes(listOf(Scope(s)))
+                            .build()
+                    ).await()
+                }
             }
         }
         prefs.edit().clear().apply()
@@ -339,6 +358,7 @@ class GoogleAccount(private val app: GlassCastApp) {
                     app.feedStore.awaitLoaded()
                     val existing = listRemote(token)
                     val remote = existing.firstOrNull()?.let { download(token, it) }
+                        ?: if (!tv.signedIn) legacyLibrary(context) else null
                     val firstTime = !prefs.getBoolean(KEY_SYNCED_ONCE, false)
                     if (remote != null) merge(JSONObject(remote), firstTime)
                     // Nothing worth sending from a phone with no library and no
@@ -369,7 +389,10 @@ class GoogleAccount(private val app: GlassCastApp) {
         }
     }
 
-    /** This phone's library as the account document: the backup document, plus unfollows and deletions. */
+    /**
+     * This phone's library as the account document: the backup document, plus
+     * unfollows and deletions, and (2.3) History and its listening time.
+     */
     private suspend fun document(): String {
         val root = JSONObject(app.backup.build())
         root.put("kind", "library")
@@ -382,6 +405,8 @@ class GoogleAccount(private val app: GlassCastApp) {
         }
         root.put("removed", JSONObject().apply { readTimes(KEY_REMOVED).forEach { (url, at) -> put(url, at) } })
         root.put("deletedBookmarks", JSONArray(readIds().toList()))
+        root.put("history", app.history.syncedJson())
+        root.put("stats", app.stats.syncedJson())
         return root.toString()
     }
 
@@ -441,6 +466,10 @@ class GoogleAccount(private val app: GlassCastApp) {
             o.optString("url") to (o.optLong("addedAt") to o.optLong("lastPlayedAt"))
         }.toMap()
         store.restoreShowDates(dates)
+        // Folders: whichever device chose last; covers the same way, by
+        // folder; Heard before dismissals from every device.
+        store.restoreFolders(app.backup.savedFolders(remoteShows))
+        app.backup.restoreFolderExtras(remote)
         val eps = remote.optJSONArray("episodes") ?: JSONArray()
         val progress = HashMap<String, SavedProgress>(eps.length())
         for (i in 0 until eps.length()) {
@@ -470,6 +499,11 @@ class GoogleAccount(private val app: GlassCastApp) {
             deleted
         )
 
+        // History and listening time: every device's, on every sync. A file a
+        // 2.2 phone wrote last has neither, and changes nothing here.
+        app.history.mergeSynced(remote.optJSONObject("history"))
+        app.stats.mergeSynced(remote.optJSONObject("stats"))
+
         if (firstTime) {
             val queue = remote.optJSONArray("queue") ?: JSONArray()
             app.player.loadQueue((0 until queue.length()).mapNotNull { store.episodeByGuid(queue.optString(it)) })
@@ -481,11 +515,17 @@ class GoogleAccount(private val app: GlassCastApp) {
 
     private data class RemoteFile(val id: String, val modifiedTime: String)
 
-    /** The account's library files, newest first (normally one). */
-    private suspend fun listRemote(token: String): List<RemoteFile> {
-        val q = URLEncoder.encode("name = '$FILE_NAME'", "UTF-8")
+    /**
+     * The account's library files, newest first (normally one). `drive.file`
+     * only ever lists files GlassCast made, on any of the project's clients.
+     */
+    private suspend fun listRemote(token: String): List<RemoteFile> =
+        list(token, "drive", "name = '$FILE_NAME' and trashed = false", 20)
+
+    private suspend fun list(token: String, spaces: String, query: String, size: Int): List<RemoteFile> {
+        val q = URLEncoder.encode(query, "UTF-8")
         val fields = URLEncoder.encode("files(id,modifiedTime)", "UTF-8")
-        val (_, body) = call("GET", "$API/files?spaces=appDataFolder&q=$q&fields=$fields&orderBy=modifiedTime%20desc&pageSize=20", token)
+        val (_, body) = call("GET", "$API/files?spaces=$spaces&q=$q&fields=$fields&orderBy=modifiedTime%20desc&pageSize=$size", token)
         val files = JSONObject(body).optJSONArray("files") ?: JSONArray()
         return (0 until files.length()).mapNotNull { i ->
             val f = files.optJSONObject(i) ?: return@mapNotNull null
@@ -493,15 +533,28 @@ class GoogleAccount(private val app: GlassCastApp) {
         }
     }
 
+    /**
+     * The library 1.8 to 2.0 kept in the hidden app folder, for an account
+     * with no file in My Drive yet. Never asks: access to that folder is only
+     * there for someone who gave it to an earlier version, and someone who
+     * didn't has nothing in it. Null when there's none or it can't be read.
+     */
+    private suspend fun legacyLibrary(context: Context): String? = runCatching {
+        val result = Identity.getAuthorizationClient(context).authorize(legacyRequest).await()
+        val token = result.accessToken?.takeIf { !result.hasResolution() } ?: return@runCatching null
+        list(token, "appDataFolder", "name = '$LEGACY_FILE_NAME'", 1).firstOrNull()?.let { download(token, it) }
+    }.getOrNull()
+
     private suspend fun download(token: String, file: RemoteFile): String =
         call("GET", "$API/files/${file.id}?alt=media", token).second
 
     /** Writes the new document, then removes the old ones, so there's never a moment with none. */
     private suspend fun upload(token: String, json: String, old: List<RemoteFile>) {
+        // In My Drive, where someone may come across it, so it says what it is.
         val metadata = JSONObject().apply {
             put("name", FILE_NAME)
             put("mimeType", "application/json")
-            put("parents", JSONArray().put("appDataFolder"))
+            put("description", "GlassCast keeps your shows, progress, bookmarks and history here so they follow you to your other phones and your TV.")
         }
         val boundary = "glasscast" + UUID.randomUUID().toString().replace("-", "")
         val body = ByteArrayOutputStream().apply {
@@ -558,10 +611,12 @@ class GoogleAccount(private val app: GlassCastApp) {
     }
 
     private companion object {
-        const val SCOPE = "https://www.googleapis.com/auth/drive.appdata"
+        const val SCOPE = "https://www.googleapis.com/auth/drive.file"
+        const val LEGACY_SCOPE = "https://www.googleapis.com/auth/drive.appdata"
         const val API = "https://www.googleapis.com/drive/v3"
         const val UPLOAD = "https://www.googleapis.com/upload/drive/v3"
-        const val FILE_NAME = "glasscast-library.json"
+        const val FILE_NAME = "GlassCast library.json"
+        const val LEGACY_FILE_NAME = "glasscast-library.json"
         const val KEY_SIGNED_IN = "signed_in"
         const val KEY_NAME = "name"
         const val KEY_EMAIL = "email"

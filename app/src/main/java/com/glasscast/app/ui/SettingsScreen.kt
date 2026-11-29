@@ -32,15 +32,23 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.WavingHand
+import androidx.compose.material.icons.outlined.AutoDelete
+import androidx.compose.material.icons.outlined.DeleteSweep
+import androidx.compose.material.icons.outlined.Fullscreen
+import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.outlined.BugReport
+import androidx.compose.material.icons.outlined.FastForward
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.ImportExport
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Numbers
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material.icons.outlined.Sync
@@ -95,7 +103,7 @@ import kotlinx.coroutines.launch
  *
  * It was a tall sheet whose handle sat under the camera when fully open, and
  * which opened with the app's name as a header, repeating About. Now it's
- * grouped cards in the shape Cider and iOS use: each row has a small colored
+ * grouped cards in the shape iOS uses: each row has a small colored
  * badge, so a setting is found by color and icon before its words are read.
  *
  * Settings is for what applies to everything. What belongs to one part of the
@@ -107,11 +115,15 @@ fun SettingsScreen(
     settings: Settings,
     appVersion: String,
     onCheckUpdates: () -> Unit,
+    /** Where the update's tray grows from: the Check for updates row (2.4). */
+    updateAnchor: MenuAnchor? = null,
     onOpenOpml: () -> Unit,
     onOpenSync: () -> Unit,
     syncConnected: Boolean,
     bottomInset: Dp,
-    hazeState: HazeState
+    hazeState: HazeState,
+    /** Replays the welcome tour (2.3). */
+    onShowTour: () -> Unit = {}
 ) {
     val scroll = rememberScrollState()
     val collapse = rememberTitleCollapse({ 0 }, { scroll.value })
@@ -129,6 +141,13 @@ fun SettingsScreen(
     val skipSeconds by settings.skipSeconds.collectAsStateWithLifecycle()
     val headphoneSkip by settings.headphoneSkip.collectAsStateWithLifecycle()
     val showSort by settings.showSort.collectAsStateWithLifecycle()
+    val gridSize by settings.gridSize.collectAsStateWithLifecycle()
+    val unplayedCounts by settings.unplayedCounts.collectAsStateWithLifecycle()
+    val skipAds by settings.skipAds.collectAsStateWithLifecycle()
+    val waveLine by settings.waveLine.collectAsStateWithLifecycle()
+    val fullCover by settings.fullCover.collectAsStateWithLifecycle()
+    val keepPlayed by settings.keepPlayed.collectAsStateWithLifecycle()
+    val keepDownloads by settings.keepDownloads.collectAsStateWithLifecycle()
     val newEpisodes by settings.newEpisodeNotifications.collectAsStateWithLifecycle()
     val hiddenFromDiscover by settings.discoverHidden.collectAsStateWithLifecycle()
     val hiddenInfo by settings.discoverHiddenInfo.collectAsStateWithLifecycle()
@@ -345,6 +364,64 @@ fun SettingsScreen(
                         )
                     }
                 )
+                GroupDivider()
+                // Also in the player's sound menu. Here with what it has done so far.
+                GroupSwitch(
+                    icon = Icons.Outlined.FastForward,
+                    color = Badge.Pink,
+                    label = tr("Skip ads"),
+                    checked = skipAds,
+                    onChange = settings::setSkipAds
+                )
+                AnimatedVisibility(visible = skipAds) { SkipAdsStatus() }
+            }
+
+            // How the player looks (2.3).
+            SettingsGroup(tr("PLAYER")) {
+                GroupSwitch(
+                    icon = Icons.Outlined.GraphicEq,
+                    color = Badge.Teal,
+                    label = tr("Wave line"),
+                    checked = waveLine,
+                    onChange = settings::setWaveLine
+                )
+                GroupDivider()
+                GroupSwitch(
+                    icon = Icons.Outlined.Fullscreen,
+                    color = Badge.Indigo,
+                    label = tr("Full-screen cover"),
+                    checked = fullCover,
+                    onChange = settings::setFullCover
+                )
+            }
+
+            // Deleting downloads by themselves (2.3; DownloadCleanup).
+            SettingsGroup(tr("DOWNLOADS")) {
+                GroupRow(icon = Icons.Outlined.DeleteSweep, color = Badge.Red, label = tr("Delete played downloads"))
+                FlowRow(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(start = 62.dp, end = 16.dp, bottom = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    keepPlayedOptions().forEach { (keep, label) ->
+                        Pill(label = label, active = keepPlayed == keep, onClick = { settings.setKeepPlayed(keep) })
+                    }
+                }
+                GroupDivider()
+                GroupRow(icon = Icons.Outlined.AutoDelete, color = Badge.Orange, label = tr("Delete old downloads"))
+                FlowRow(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(start = 62.dp, end = 16.dp, bottom = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    keepDownloadsOptions().forEach { (keep, label) ->
+                        Pill(label = label, active = keepDownloads == keep, onClick = { settings.setKeepDownloads(keep) })
+                    }
+                }
             }
 
             SettingsGroup(tr("LIBRARY")) {
@@ -366,7 +443,41 @@ fun SettingsScreen(
                         active = showSort == ShowSort.RECENTLY_PLAYED,
                         onClick = { settings.setShowSort(ShowSort.RECENTLY_PLAYED) }
                     )
+                    Pill(
+                        label = tr("A to Z"),
+                        active = showSort == ShowSort.A_TO_Z,
+                        onClick = { settings.setShowSort(ShowSort.A_TO_Z) }
+                    )
                 }
+                GroupDivider()
+                // Also a pinch on the grid itself.
+                GroupRow(
+                    icon = Icons.Outlined.GridView,
+                    color = Badge.Purple,
+                    label = tr("Grid size"),
+                    trailing = {
+                        Segmented(
+                            options = listOf(
+                                SegmentOption(tr("Large")),
+                                SegmentOption(tr("Small"))
+                            ),
+                            selected = if (gridSize == com.glasscast.app.data.GridSize.SMALL) 1 else 0,
+                            onSelect = {
+                                settings.setGridSize(
+                                    if (it == 1) com.glasscast.app.data.GridSize.SMALL else com.glasscast.app.data.GridSize.LARGE
+                                )
+                            }
+                        )
+                    }
+                )
+                GroupDivider()
+                GroupSwitch(
+                    icon = Icons.Outlined.Numbers,
+                    color = Badge.Red,
+                    label = tr("Unplayed counts"),
+                    checked = unplayedCounts,
+                    onChange = settings::setUnplayedCounts
+                )
                 GroupDivider()
                 GroupRow(
                     icon = Icons.Outlined.ImportExport,
@@ -494,10 +605,19 @@ fun SettingsScreen(
 
             SettingsGroup(tr("ABOUT")) {
                 GroupRow(
+                    icon = Icons.Outlined.WavingHand,
+                    color = Badge.Purple,
+                    label = tr("Welcome tour"),
+                    onClick = onShowTour,
+                    trailing = { Chevron() }
+                )
+                GroupDivider()
+                GroupRow(
                     icon = Icons.Outlined.SystemUpdate,
                     color = Badge.Green,
                     label = tr("Check for updates"),
                     onClick = onCheckUpdates,
+                    modifier = if (updateAnchor != null) Modifier.menuAnchor(updateAnchor, 0.dp) else Modifier,
                     trailing = {
                         Text(
                             text = appVersion,
@@ -611,6 +731,37 @@ fun SettingsScreen(
 /** The badge colors: Apple's system palette, which reads in light and dark alike. */
 /** Jonathan's Buy Me a Coffee page, from Settings > About. */
 private const val BUY_ME_A_COFFEE = "https://buymeacoffee.com/theglassmaker"
+
+/**
+ * Under Skip ads: how many downloaded episodes it has listened through, the
+ * ads it found in them, and how many downloads are still waiting their turn.
+ */
+@Composable
+private fun SkipAdsStatus() {
+    val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as com.glasscast.app.GlassCastApp
+    val records by app.adPrints.records.collectAsStateWithLifecycle()
+    val downloads by app.downloads.entries.collectAsStateWithLifecycle()
+    val waiting = downloads.values.count {
+        it.state == com.glasscast.app.data.DownloadState.DONE && it.guid !in records
+    }
+    val checked = records.size
+    val ads = records.values.sumOf { it.ads.size }
+    val text = if (checked == 0 && waiting == 0) {
+        tr("No downloaded episodes")
+    } else {
+        listOfNotNull(
+            if (checked == 1) tr("1 episode checked") else tr("{0} episodes checked", checked),
+            if (ads == 1) tr("1 ad found") else tr("{0} ads found", ads),
+            if (waiting > 0) tr("{0} waiting", waiting) else null
+        ).joinToString(" · ")
+    }
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 62.dp, end = 16.dp, bottom = 12.dp)
+    )
+}
 
 internal object Badge {
     val Yellow = Color(0xFFFFCC00)
@@ -741,10 +892,11 @@ internal fun GroupRow(
     label: String,
     glyph: Color = Color.White,
     onClick: (() -> Unit)? = null,
-    trailing: (@Composable () -> Unit)? = null
+    trailing: (@Composable () -> Unit)? = null,
+    modifier: Modifier = Modifier
 ) {
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(horizontal = 16.dp, vertical = 12.dp),
@@ -1290,3 +1442,19 @@ private fun LiquidSegmented(
         }
     }
 }
+
+/** The choices for deleting played downloads, with their names (Settings, and Downloads' ⋯). */
+internal fun keepPlayedOptions(): List<Pair<com.glasscast.app.data.KeepPlayed, String>> = listOf(
+    com.glasscast.app.data.KeepPlayed.FOREVER to tr("Never"),
+    com.glasscast.app.data.KeepPlayed.NONE to tr("Right away"),
+    com.glasscast.app.data.KeepPlayed.DAY to tr("After a day"),
+    com.glasscast.app.data.KeepPlayed.WEEK to tr("After a week")
+)
+
+/** The choices for deleting any download after a while. */
+internal fun keepDownloadsOptions(): List<Pair<com.glasscast.app.data.KeepDownloads, String>> = listOf(
+    com.glasscast.app.data.KeepDownloads.FOREVER to tr("Never"),
+    com.glasscast.app.data.KeepDownloads.WEEK to tr("After a week"),
+    com.glasscast.app.data.KeepDownloads.TWO_WEEKS to tr("After two weeks"),
+    com.glasscast.app.data.KeepDownloads.MONTH to tr("After a month")
+)

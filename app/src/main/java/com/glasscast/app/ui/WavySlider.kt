@@ -45,10 +45,12 @@ import androidx.compose.ui.graphics.drawscope.translate
  * end dot. Between them, a vertical bar marks the playhead and is what the
  * finger grabs.
  *
- * Glass ([glassLine], the Glass look's player): no wave. A rod of glass
- * instead, filled as far as you've listened, with light along its top and a
- * shade along its foot. It swells while a finger is on it, the way Apple's
- * scrubbers magnify, and settles back when let go.
+ * Glass ([glassLine], the Glass look's player): a rod of glass instead,
+ * filled as far as you've listened, with light along its top and a shade
+ * along its foot. It swells while a finger is on it, the way Apple's
+ * scrubbers magnify, and settles back when let go. While it plays (wave line
+ * on, 2.3), what's been heard is a tube of the same glass, waving, that
+ * runs into the rod at the playhead.
  */
 @Composable
 fun WavySlider(
@@ -106,7 +108,7 @@ fun WavySlider(
      * something playing isn't redrawn 144 times a second for a slow wave;
      * the full player leaves it uncapped.
      */
-    val clock = rememberFrameClock(running = playing && !glassLine, fps = frameRate)
+    val clock = rememberFrameClock(running = playing, fps = frameRate)
     // The glass rod's swell while it's held: quick to grow, softer to settle.
     val swell by animateFloatAsState(
         targetValue = if ((dragging || held) && glassLine) 1f else 0f,
@@ -147,7 +149,15 @@ fun WavySlider(
             }
     ) {
         if (glassLine) {
-            drawGlassLine(shown, color, strokeWidth.toPx(), swell, marks, markColor, ticks)
+            val wave = amplitude.toPx() * amp * (if (voice != null) 0.3f + 0.7f * voice() else 1f)
+            val phase = ((clock.value % 1.4f) / 1.4f) * (2f * PI.toFloat())
+            drawGlassLine(
+                shown, color, strokeWidth.toPx(), swell, marks, markColor, ticks,
+                wave = wave,
+                waveK = (2 * PI / wavelength.toPx()).toFloat(),
+                phase = phase,
+                taper = wavelength.toPx() * 0.6f
+            )
             return@Canvas
         }
         val w = size.width
@@ -261,7 +271,13 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawGlassLine(
     swell: Float,
     marks: List<ClosedFloatingPointRange<Float>>,
     markColor: Color,
-    ticks: List<Float>
+    ticks: List<Float>,
+    /** The heard part's wave, in px (0: the straight rod). */
+    wave: Float = 0f,
+    waveK: Float = 0f,
+    phase: Float = 0f,
+    /** How far before the playhead the wave settles into the rod. */
+    taper: Float = 1f
 ) {
     val w = size.width
     val cy = size.height / 2f
@@ -271,6 +287,10 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawGlassLine(
     val corner = androidx.compose.ui.geometry.CornerRadius(r)
     val rod = androidx.compose.ui.geometry.Size(w, thick)
     val head = (w * shown).coerceIn(0f, w)
+    if (wave > 0.3f && head > thick) {
+        drawGlassWave(head, color, thick, top, corner, rod, marks, markColor, ticks, wave, waveK, phase, taper)
+        return
+    }
 
     // A soft shadow under the rod, so it stands off the picture.
     drawRoundRect(
@@ -331,6 +351,105 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawGlassLine(
         val y = (top + thick + dot + 2.dp.toPx()).coerceAtMost(size.height - dot)
         ticks.forEach { t ->
             if (t in 0f..1f) drawCircle(color.copy(alpha = 0.75f), radius = dot, center = Offset(t * w, y))
+        }
+    }
+}
+
+/**
+ * The glass rod while it plays: the rest of the episode the clear rod, as
+ * still, and what's been heard a tube of the filled glass waving along to
+ * the playhead, the wave settling flat over its last [taper] so the tube
+ * runs into the rod there. The same light along its top, shade along its
+ * foot and shadow under it as the rod.
+ */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawGlassWave(
+    head: Float,
+    color: Color,
+    thick: Float,
+    top: Float,
+    corner: androidx.compose.ui.geometry.CornerRadius,
+    rod: androidx.compose.ui.geometry.Size,
+    marks: List<ClosedFloatingPointRange<Float>>,
+    markColor: Color,
+    ticks: List<Float>,
+    wave: Float,
+    waveK: Float,
+    phase: Float,
+    taper: Float
+) {
+    val w = size.width
+    val cy = top + thick / 2f
+    // The rest: the clear rod from the playhead on.
+    clipRect(left = head, top = 0f, right = w, bottom = size.height) {
+        drawRoundRect(Color.Black.copy(alpha = 0.16f), topLeft = Offset(0f, top + thick * 0.18f), size = rod, cornerRadius = corner)
+        drawRoundRect(color.copy(alpha = 0.24f), topLeft = Offset(0f, top), size = rod, cornerRadius = corner)
+        drawRoundRect(
+            brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                0f to Color.White.copy(alpha = 0.55f),
+                0.45f to Color.White.copy(alpha = 0f),
+                0.7f to Color.Black.copy(alpha = 0f),
+                1f to Color.Black.copy(alpha = 0.16f),
+                startY = top,
+                endY = top + thick
+            ),
+            topLeft = Offset(0f, top),
+            size = rod,
+            cornerRadius = corner
+        )
+        drawRoundRect(
+            brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                0f to Color.White.copy(alpha = 0.5f),
+                1f to Color.White.copy(alpha = 0.08f),
+                startY = top,
+                endY = top + thick
+            ),
+            topLeft = Offset(0f, top),
+            size = rod,
+            cornerRadius = corner,
+            style = Stroke(width = 1.dp.toPx())
+        )
+    }
+    // What's been heard: the tube, sampled every 2px, flattening into the playhead.
+    val path = Path()
+    val start = thick / 2f
+    fun y(x: Float): Float {
+        val t = ((head - x) / taper).coerceIn(0f, 1f)
+        return cy + wave * (t * t * (3f - 2f * t)) * sin(waveK * x - phase)
+    }
+    var x = start
+    path.moveTo(x, y(x))
+    while (x < head) {
+        x = (x + 2f).coerceAtMost(head)
+        path.lineTo(x, y(x))
+    }
+    val round = Stroke(width = thick, cap = StrokeCap.Round)
+    translate(0f, thick * 0.18f) { drawPath(path, Color.Black.copy(alpha = 0.16f), style = round) }
+    drawPath(path, color.copy(alpha = 0.95f), style = round)
+    // Ad breaks, in their own color, in the tube and the rod.
+    marks.forEach { m ->
+        val left = (m.start * w).coerceIn(0f, w)
+        val right = (m.endInclusive * w).coerceIn(0f, w)
+        if (right - left < 1f) return@forEach
+        clipRect(left = left, top = 0f, right = right, bottom = size.height) {
+            drawPath(path, markColor.copy(alpha = 0.9f), style = round)
+            clipRect(left = head, top = 0f, right = w, bottom = size.height) {
+                drawRoundRect(markColor.copy(alpha = 0.85f), topLeft = Offset(0f, top), size = rod, cornerRadius = corner)
+            }
+        }
+    }
+    // Light along the tube's top, a shade along its foot.
+    translate(0f, -thick * 0.2f) {
+        drawPath(path, Color.White.copy(alpha = 0.5f), style = Stroke(width = thick * 0.3f, cap = StrokeCap.Round))
+    }
+    translate(0f, thick * 0.27f) {
+        drawPath(path, Color.Black.copy(alpha = 0.12f), style = Stroke(width = thick * 0.22f, cap = StrokeCap.Round))
+    }
+    // Bookmarks: a dot under the rod at each.
+    if (ticks.isNotEmpty()) {
+        val dot = 2.dp.toPx()
+        val yDot = (top + thick + wave + dot + 2.dp.toPx()).coerceAtMost(size.height - dot)
+        ticks.forEach { t ->
+            if (t in 0f..1f) drawCircle(color.copy(alpha = 0.75f), radius = dot, center = Offset(t * w, yDot))
         }
     }
 }

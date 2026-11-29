@@ -9,6 +9,7 @@ import androidx.media3.cast.CastPlayer
 import androidx.media3.cast.DefaultMediaItemConverter
 import androidx.media3.cast.SessionAvailabilityListener
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.audio.SilenceSkippingAudioProcessor
 import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.common.audio.AudioProcessor
@@ -21,6 +22,7 @@ import com.google.android.gms.cast.framework.CastContext
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.glasscast.app.GlassCastApp
+import com.glasscast.app.data.keepPlayingLine
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import com.glasscast.app.GlassCastActivity
@@ -54,6 +56,8 @@ class PlaybackService : MediaLibraryService() {
 
     /** Guards against writing a position back before the item is actually prepared. */
     private var lastSavedPositionMs = 0L
+    /** When a position was last written to the show's file (elapsedRealtime; see savePosition). */
+    private var lastWrittenAt = 0L
 
     private var shakeDetector: ShakeDetector? = null
     private var shakeWindowOpen = false
@@ -90,6 +94,8 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onCreate() {
         super.onCreate()
+        // Back, play, forward in the notification's own row (see SkipNotifications).
+        setMediaNotificationProvider(SkipNotifications(this))
 
         // The audio pipeline with one addition: a pass-through tap that
         // measures the voice's loudness for the wave (see VoiceLevel). It sits
@@ -112,7 +118,27 @@ class PlaybackService : MediaLibraryService() {
                 .build()
         }
 
+        /*
+         * Buffering for long talk, mostly heard with the screen off. ExoPlayer's
+         * default keeps 50 seconds ahead and tops it up as it plays, so a
+         * streamed episode kept the network awake from start to end. Here it
+         * fetches up to ten minutes in one go and lets the radio rest until
+         * there's under a minute left, then does it again. ExoPlayer's own cap
+         * for audio (about 13MB) still bounds the memory it takes, so a high
+         * bitrate just holds fewer minutes. Downloads play from the phone and
+         * aren't affected.
+         */
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                60_000,
+                10 * 60_000,
+                DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS,
+                DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS
+            )
+            .build()
+
         val exo = ExoPlayer.Builder(this, renderers)
+            .setLoadControl(loadControl)
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -156,6 +182,13 @@ class PlaybackService : MediaLibraryService() {
         effectsScope.launch {
             settings.skipAds.collect { on -> if (on) loadAdBreaks(player?.currentMediaItem?.mediaId) }
         }
+        // Breaks found in the background (a download just fingerprinted, or
+        // an ad heard again elsewhere) reach the episode that's playing.
+        effectsScope.launch {
+            (application as GlassCastApp).adPrints.changed.collect { guid ->
+                if (settings.skipAds.value && player?.currentMediaItem?.mediaId == guid) loadAdBreaks(guid)
+            }
+        }
 
         val listener = object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -177,13 +210,19 @@ class PlaybackService : MediaLibraryService() {
                 if (state == Player.STATE_ENDED) {
                     savePosition(force = true)
                     // End-of-episode timer resolves here, so playback speed is
-                    // accounted for without any wall-clock arithmetic.
-                    if (SleepTimer.endOfEpisode.value) disarmAndPause()
+                    // accounted for without any wall-clock arithmetic. A timer
+                    // that ends with the episode wins over keep playing.
+                    if (SleepTimer.endOfEpisode.value) disarmAndPause() else keepPlayingShow()
                 }
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if (!isPlaying) savePosition(force = true)
+                if (!isPlaying) {
+                    savePosition(force = true)
+                    (application as GlassCastApp).stats.pause()
+                } else {
+                    sampleStats()
+                }
             }
 
             override fun onPositionDiscontinuity(
@@ -192,6 +231,9 @@ class PlaybackService : MediaLibraryService() {
                 reason: Int
             ) {
                 savePosition(force = true)
+                // A seek or a new episode: listening time starts over from here.
+                (application as GlassCastApp).stats.pause()
+                if (player?.isPlaying == true) sampleStats()
             }
 
             // The queue moved on or changed: keep it when the app isn't
@@ -371,23 +413,13 @@ class PlaybackService : MediaLibraryService() {
     }
 
     /*
-     * No custom notification buttons.
-     *
-     * Three attempts to lay out back 30 / forward 30 by hand all ended with the
-     * glyphs reversed on HyperOS — and the screenshots showed why the icon swap
-     * couldn't work: the glyphs sat in exactly the same places before and after
-     * it. HyperOS's lock screen and Hyper Island draw their own icons for these
-     * slots and ignore ours, so there was never an icon of ours to fix.
-     *
-     * So the session now declares only what it can *do*, and every surface —
-     * stock Android, HyperOS, a car, a watch — renders those abilities in its
-     * own native way. When it chooses to show rewind and fast-forward, they
-     * skip by the skip setting (15 or 30 seconds, through SkipPlayer).
-     *
-     * The one exception is a car: Android Auto only shows back and forward
-     * as buttons of the app's own, and draws them from the same copy of the
-     * session as the phone's notification. They're added for as long as the
-     * car is connected (CarButtons).
+     * Back and forward on the system's media controls (2.4, CarButtons and
+     * SkipNotifications): the session's own two buttons, in the places of
+     * previous and next, with Media3's 15 and 30 second icons. 2.0 had them
+     * in the notification and HyperOS showed the glyphs swapped; that round's
+     * fix gave each button the other's icon, which was never the problem
+     * (Media3's drawables point the right way). Now the order and icons come
+     * from Media3's own constants, nothing drawn or swapped by hand.
      */
     override fun onTaskRemoved(rootIntent: Intent?) {
         val p = player
@@ -453,20 +485,43 @@ class PlaybackService : MediaLibraryService() {
         lastSavedPositionMs = pos
         val duration = if (p.duration > 0 && p.duration != C.TIME_UNSET) p.duration else 0L
         val app = application as GlassCastApp
-        app.feedStore.savePosition(guid, pos, duration)
-        app.history.stamp(guid) { app.feedStore.episodeByGuid(guid)?.feedUrl.orEmpty() }
+        // Every save moves the place in memory, so what's on screen follows
+        // it. The show's file (every episode, notes and all) is rewritten on
+        // a pause, a seek, the end, the app or service going, and otherwise
+        // once a minute while it plays on: rewriting it every five seconds
+        // kept the phone busy the whole time a show played with the screen off.
+        val now = android.os.SystemClock.elapsedRealtime()
+        val write = force || now - lastWrittenAt >= 60_000L
+        if (write) lastWrittenAt = now
+        app.feedStore.savePosition(guid, pos, duration, persist = write)
+        app.history.stamp(guid) { app.feedStore.episodeByGuid(guid) }
     }
 
-    /** Cheap wall-clock write-back so a crash or a kill doesn't lose the place. */
+    /**
+     * The place, every five seconds while playing: in memory each time, on
+     * disk once a minute (see savePosition), so a crash or a kill loses at
+     * most that.
+     */
     private fun startPositionTicker() {
         val handler = android.os.Handler(mainLooper)
         val tick = object : Runnable {
             override fun run() {
-                if (player?.isPlaying == true) savePosition()
+                if (player?.isPlaying == true) {
+                    savePosition()
+                    sampleStats()
+                }
                 handler.postDelayed(this, 5_000)
             }
         }
         handler.postDelayed(tick, 5_000)
+    }
+
+    /** History's listening time (ListenStats): where playback is now. */
+    private fun sampleStats() {
+        val p = player ?: return
+        val guid = p.currentMediaItem?.mediaId ?: return
+        val app = application as GlassCastApp
+        app.stats.sample(guid, app.feedStore.episodeByGuid(guid)?.feedUrl.orEmpty(), p.currentPosition)
     }
 
     /**
@@ -550,9 +605,16 @@ class PlaybackService : MediaLibraryService() {
     private fun loadAdBreaks(guid: String?) {
         if (guid.isNullOrEmpty()) return
         effectsScope.launch {
-            val store = (application as GlassCastApp).feedStore
+            val app = application as GlassCastApp
+            val store = app.feedStore
             store.awaitLoaded()
-            store.episodeByGuid(guid)?.let { AdSkipper.load(it) }
+            val episode = store.episodeByGuid(guid) ?: return@launch
+            app.adPrints.awaitLoaded()
+            // Downloaded but not fingerprinted yet: to the front of the line.
+            if (app.downloads.fileFor(guid) != null && !app.adPrints.analyzed(guid)) {
+                com.glasscast.app.background.AdPrintWorker.enqueue(this@PlaybackService, first = guid)
+            }
+            AdSkipper.load(episode, app.adPrints.breaksFor(guid))
         }
     }
 
@@ -590,11 +652,42 @@ class PlaybackService : MediaLibraryService() {
         if (breaks.isEmpty()) return
         if (prev >= 0 && (pos < prev - 250 || pos - prev > 2_500)) return
         val hit = breaks.firstOrNull { b ->
-            pos >= b.startMs && pos < b.endMs - 500 && (if (prev >= 0) prev <= b.startMs + 1_500 else pos <= b.startMs + 1_500)
+            pos >= b.startMs && pos < b.endMs - 500 &&
+                (if (prev >= 0) prev <= b.startMs + 1_500 else pos <= b.startMs + 1_500) &&
+                // Undo asked to hear this one.
+                !AdSkipper.isAllowed(guid, b.startMs)
         } ?: return
         p.seekTo(hit.endMs)
         lastAdCheckMs = hit.endMs
-        AdSkipper.announceSkip(guid)
+        AdSkipper.announceSkip(guid, hit.startMs)
+    }
+
+    /**
+     * Keep playing (2.3): Up Next has run out, so the show goes on. The next
+     * episode after the one that ended (the next one out, or if it was the
+     * newest, the newest one before it that hasn't been played), or with
+     * shuffle any unplayed one. It joins the queue and plays from where it
+     * was left, so the app's Up Next and the car see it like any other.
+     */
+    private fun keepPlayingShow() {
+        val app = application as GlassCastApp
+        if (!app.settings.keepPlaying.value) return
+        val p = player ?: return
+        val guid = p.currentMediaItem?.mediaId ?: return
+        val store = app.feedStore
+        val ended = store.episodeByGuid(guid) ?: return
+        // The head of the same line Up Next shows.
+        val next = keepPlayingLine(
+            episodes = store.episodesFor(ended.feedUrl),
+            anchor = ended,
+            exclude = app.settings.keepSkipped.value.toHashSet(),
+            shuffle = app.settings.shuffleShow.value,
+            seed = app.settings.shuffleSeed.value
+        ).firstOrNull() ?: return
+        val feed = store.feeds.value.firstOrNull { it.url == ended.feedUrl }
+        p.addMediaItem(EpisodeItems.playable(next, feed, app.downloads))
+        p.seekTo(p.mediaItemCount - 1, if (next.effectivelyPlayed) 0L else next.positionMs)
+        p.playWhenReady = true
     }
 
     private fun Player.canSetVolume() = isCommandAvailable(Player.COMMAND_SET_VOLUME)

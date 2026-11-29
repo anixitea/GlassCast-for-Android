@@ -10,7 +10,7 @@ import kotlin.math.sqrt
 /**
  * How loud the voice is right now — so the wave can move with the speech.
  *
- * Cider bounces its wave to a song's beat. Podcasts have no beat; their pulse
+ * A music player can bounce its wave to a song's beat. Podcasts have no beat; their pulse
  * is the voice. This reads the audio as it passes through ExoPlayer's own
  * pipeline (a TeeAudioProcessor: the audio goes through untouched, this gets a
  * read-only copy) and turns it into a 0–1 level. No microphone permission,
@@ -35,12 +35,16 @@ object VoiceLevel : TeeAudioProcessor.AudioBufferSink {
     private const val STALE_NS = 1_500_000_000L
     private const val NEUTRAL = 0.6f
     private const val SLOTS = 64
+    /** Nothing has asked for a level this long (the screen's off, or no wave is showing): stop measuring. */
+    private const val IDLE_NS = 2_000_000_000L
 
     private val times = LongArray(SLOTS)
     private val levels = FloatArray(SLOTS)
     @Volatile private var head = 0
     @Volatile private var encoding = C.ENCODING_PCM_16BIT
     private var smoothed = 0f
+    /** When the wave last asked ([current]); the audio is only measured while something's drawing it. */
+    @Volatile private var askedAt = 0L
 
     override fun flush(sampleRateHz: Int, channelCount: Int, encoding: Int) {
         this.encoding = encoding
@@ -48,6 +52,9 @@ object VoiceLevel : TeeAudioProcessor.AudioBufferSink {
     }
 
     override fun handleBuffer(buffer: ByteBuffer) {
+        // With the screen off there's no wave to move: every buffer of an
+        // hour's listening was being measured for nothing.
+        if (System.nanoTime() - askedAt > IDLE_NS) return
         val rms = when (encoding) {
             C.ENCODING_PCM_16BIT -> rms16(buffer)
             C.ENCODING_PCM_FLOAT -> rmsFloat(buffer)
@@ -66,6 +73,7 @@ object VoiceLevel : TeeAudioProcessor.AudioBufferSink {
     /** The level of what's audible now, 0–1. */
     fun current(): Float {
         val now = System.nanoTime()
+        askedAt = now
         val newest = head - 1
         if (newest < 0) return NEUTRAL
         if (now - times[newest % SLOTS] > STALE_NS) return NEUTRAL

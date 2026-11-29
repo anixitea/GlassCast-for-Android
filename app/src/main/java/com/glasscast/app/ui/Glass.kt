@@ -73,7 +73,7 @@ fun Modifier.glassPanel(
     shape: RoundedCornerShape,
     container: Color = MaterialTheme.colorScheme.surfaceContainer
 ): Modifier {
-    // Solid now, like Cider's surfaces. A live blur here re-rendered whatever
+    // Solid now. A live blur here re-rendered whatever
     // was behind it on every frame; an opaque tint costs a single fill.
     val edge = glassEdge()
     return this

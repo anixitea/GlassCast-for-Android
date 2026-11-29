@@ -23,9 +23,11 @@ import java.net.URLEncoder
  * (in the app's private storage) to get short-lived access tokens from, as
  * the phone gets them from Play services.
  *
- * Same one permission as the phone, `drive.appdata` (Google allows it in this
- * flow), and the same Cloud project, so the TV reads and writes the same
- * hidden app folder: one library across the phone and the TV.
+ * Same one permission as the phone, `drive.file`, and the same Cloud
+ * project, so the TV reads and writes the same "GlassCast library.json" in
+ * My Drive: one library across the phone and the TV. (This flow refuses
+ * `drive.appdata`, the hidden app folder 1.8 to 2.0 used, with "invalid_scope:
+ * Invalid device flow scope", though Google's docs list it as allowed.)
  *
  * Needs an OAuth client of the type "TVs and Limited Input devices"; its ID
  * and secret come from local.properties through the manifest (see
@@ -226,7 +228,7 @@ class TvSignIn(context: Context, private val prefs: SharedPreferences) {
     }
 
     private companion object {
-        const val SCOPE = "https://www.googleapis.com/auth/drive.appdata"
+        const val SCOPE = "https://www.googleapis.com/auth/drive.file"
         const val DEVICE_CODE_URL = "https://oauth2.googleapis.com/device/code"
         const val TOKEN_URL = "https://oauth2.googleapis.com/token"
         const val REVOKE_URL = "https://oauth2.googleapis.com/revoke"

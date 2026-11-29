@@ -117,12 +117,16 @@ internal class AutoLibrary(
         // included: the system's copy of the session only lists buttons that
         // controller is allowed. The episode actions are offered to all too;
         // only a browser that shows them (the car) ever sends them.
-        val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
-            .add(CarButtons.SKIP_BACK)
-            .add(CarButtons.SKIP_FORWARD)
-            .add(CarButtons.SPEED)
-            .apply { ITEM_ACTIONS.forEach { add(SessionCommand(it, Bundle.EMPTY)) } }
-            .build()
+        val commands = CarButtons.sessionCommands()
+        if (session.isMediaNotificationController(controller)) {
+            // Its commands and buttons are the system's controls (see
+            // CarButtons): back and forward in the places of previous and next.
+            return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                .setAvailableSessionCommands(commands)
+                .setAvailablePlayerCommands(carButtons.playerCommands())
+                .setCustomLayout(carButtons.row())
+                .build()
+        }
         return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
             .setAvailableSessionCommands(commands)
             .build()
@@ -330,7 +334,7 @@ internal class AutoLibrary(
      * repeated here; it's on the playing bar already, as on the phone.
      */
     private fun continueListening(queue: Queue): List<Episode> =
-        store.inProgress(CONTINUE_LIMIT + 1).filter { it.guid != queue.loaded }.take(CONTINUE_LIMIT)
+        store.inProgress(CONTINUE_LIMIT + 1, heard()).filter { it.guid != queue.loaded }.take(CONTINUE_LIMIT)
 
     private fun upNext(player: Player): List<Episode> {
         val current = player.currentMediaItemIndex
@@ -349,6 +353,9 @@ internal class AutoLibrary(
         .filter { it.state == DownloadState.DONE }
         .sortedByDescending { it.addedAt }
         .mapNotNull { store.episodeByGuid(it.guid) }
+
+    /** When each episode was last heard, for Continue listening's order. */
+    private fun heard(): Map<String, Long> = app.history.entries.value.associate { it.guid to it.at }
 
     private fun history(): List<Pair<Episode, Long>> = app.history.entries.value
         .asSequence()
@@ -382,7 +389,7 @@ internal class AutoLibrary(
         loaded = session.player.currentMediaItem?.mediaId
         following = scope.launch {
             watch(store.episodes, listOf(HOME, CONTINUE), session) {
-                store.inProgress(CONTINUE_LIMIT + 1).filter { it.guid != loaded }.take(CONTINUE_LIMIT).map(::sketch)
+                store.inProgress(CONTINUE_LIMIT + 1, heard()).filter { it.guid != loaded }.take(CONTINUE_LIMIT).map(::sketch)
             }
             watch(store.episodes, listOf(LATEST), session) { latest().map(::sketch) }
             watch(app.downloads.entries, listOf(DOWNLOADS), session) { downloaded().map(::sketch) }
@@ -758,7 +765,7 @@ internal class AutoLibrary(
         private const val QUEUE_REMOVE = "com.glasscast.app.QUEUE_REMOVE"
         private const val MARK_PLAYED = "com.glasscast.app.MARK_PLAYED"
         private const val MARK_UNPLAYED = "com.glasscast.app.MARK_UNPLAYED"
-        private val ITEM_ACTIONS = setOf(QUEUE_ADD, QUEUE_REMOVE, MARK_PLAYED, MARK_UNPLAYED)
+        internal val ITEM_ACTIONS = setOf(QUEUE_ADD, QUEUE_REMOVE, MARK_PLAYED, MARK_UNPLAYED)
 
         /**
          * The episode actions as the session declares them, built once with

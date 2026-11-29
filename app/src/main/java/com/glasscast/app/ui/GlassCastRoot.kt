@@ -1,11 +1,14 @@
 package com.glasscast.app.ui
 
+import androidx.compose.ui.graphics.graphicsLayer
+import com.glasscast.app.data.aToZ
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.material.icons.outlined.LibraryAddCheck
 import com.glasscast.app.data.EpisodeSort
 import com.glasscast.app.data.CrashLog
-import androidx.compose.material.icons.outlined.DownloadForOffline
 import androidx.compose.material.icons.outlined.ThumbDown
 import androidx.compose.animation.core.Spring
 import androidx.compose.foundation.clickable
@@ -52,6 +55,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Podcasts
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.RemoveCircleOutline
+import androidx.compose.material.icons.filled.QueuePlayNext
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.WindowInsets
@@ -100,9 +111,16 @@ private sealed interface Dest {
     val key: String
 
     data object Library : Dest { override val tab = 0; override val depth = 0; override val key = "library" }
-    data class Show(val url: String) : Dest {
-        override val tab = 0; override val depth = 1; override val key = "show:$url"
+    /** A show; one deeper when it was opened from inside a folder. */
+    data class Show(val url: String, override val depth: Int = 1) : Dest {
+        override val tab = 0; override val key = "show:$url"
     }
+    /**
+     * A Library folder (2.1). Which one is the root's folderName, not part of
+     * the destination: renaming the open folder then retitles the page in
+     * place instead of counting as a move to another page.
+     */
+    data object Folder : Dest { override val tab = 0; override val depth = 1; override val key = "folder" }
     data object Latest : Dest { override val tab = 1; override val depth = 0; override val key = "latest" }
     data object Downloads : Dest { override val tab = 2; override val depth = 0; override val key = "downloads" }
     data object Discover : Dest { override val tab = 3; override val depth = 0; override val key = "discover" }
@@ -116,6 +134,12 @@ private sealed interface Dest {
 
 /** The mini player card's box (MiniPlayer). */
 private val MiniPlayerHeight = 76.dp
+
+/** The closing player's fade: none for the first half, while it lands, then away. */
+private val MinimizeFade = androidx.compose.animation.core.Easing { f ->
+    val t = ((f - 0.5f) / 0.5f).coerceIn(0f, 1f)
+    t * t * (3f - 2f * t)
+}
 
 /** The bar's strip above the navigation bar: the 60dp pill, 8dp under it, 8dp of air over it. */
 private val TabBarStripHeight = 76.dp
@@ -158,8 +182,16 @@ fun GlassCastRoot(
     val refreshing by feedStore.refreshing.collectAsStateWithLifecycle()
     val sort by settings.sort.collectAsStateWithLifecycle()
     val showSort by settings.showSort.collectAsStateWithLifecycle()
+    val gridSize by settings.gridSize.collectAsStateWithLifecycle()
     val hidePlayed by settings.hidePlayedInLatest.collectAsStateWithLifecycle()
     val hidePlayedInShows by settings.hidePlayedInShows.collectAsStateWithLifecycle()
+    val keepPlayed by settings.keepPlayed.collectAsStateWithLifecycle()
+    val waveLine by settings.waveLine.collectAsStateWithLifecycle()
+    val keepPlaying by settings.keepPlaying.collectAsStateWithLifecycle()
+    val shuffleShow by settings.shuffleShow.collectAsStateWithLifecycle()
+    val shuffleSeed by settings.shuffleSeed.collectAsStateWithLifecycle()
+    val fullCover by settings.fullCover.collectAsStateWithLifecycle()
+    val keepDownloads by settings.keepDownloads.collectAsStateWithLifecycle()
     val shakeToRestart by settings.shakeToRestart.collectAsStateWithLifecycle()
     val skipSilence by settings.skipSilence.collectAsStateWithLifecycle()
     val discoverHidden by settings.discoverHidden.collectAsStateWithLifecycle()
@@ -205,6 +237,8 @@ fun GlassCastRoot(
     // fade; anything that waits for the app to be showing keys off that.
     var splashDone by remember { mutableStateOf(app.splashPlayed) }
     var opened by remember { mutableStateOf(app.splashPlayed) }
+    // The opening's clock (2.3): the app comes up to full size inside its ring.
+    val launchClock = remember { androidx.compose.animation.core.Animatable(0f) }
 
     /*
      * Android 13+ needs permission to post notifications. Asked once, after the
@@ -219,6 +253,10 @@ fun GlassCastRoot(
     val downloads by downloadStore.entries.collectAsStateWithLifecycle()
     val updateBanner by updater.banner.collectAsStateWithLifecycle()
     var updateSheetOpen by remember { mutableStateOf(false) }
+    // What the update's tray grows out of: the banner, or Settings' row (2.4).
+    val updateBannerAnchor = rememberMenuAnchor()
+    val updateRowAnchor = rememberMenuAnchor()
+    var updateFrom by remember { mutableStateOf<MenuAnchor?>(null) }
     // A quiet check once the app has opened — at most twice a day.
     LaunchedEffect(opened) {
         if (opened) updater.checkIfDue()
@@ -240,12 +278,25 @@ fun GlassCastRoot(
     var tab by remember { mutableStateOf(Tab.LIBRARY) }
     val pageState = rememberSaveableStateHolder()
     var selectedFeedUrl by remember { mutableStateOf<String?>(null) }
+    // The Library folder that's open, if one is (2.1). folderName outlives it,
+    // so the page can still draw its name while it closes; folderOrigin is the
+    // point on the page it opened out of and closes back into.
+    var openFolder by remember { mutableStateOf<String?>(null) }
+    var folderName by remember { mutableStateOf("") }
+    var folderOrigin by remember { mutableStateOf(TransformOrigin.Center) }
+    var libraryMenu by remember { mutableStateOf<LibraryMenu?>(null) }
     var playerOpen by remember { mutableStateOf(false) }
+    // The player is closing by shrinking into the mini player (2.4, see
+    // PlayerScreen's Minimize): it stays until it has landed, and the mini
+    // player is there under it at once rather than fading in beside it.
+    var minimizing by remember { mutableStateOf(false) }
+    LaunchedEffect(playerOpen) { if (playerOpen) minimizing = false }
     // A notification tap lands on that show's page, over whatever was open.
     LaunchedEffect(pendingOpenFeed) {
         val url = pendingOpenFeed ?: return@LaunchedEffect
         playerOpen = false
         tab = Tab.LIBRARY
+        openFolder = null
         selectedFeedUrl = url
         onOpenFeedHandled()
     }
@@ -291,10 +342,20 @@ fun GlassCastRoot(
     val adLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(adLifecycle) {
         adLifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
-            com.glasscast.app.player.AdSkipper.skipped.collect { guid ->
-                val ep = feedStore.episodeByGuid(guid)
+            com.glasscast.app.player.AdSkipper.skipped.collect { skip ->
+                val ep = feedStore.episodeByGuid(skip.guid)
                 val art = ep?.let { it.imageUrl.ifBlank { feedStore.feedFor(it)?.imageUrl.orEmpty() } }.orEmpty()
-                toast.show(text = tr("Ad skipped"), artUrl = art, icon = Icons.Filled.FastForward)
+                // Undo plays the break after all (and leaves it be after that).
+                toast.show(
+                    text = tr("Ad skipped"),
+                    artUrl = art,
+                    icon = Icons.Filled.FastForward,
+                    action = tr("Undo"),
+                    onAction = {
+                        com.glasscast.app.player.AdSkipper.allow(skip.guid, skip.startMs)
+                        player.seekTo(skip.startMs)
+                    }
+                )
             }
         }
     }
@@ -319,8 +380,8 @@ fun GlassCastRoot(
     }
 
     /*
-     * The mini player gets out of the way while you scroll, the way Cider's
-     * does: scrolling down collapses it to a bubble beside the tab bar,
+     * The mini player gets out of the way while you scroll: scrolling down
+     * collapses it to a bubble beside the tab bar,
      * scrolling back up restores it. Read from the nested-scroll stream rather
      * than any one list's state, so every screen gets it without knowing.
      *
@@ -375,7 +436,99 @@ fun GlassCastRoot(
         label = "liquidMinimize"
     )
 
-    var actionEpisode by remember { mutableStateOf<Episode?>(null) }
+    /*
+     * Every episode's ⋯ menu (2.3), built here where playing, queueing,
+     * marking and downloading live, and read by each row (EpisodeMenu.kt).
+     * Built once: what changes (downloads, what's playing) is read through
+     * these when a menu opens, and a menu that's open recomposes with them.
+     */
+    val downloadsNow = androidx.compose.runtime.rememberUpdatedState(downloads)
+    // History (Library's clock), open over everything; Go to show in an episode's ⋯ closes it.
+    var historyOpen by remember { mutableStateOf(false) }
+    val playingNow = androidx.compose.runtime.rememberUpdatedState(currentEpisode?.guid)
+    val episodeMenu = remember {
+        EpisodeMenuSource { ep, onShowPage ->
+            val feed = feedStore.feedFor(ep)
+            val art = ep.imageUrl.ifBlank { feed?.imageUrl.orEmpty() }
+            val current = ep.guid == playingNow.value
+            val played = ep.effectivelyPlayed
+            val older = if (onShowPage) feedStore.olderUnplayedCount(ep) else 0
+            val queued = player.isQueued(ep.guid)
+            val download = downloadsNow.value[ep.guid]
+            val downloadItem = when (download?.state) {
+                com.glasscast.app.data.DownloadState.DONE ->
+                    MenuItem(tr("Remove download"), Icons.Outlined.DeleteOutline, destructive = true) {
+                        downloadStore.remove(ep.guid)
+                        toast.show(text = tr("Download removed"), artUrl = art, icon = com.glasscast.app.ui.liquid.LiquidIcons.Downloads)
+                    }
+                com.glasscast.app.data.DownloadState.QUEUED, com.glasscast.app.data.DownloadState.RUNNING ->
+                    MenuItem(tr("Cancel download"), Icons.Outlined.Close) {
+                        downloadStore.remove(ep.guid)
+                        toast.show(text = tr("Download canceled"), artUrl = art, icon = com.glasscast.app.ui.liquid.LiquidIcons.Downloads)
+                    }
+                else ->
+                    MenuItem(tr("Download"), com.glasscast.app.ui.liquid.LiquidIcons.Downloads) {
+                        downloadStore.start(ep, feed)
+                        toast.show(text = tr("Downloading"), artUrl = art, icon = com.glasscast.app.ui.liquid.LiquidIcons.Downloads)
+                    }
+            }
+            val laterItem = if (queued) {
+                MenuItem(tr("Remove from Up Next"), Icons.Filled.RemoveCircleOutline) { player.removeFromQueue(ep.guid) }
+            } else {
+                MenuItem(tr("Play later"), Icons.AutoMirrored.Filled.QueueMusic) { queueEpisode(ep, next = false) }
+            }
+            MenuContent(
+                // Played or not is the first tile, so the head has no check of its own.
+                header = MenuHeader(
+                    title = ep.title,
+                    subtitle = feed?.title.orEmpty(),
+                    artUrl = art
+                ),
+                quick = buildList {
+                    if (!current) {
+                        add(listOf(
+                            MenuItem(tr("Play"), Icons.Filled.PlayArrow) {
+                                player.play(ep, feed)
+                                playerOpen = true
+                            },
+                            MenuItem(tr("Play next"), Icons.Filled.QueuePlayNext) { queueEpisode(ep, next = true) }
+                        ))
+                        add(listOf(laterItem, downloadItem))
+                    } else {
+                        add(if (queued) listOf(laterItem, downloadItem) else listOf(downloadItem))
+                    }
+                },
+                wide = if (!onShowPage && feed != null) {
+                    MenuItem(tr("Go to show"), Icons.Outlined.Podcasts) {
+                        tab = Tab.LIBRARY
+                        selectedFeedUrl = feed.url
+                        playerOpen = false
+                        historyOpen = false
+                    }
+                } else {
+                    null
+                },
+                groups = listOf(
+                    buildList {
+                        add(
+                            MenuItem(
+                                if (played) tr("Mark as unplayed") else tr("Mark as played"),
+                                if (played) Icons.Filled.RemoveDone else Icons.Filled.Done
+                            ) { togglePlayed(ep) }
+                        )
+                        // Its own row only when it does more than Mark as played
+                        // would, and only on the show's page, among its episodes.
+                        if (onShowPage && (older >= 2 || (played && older >= 1))) {
+                            add(MenuItem(tr("Mark this and older as played"), Icons.Filled.DoneAll, detail = tr("{0} episodes", older)) {
+                                val n = feedStore.markThisAndOlderPlayed(ep)
+                                if (n > 0) toast.show(text = tr("Marked {0} as played", n), artUrl = art, icon = Icons.Filled.Done)
+                            })
+                        }
+                    }
+                )
+            )
+        }
+    }
 
     // A show being browsed from search, held outside the library until added.
     var preview by remember { mutableStateOf<FeedFetch?>(null) }
@@ -385,8 +538,20 @@ fun GlassCastRoot(
     var previewingUrl by remember { mutableStateOf<String?>(null) }
     var searchAutoFocus by remember { mutableStateOf(false) }
     var librarySearchOpen by remember { mutableStateOf(false) }
-    var historyOpen by remember { mutableStateOf(false) }
     val history by glassCastApp.history.entries.collectAsStateWithLifecycle()
+    // Heard before (2.1): unplayed episodes that look like ones you've
+    // played, worked out off the main thread whenever the library or History
+    // changes, and handed to every episode row through LocalHeardBefore.
+    val notHeardBefore by settings.notHeardBefore.collectAsStateWithLifecycle()
+    val heardBefore by androidx.compose.runtime.produceState(emptyMap<String, Long>(), episodeMap, history, notHeardBefore) {
+        // A beat first: while playing, the library changes every few seconds
+        // (positions), and only the last change in a burst needs an answer.
+        kotlinx.coroutines.delay(400)
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            runCatching { com.glasscast.app.data.HeardBefore.find(episodeMap, history, notHeardBefore) }.getOrDefault(emptyMap())
+        }
+    }
+    var heardEpisode by remember { mutableStateOf<Episode?>(null) }
     var opmlOpen by remember { mutableStateOf(false) }
 
     // Everything the glass samples from. Only the scrolling page is tagged —
@@ -397,13 +562,43 @@ fun GlassCastRoot(
     val liquidBackdrop = remember { com.glasscast.app.ui.liquid.LiquidBackdrop() }
     liquidBackdrop.ground = MaterialTheme.colorScheme.background
     var addingUrl by remember { mutableStateOf<String?>(null) }
+    // The welcome tour (2.3): once, for someone whose library is empty when
+    // they first open this version; a library already there means an update,
+    // and they're marked as having seen it. Settings › About replays it.
+    var onboarding by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        feedStore.awaitLoaded()
+        if (!settings.onboarded.value) {
+            if (feedStore.feeds.value.isEmpty()) onboarding = true else settings.setOnboarded(true)
+        }
+    }
+
+    // An episode found in Search being fetched to play ("feedUrl|guid", 2.3).
+    var playingResult by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+
+    // A show from the shelf of shows like the one open (2.3): fetched and
+    // shown over the page it came from, in whichever tab that is.
+    var openingSimilar by remember { mutableStateOf<String?>(null) }
+    fun openSimilar(result: com.glasscast.app.data.DirectoryResult) {
+        if (openingSimilar != null) return
+        openingSimilar = result.feedUrl
+        scope.launch {
+            val fetched = feedStore.preview(result.feedUrl)
+            openingSimilar = null
+            if (fetched != null) {
+                previewTab = tab
+                preview = fetched
+            }
+        }
+    }
+
 
     val selectedFeed = feeds.firstOrNull { it.url == selectedFeedUrl }
     val bottomInset = glassBottomInset(miniPlayerVisible = currentEpisode != null)
 
     /*
-     * The mini player contrasts with the page under it, as Cider's does: dark
+     * The mini player contrasts with the page under it: dark
      * over a light page, pale over a dark one. The page is the one actually
      * showing: a show (or a preview) has its own ground from its cover, every
      * other tab the app's. [chromeMix] crossfades between the two versions when
@@ -411,8 +606,8 @@ fun GlassCastRoot(
      * (Settings > Appearance); then it moves with the card.
      */
     val pageArt = when {
-        tab == Tab.LIBRARY && selectedFeed != null -> selectedFeed.imageUrl
         preview != null && tab == previewTab -> preview?.feed?.imageUrl
+        tab == Tab.LIBRARY && selectedFeed != null -> selectedFeed.imageUrl
         else -> null
     }
     val (pageColors, _) = rememberArtworkColors(pageArt.orEmpty())
@@ -427,25 +622,91 @@ fun GlassCastRoot(
 
     // Library's Continue listening: part way through, not the one playing.
     val playingGuidNow = currentEpisode?.guid
-    val continueListening = remember(episodeMap, feeds, playingGuidNow) {
-        feedStore.inProgress(13).filter { it.guid != playingGuidNow }.take(12)
+    val continueListening = remember(episodeMap, feeds, playingGuidNow, history) {
+        val heard = history.associate { it.guid to it.at }
+        feedStore.inProgress(13, heard).filter { it.guid != playingGuidNow }.take(12)
+    }
+
+    // Keep playing's line (2.3): what the show plays once Up Next runs out,
+    // shown under it and played from its head by the service.
+    // Up Next, scrolled up: what's been heard lately, oldest first, as far as what's playing.
+    val heardLately = remember(history, episodeMap, currentEpisode?.guid) {
+        history.asSequence()
+            .filter { it.guid != currentEpisode?.guid }
+            .mapNotNull { feedStore.episodeByGuid(it.guid) }
+            .take(15)
+            .toList()
+            .asReversed()
+    }
+    val keepSkipped by settings.keepSkipped.collectAsStateWithLifecycle()
+    val keepLine = remember(keepPlaying, shuffleShow, shuffleSeed, currentEpisode?.guid, upNext, episodeMap, keepSkipped) {
+        val last = upNext.lastOrNull() ?: currentEpisode
+        if (!keepPlaying || last == null) {
+            emptyList()
+        } else {
+            val queued = upNext.mapTo(HashSet()) { it.guid }.apply {
+                currentEpisode?.guid?.let(::add)
+                addAll(keepSkipped)
+            }
+            com.glasscast.app.data.keepPlayingLine(
+                episodes = feedStore.episodesFor(last.feedUrl),
+                anchor = last,
+                exclude = queued,
+                shuffle = shuffleShow,
+                seed = shuffleSeed
+            ).take(KEEP_LINE_SHOWN)
+        }
     }
 
     val orderedFeeds = remember(feeds, episodeMap, showSort) {
         when (showSort) {
             ShowSort.RECENTLY_UPDATED -> feeds.sortedByDescending { feedStore.latestEpisodeAt(it) }
             ShowSort.RECENTLY_PLAYED -> feeds.sortedByDescending { it.lastPlayedAt }
+            ShowSort.A_TO_Z -> feeds.aToZ()
+        }
+    }
+
+    // Folders' own covers (2.1).
+    val folderCovers by glassCastApp.folderArt.covers.collectAsStateWithLifecycle()
+
+    // The numbers on Library's covers, unless they're turned off (none: each
+    // badge shrinks away as it does at zero).
+    val unplayedCounts by settings.unplayedCounts.collectAsStateWithLifecycle()
+    val unplayedByShow = remember(feeds, episodeMap, unplayedCounts) {
+        if (!unplayedCounts) emptyMap()
+        else feeds.associate { it.url to unplayedCount(it, episodeMap[it.url].orEmpty()) }
+    }
+
+    // Opening a folder; a different one from last time starts at its top.
+    fun showFolder(name: String, origin: TransformOrigin) {
+        if (name != folderName) pageState.removeState(Dest.Folder.key)
+        folderName = name
+        folderOrigin = origin
+        openFolder = name
+    }
+
+    LaunchedEffect(openFolder, feeds) {
+        val name = openFolder ?: return@LaunchedEffect
+        if (feeds.any { it.folder == name }) {
+            // A rename lands on the page the frame its shows carry the new
+            // name, so the grid never draws a frame with nothing in it.
+            folderName = name
+        } else if (feedStore.feeds.value.none { it.folder == name }) {
+            // Its last show moved out (or was unsubscribed): it closes itself.
+            // Asked of the store, not this frame's list, which can lag a rename.
+            openFolder = null
         }
     }
 
     // Which screen is up, for a crash report (CrashLog.noteState): a hang
     // report then says where it happened.
     val inPreviewNow = preview != null && tab == previewTab
-    LaunchedEffect(tab, selectedFeedUrl != null, inPreviewNow, playerOpen, isPlaying, splashDone) {
+    LaunchedEffect(tab, selectedFeedUrl != null, openFolder != null, inPreviewNow, playerOpen, isPlaying, splashDone) {
         CrashLog.noteState(
             context,
             buildString {
                 append("phone ").append(tab.name.lowercase())
+                if (openFolder != null && tab == Tab.LIBRARY) append(" folder")
                 if (selectedFeedUrl != null && tab == Tab.LIBRARY) append(" show")
                 if (inPreviewNow) append(" preview")
                 if (playerOpen) append(" player")
@@ -459,7 +720,12 @@ fun GlassCastRoot(
     // re-tapping Discover or Search leaves a show opened from it.
     fun selectTab(target: Tab) {
         when (target) {
-            Tab.LIBRARY -> if (tab == Tab.LIBRARY) selectedFeedUrl = null
+            // All the way back to the grid, out of a show and its folder at once.
+            Tab.LIBRARY -> if (tab == Tab.LIBRARY) {
+                selectedFeedUrl = null
+                openFolder = null
+                if (previewTab == Tab.LIBRARY) preview = null
+            }
             Tab.DISCOVER -> if (tab == Tab.DISCOVER && previewTab == Tab.DISCOVER) preview = null
             Tab.SEARCH -> if (tab == Tab.SEARCH && previewTab == Tab.SEARCH) preview = null
             else -> Unit
@@ -469,12 +735,30 @@ fun GlassCastRoot(
 
     // Also provided above the theme in GlassCastActivity, for show-colors mode.
     // Providing it again here keeps this composable usable on its own.
-    CompositionLocalProvider(LocalImageStore provides imageStore, LocalToast provides toast) {
+    val heardTags = remember(heardBefore) { HeardBeforeTags(heardBefore) { heardEpisode = it } }
+    CompositionLocalProvider(
+        LocalImageStore provides imageStore,
+        LocalToast provides toast,
+        LocalHeardBefore provides heardTags,
+        LocalEpisodeMenu provides episodeMenu
+    ) {
         Box(Modifier.fillMaxSize()) {
                 Surface(
                     color = MaterialTheme.colorScheme.background,
                     contentColor = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(
+                            if (!splashDone) {
+                                Modifier.graphicsLayer {
+                                    val k = launchAppScale(launchClock.value)
+                                    scaleX = k
+                                    scaleY = k
+                                }
+                            } else {
+                                Modifier
+                            }
+                        )
                 ) {
                     // One layout spanning every screen and the player, so a
                     // cover can leave one and land in another.
@@ -490,7 +774,13 @@ fun GlassCastRoot(
                                 .liquidBackdrop(if (liquidLook != null) liquidBackdrop else null)
                         ) {
                         val dest: Dest = when {
-                            tab == Tab.LIBRARY && selectedFeed != null -> Dest.Show(selectedFeed.url)
+                            // A show opened from a show's page (2.3, its shelf of
+                            // shows like it) sits over that page, in Library too.
+                            preview != null && tab == previewTab && tab == Tab.LIBRARY ->
+                                Dest.Preview(preview!!, previewTab.ordinal)
+                            tab == Tab.LIBRARY && selectedFeed != null ->
+                                Dest.Show(selectedFeed.url, depth = if (openFolder != null) 2 else 1)
+                            tab == Tab.LIBRARY && openFolder != null -> Dest.Folder
                             tab == Tab.LIBRARY -> Dest.Library
                             tab == Tab.LATEST -> Dest.Latest
                             preview != null && tab == previewTab ->
@@ -526,7 +816,31 @@ fun GlassCastRoot(
                             transitionSpec = {
                                 val from = initialState
                                 val to = targetState
-                                if (from.tab != to.tab) {
+                                val folderHop = (from == Dest.Library && to == Dest.Folder) ||
+                                    (from == Dest.Folder && to == Dest.Library)
+                                if (folderHop) {
+                                    /*
+                                     * A folder opens out of its tile and closes
+                                     * back into it, as on a home screen: the
+                                     * folder grows from the tile's point while
+                                     * the grid swells past you and fades, and
+                                     * closing runs it backwards. Scale and fade
+                                     * only, about one fixed point, so nothing
+                                     * can be left mid-flight by a scroll.
+                                     */
+                                    val o = folderOrigin
+                                    if (to == Dest.Folder) {
+                                        (scaleIn(pageSpring(), initialScale = 0.84f, transformOrigin = o) +
+                                            fadeIn(tween(200, delayMillis = 30))) togetherWith
+                                            (scaleOut(pageSpring(), targetScale = 1.06f, transformOrigin = o) +
+                                                fadeOut(tween(170)))
+                                    } else {
+                                        (scaleIn(pageSpring(), initialScale = 1.06f, transformOrigin = o) +
+                                            fadeIn(tween(220, delayMillis = 40))) togetherWith
+                                            (scaleOut(pageSpring(), targetScale = 0.84f, transformOrigin = o) +
+                                                fadeOut(tween(160)))
+                                    }
+                                } else if (from.tab != to.tab) {
                                     val dir = if (to.tab > from.tab) 1 else -1
                                     (slideInHorizontally(pageSpring()) { w -> dir * w / 4 } +
                                         fadeIn(tween(220))) togetherWith
@@ -568,7 +882,6 @@ fun GlassCastRoot(
                                     player.play(episode, feedStore.feedFor(episode))
                                     playerOpen = true
                                 },
-                                onEpisodeActions = { actionEpisode = it },
                                 onPlayNext = { queueEpisode(it, next = true) },
                                 onAddToQueue = { queueEpisode(it, next = false) },
                                 onTogglePlayed = { togglePlayed(it) },
@@ -577,6 +890,9 @@ fun GlassCastRoot(
                                 hazeState = hazeState,
                                 downloads = downloads,
                                 autoDownload = shown.url in autoDownloadShows,
+                                onOpenShow = ::openSimilar,
+                                openingUrl = openingSimilar,
+                                hidden = discoverHidden,
                                 onAutoDownloadChange = { on ->
                                     settings.setAutoDownload(shown.url, on)
                                     // An episode from the last half day starts now (on Wi-Fi).
@@ -598,8 +914,28 @@ fun GlassCastRoot(
                                     player.play(episode, feedStore.feedFor(episode))
                                     playerOpen = true
                                 },
-                                onEpisodeActions = { actionEpisode = it },
-                                onOpenHistory = { historyOpen = true }
+                                onOpenHistory = { historyOpen = true },
+                                unplayed = { unplayedByShow[it.url] ?: 0 },
+                                gridSize = gridSize,
+                                onGridSize = settings::setGridSize,
+                                onShowActions = { libraryMenu = LibraryMenu.ShowActions(it) },
+                                onFolderActions = { libraryMenu = LibraryMenu.FolderActions(it) },
+                                onOpenFolder = { name, origin -> showFolder(name, origin) },
+                                folderCover = { glassCastApp.folderArt.urlFor(it, folderCovers) }
+                            )
+
+                            Dest.Folder -> FolderScreen(
+                                name = folderName,
+                                feeds = orderedFeeds.filter { it.folder == folderName },
+                                unplayed = { unplayedByShow[it.url] ?: 0 },
+                                gridSize = gridSize,
+                                onGridSize = settings::setGridSize,
+                                bottomInset = bottomInset,
+                                hazeState = hazeState,
+                                onBack = { openFolder = null },
+                                onOpenFeed = { selectedFeedUrl = it.url },
+                                onShowActions = { libraryMenu = LibraryMenu.ShowActions(it) },
+                                onFolderActions = { libraryMenu = LibraryMenu.FolderActions(folderName) }
                             )
 
                             Dest.Latest -> LatestScreen(
@@ -614,7 +950,6 @@ fun GlassCastRoot(
                                     player.play(episode, feedStore.feedFor(episode))
                                     playerOpen = true
                                 },
-                                onEpisodeActions = { actionEpisode = it },
                                 onPlayNext = { queueEpisode(it, next = true) },
                                 onAddToQueue = { queueEpisode(it, next = false) },
                                 onTogglePlayed = { togglePlayed(it) },
@@ -645,6 +980,9 @@ fun GlassCastRoot(
                                         }
                                     },
                                     onBack = { preview = null },
+                                    onOpenShow = ::openSimilar,
+                                    openingUrl = openingSimilar,
+                                    hidden = discoverHidden,
                                     onPlay = { episode ->
                                         // Playing does commit — the queue and the
                                         // resume position need somewhere to live.
@@ -657,7 +995,6 @@ fun GlassCastRoot(
                                             playerOpen = true
                                         }
                                     },
-                                    onEpisodeActions = { /* library-only actions */ },
                                     playingGuid = currentEpisode?.guid,
                                     isPlaying = isPlaying,
                                     hazeState = hazeState
@@ -674,7 +1011,11 @@ fun GlassCastRoot(
                                     player.play(episode, feedStore.feedFor(episode))
                                     playerOpen = true
                                 },
-                                onRemove = { guid -> downloadStore.remove(guid) }
+                                onRemove = { guid -> downloadStore.remove(guid) },
+                                keepPlayed = keepPlayed,
+                                onKeepPlayed = settings::setKeepPlayed,
+                                keepDownloads = keepDownloads,
+                                onKeepDownloads = settings::setKeepDownloads
                             )
 
                             Dest.Discover -> DiscoverScreen(
@@ -711,13 +1052,16 @@ fun GlassCastRoot(
                                     if (updater.state.value !is com.glasscast.app.update.UpdateState.Available) {
                                         updater.check(manual = true)
                                     }
+                                    updateFrom = updateRowAnchor
                                     updateSheetOpen = true
                                 },
+                                updateAnchor = updateRowAnchor,
                                 onOpenOpml = { opmlOpen = true },
                                 onOpenSync = { syncOpen = true },
                                 syncConnected = syncStatus.connected,
                                 bottomInset = bottomInset,
-                                hazeState = hazeState
+                                hazeState = hazeState,
+                                onShowTour = { onboarding = true }
                             )
 
                             Dest.Search -> SearchScreen(
@@ -745,6 +1089,34 @@ fun GlassCastRoot(
                                         val reason = feedStore.subscribe(result.feedUrl)
                                         addingUrl = null
                                         if (reason == null) toast.show(tr("Added to library"), result.artworkUrl, Icons.Outlined.LibraryAddCheck)
+                                    }
+                                },
+                                playingResult = playingResult,
+                                onPlayEpisode = { found ->
+                                    // Playing commits, as it does from a show's page: the
+                                    // show is added so the episode's place has a home.
+                                    // Then the episode is found in the feed itself, by its
+                                    // guid, its audio or, last, its title; if it can't be,
+                                    // the show opens instead.
+                                    if (playingResult == null) {
+                                        playingResult = found.feedUrl + "|" + found.guid
+                                        scope.launch {
+                                            val known = feedStore.feeds.value.any { it.url.equals(found.feedUrl, true) }
+                                            val added = !known && feedStore.subscribe(found.feedUrl) == null
+                                            val all = feedStore.episodes.value.values.flatten()
+                                            val match = all.firstOrNull { it.guid == found.guid }
+                                                ?: all.firstOrNull { found.audioUrl.isNotBlank() && it.audioUrl == found.audioUrl }
+                                                ?: all.firstOrNull { it.title.equals(found.title, true) && it.feedUrl.equals(found.feedUrl, true) }
+                                            playingResult = null
+                                            if (added) toast.show(tr("Added to library"), found.artworkUrl, Icons.Outlined.LibraryAddCheck)
+                                            if (match != null) {
+                                                player.play(match, feedStore.feedFor(match))
+                                                playerOpen = true
+                                            } else {
+                                                previewTab = Tab.SEARCH
+                                                preview = feedStore.preview(found.feedUrl)
+                                            }
+                                        }
                                     }
                                 }
                             )
@@ -783,7 +1155,7 @@ fun GlassCastRoot(
                                     currentEpisode?.let { episode ->
                                         AnimatedVisibility(
                                             visible = !playerOpen,
-                                            enter = fadeIn(tween(180)),
+                                            enter = if (minimizing) fadeIn(tween(180), initialAlpha = 1f) else fadeIn(tween(180)),
                                             exit = fadeOut(tween(140))
                                         ) {
                                             CompositionLocalProvider(LocalPlayerScope provides this) {
@@ -837,7 +1209,8 @@ fun GlassCastRoot(
                             currentEpisode?.let { episode ->
                                 AnimatedVisibility(
                                     visible = !playerOpen,
-                                    enter = fadeIn(tween(180)),
+                                    // Under the shrinking player, already in place (see minimizing).
+                                    enter = if (minimizing) fadeIn(tween(180), initialAlpha = 1f) else fadeIn(tween(180)),
                                     exit = fadeOut(tween(140))
                                 ) {
                                     CompositionLocalProvider(LocalPlayerScope provides this) {
@@ -851,6 +1224,7 @@ fun GlassCastRoot(
                                         collapse = collapseAnim,
                                         collapsed = collapsed,
                                         pale = chromeMix,
+                                        waveLine = waveLine,
                                         barBounds = { barBounds },
                                         onPlayPause = player::togglePlayPause,
                                         onOpen = { playerOpen = true },
@@ -903,7 +1277,7 @@ fun GlassCastRoot(
                                     GlassTab(tr("Settings"), com.glasscast.app.ui.liquid.LiquidIcons.Settings)
                                 ),
                                 selectedIndex = tab.ordinal,
-                                // Dark, as Cider's. With Adaptive tab bar on
+                                // Dark. With Adaptive tab bar on
                                 // (Settings > Appearance) it follows the mini
                                 // player to its pale version over a dark page.
                                 tint = {
@@ -956,21 +1330,14 @@ fun GlassCastRoot(
                         }
                         }
 
-                        // At the top, clear of the mini player: a confirmation
-                        // about the queue shouldn't cover the thing it's about.
-                        ToastHost(
-                            state = toast,
-                            backdrop = if (liquidLook != null) liquidBackdrop else null,
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .statusBarsPadding()
-                                .padding(top = 10.dp)
-                        )
-
                         UpdateBanner(
                             release = updateBanner,
                             visible = !playerOpen && !updateSheetOpen,
-                            onOpen = { updateSheetOpen = true },
+                            onOpen = {
+                                updateFrom = updateBannerAnchor
+                                updateSheetOpen = true
+                            },
+                            anchor = updateBannerAnchor,
                             onDismiss = { updater.dismissBanner() },
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
@@ -980,17 +1347,22 @@ fun GlassCastRoot(
                     }
 
                     /*
-                     * The player no longer slides up from the bottom edge. It
-                     * fades in behind a cover that *flies*: the mini player's
-                     * artwork and the full player's share a key, so the cover
-                     * grows out of the card (or the bubble) into place and
-                     * shrinks back on the way out — Cider's expand. The fade
-                     * is quick so the flight is what you watch.
+                     * Upright, the player grows out of the mini player and
+                     * closes back on it as a card, its cover inside it (see
+                     * PlayerScreen's Minimize), so it's there at once and the
+                     * card does the rest. Beside the controls it fades in
+                     * behind a cover that flies: the mini player's artwork and
+                     * the full player's share a key there.
                      */
+                    val playerMorphs = LocalConfiguration.current.let {
+                        !playerSideBySide(it.screenWidthDp.toFloat(), it.screenHeightDp.toFloat())
+                    }
                     AnimatedVisibility(
                         visible = playerOpen && currentEpisode != null,
-                        enter = fadeIn(tween(240)),
-                        exit = fadeOut(tween(200))
+                        enter = if (playerMorphs) EnterTransition.None else fadeIn(tween(240)),
+                        // Shrinking into the mini player, it holds until it
+                        // has all but landed, then fades away over it.
+                        exit = if (minimizing) fadeOut(tween(440, easing = MinimizeFade)) else fadeOut(tween(200))
                     ) {
                         CompositionLocalProvider(LocalPlayerScope provides this) {
                         currentEpisode?.let { episode ->
@@ -1009,14 +1381,26 @@ fun GlassCastRoot(
                                 onSeekBy = player::seekBy,
                                 skipSeconds = skipSeconds,
                                 onSpeedChange = player::setSpeed,
-                                upNextCount = upNext.size,
+                                upNextCount = upNext.size + keepLine.size,
                                 upNext = upNext,
+                                keepLine = keepLine,
+                                onPlayEpisode = { player.play(it, feedStore.feedFor(it)) },
                                 feedFor = { feedStore.feedFor(it) },
                                 onPlayFromUpNext = player::playFromUpNext,
                                 onRemoveFromQueue = { player.removeFromQueue(it.guid) },
                                 onClearQueue = player::clearUpNext,
                                 onRestartEpisode = player::restartEpisode,
-                                onSkipNext = player::skipToNext,
+                                onSkipNext = {
+                                    // Past the last queued episode, Next goes where keep playing would.
+                                    val then = keepLine.firstOrNull()
+                                    if (upNext.isEmpty() && then != null) player.play(then, feedStore.feedFor(then))
+                                    else player.skipToNext()
+                                },
+                                onHoldFast = player::holdFast,
+                                onMoveInQueue = player::moveInUpNext,
+                                onDropFromLine = { settings.skipInKeepPlaying(it.guid) },
+                                onQueue = { player.addToQueue(it, feedStore.feedFor(it)) },
+                                heard = heardLately,
                                 shakeToRestart = shakeToRestart,
                                 skipSilence = skipSilence,
                                 voiceBoost = voiceBoost,
@@ -1026,6 +1410,10 @@ fun GlassCastRoot(
                                 onSkipAdsChange = settings::setSkipAds,
                                 onShakeToggle = settings::setShakeToRestart,
                                 onCollapse = { playerOpen = false },
+                                onMinimize = {
+                                    minimizing = true
+                                    playerOpen = false
+                                },
                                 bookmarks = remember(allBookmarks, episode.guid) {
                                     allBookmarks.filter { it.guid == episode.guid }.sortedBy { it.positionMs }
                                 },
@@ -1041,15 +1429,12 @@ fun GlassCastRoot(
                                     }
                                 },
                                 download = downloads[episode.guid],
-                                onDownload = {
-                                    downloadStore.start(episode, feedStore.feedFor(episode))
-                                    toast.show(text = tr("Downloading"), artUrl = episode.imageUrl.ifBlank { feedStore.feedFor(episode)?.imageUrl.orEmpty() }, icon = Icons.Outlined.DownloadForOffline)
-                                },
-                                onRemoveDownload = {
-                                    val wasDone = downloads[episode.guid]?.state == com.glasscast.app.data.DownloadState.DONE
-                                    downloadStore.remove(episode.guid)
-                                    toast.show(text = if (wasDone) tr("Download removed") else tr("Download canceled"), artUrl = episode.imageUrl.ifBlank { feedStore.feedFor(episode)?.imageUrl.orEmpty() }, icon = Icons.Outlined.DownloadForOffline)
-                                }
+                                waveLine = waveLine,
+                                fullCover = fullCover,
+                                keepPlaying = keepPlaying,
+                                onKeepPlaying = settings::setKeepPlaying,
+                                shuffleShow = shuffleShow,
+                                onShuffleShow = settings::setShuffleShow
                             )
                             }
                         }
@@ -1059,9 +1444,47 @@ fun GlassCastRoot(
                     }
                 }
 
+            // At the top, clear of the mini player: a confirmation about the
+            // queue shouldn't cover the thing it's about. Over the player too
+            // (2.3): it was drawn under it, so "Ad skipped", which mostly
+            // happens while the player is open, was never seen there.
+            ToastHost(
+                state = toast,
+                // The page's glass only where the page is what's behind it.
+                backdrop = if (liquidLook != null && !playerOpen) liquidBackdrop else null,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = 10.dp)
+            )
+
+            // The welcome tour, over the app and under the splash, so the splash
+            // fades away onto it.
+            AnimatedVisibility(
+                visible = onboarding,
+                enter = fadeIn(tween(240)),
+                exit = fadeOut(tween(260))
+            ) {
+                Onboarding(
+                    onDone = {
+                        onboarding = false
+                        settings.setOnboarded(true)
+                    },
+                    onFindShows = {
+                        onboarding = false
+                        settings.setOnboarded(true)
+                        tab = Tab.SEARCH
+                        searchAutoFocus = true
+                    },
+                    // The import sheet opens over the tour, which waits under it.
+                    onImport = { opmlOpen = true }
+                )
+            }
+
             // Last, so it's drawn over the app that's already composed under it.
             if (!splashDone) {
                 SplashScreen(
+                    clock = launchClock,
                     onOpening = { opened = true },
                     onFinished = { splashDone = true }
                 )
@@ -1073,9 +1496,12 @@ fun GlassCastRoot(
             SyncSheet(sync = gpodder, onDismiss = { syncOpen = false })
         }
 
-        if (updateSheetOpen) {
-            UpdateSheet(updater = updater, onDismiss = { updateSheetOpen = false })
-        }
+        UpdateTray(
+            updater = updater,
+            expanded = updateSheetOpen,
+            anchor = updateFrom,
+            onDismiss = { updateSheetOpen = false }
+        )
 
         // A shared OPML opens this by itself — arriving from AntennaPod's share
         // sheet should land on the import, not on the library.
@@ -1100,7 +1526,8 @@ fun GlassCastRoot(
                     playerOpen = true
                 },
                 onClear = { glassCastApp.history.clear() },
-                onDismiss = { historyOpen = false }
+                onDismiss = { historyOpen = false },
+                stats = glassCastApp.stats
             )
         }
 
@@ -1117,37 +1544,44 @@ fun GlassCastRoot(
             )
         }
 
-        actionEpisode?.let { episode ->
-            EpisodeActionsSheet(
+        LibraryMenuSheet(
+            menu = libraryMenu,
+            onMenu = { libraryMenu = it },
+            store = feedStore,
+            feeds = feeds,
+            onRenamed = { from, to -> if (openFolder == from) openFolder = to },
+            onUngrouped = { name -> if (openFolder == name) openFolder = null },
+            art = glassCastApp.folderArt
+        )
+
+        heardEpisode?.let { episode ->
+            val feed = feedStore.feedFor(episode)
+            HeardBeforeSheet(
                 episode = episode,
-                queued = player.isQueued(episode.guid),
-                onPlay = {
-                    player.play(episode, feedStore.feedFor(episode))
-                    playerOpen = true
-                },
-                onPlayNext = { queueEpisode(episode, next = true) },
-                onAddToQueue = { queueEpisode(episode, next = false) },
-                onRemoveFromQueue = { player.removeFromQueue(episode.guid) },
-                onTogglePlayed = { feedStore.setPlayed(episode, !episode.effectivelyPlayed) },
-                download = downloads[episode.guid],
-                onDownload = {
-                    downloadStore.start(episode, feedStore.feedFor(episode))
+                artUrl = episode.imageUrl.ifBlank { feed?.imageUrl.orEmpty() },
+                showTitle = feed?.title.orEmpty(),
+                heardAt = heardBefore[episode.guid] ?: 0L,
+                onMarkPlayed = {
+                    feedStore.setPlayed(episode, true)
                     toast.show(
-                        text = tr("Downloading"),
-                        artUrl = episode.imageUrl.ifBlank { feedStore.feedFor(episode)?.imageUrl.orEmpty() },
-                        icon = Icons.Outlined.DownloadForOffline
+                        text = tr("Marked as played"),
+                        artUrl = episode.imageUrl.ifBlank { feed?.imageUrl.orEmpty() },
+                        icon = Icons.Filled.Done
                     )
                 },
-                onRemoveDownload = { downloadStore.remove(episode.guid) },
-                onDismiss = { actionEpisode = null }
+                onNotSame = { settings.markNotHeardBefore(episode.guid) },
+                onDismiss = { heardEpisode = null }
             )
         }
     }
 
     BackHandler(enabled = playerOpen) { playerOpen = false }
+    BackHandler(enabled = !playerOpen && selectedFeedUrl == null && openFolder != null && tab == Tab.LIBRARY) {
+        openFolder = null
+    }
     BackHandler(enabled = !playerOpen && selectedFeedUrl != null) { selectedFeedUrl = null }
     val inPreview = preview != null && tab == previewTab
-    BackHandler(enabled = !playerOpen && tab != Tab.LIBRARY && inPreview) { preview = null }
+    BackHandler(enabled = !playerOpen && inPreview) { preview = null }
     BackHandler(
         enabled = !playerOpen && selectedFeedUrl == null && !inPreview && tab != Tab.LIBRARY
     ) { tab = Tab.LIBRARY }
@@ -1237,3 +1671,6 @@ private fun LiquidChromeHost(
         }
     }
 }
+
+/** How much of keep playing's line Up Next shows. */
+private const val KEEP_LINE_SHOWN = 40

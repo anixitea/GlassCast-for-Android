@@ -25,6 +25,7 @@ import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.SaveAlt
 import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -53,7 +54,6 @@ import com.glasscast.app.data.AccountState
 import com.glasscast.app.data.BackupStatus
 import com.glasscast.app.data.BackupSummary
 import com.glasscast.app.data.GoogleAuth
-import com.glasscast.app.ui.theme.ErrorRed
 import kotlinx.coroutines.launch
 
 /** A backup waiting for the person to say yes. */
@@ -63,7 +63,8 @@ private data class PendingRestore(val json: String, val summary: BackupSummary)
  * The account card at the top of Settings, as a phone's own Settings opens
  * with its account: signed out, "Sign in with Google"; signed in, the
  * photo, name and email, and when the library last synced. Tapping it when
- * signed in opens the account sheet (Sync now, Sign out). See GoogleAccount.
+ * signed in opens the account's tray (Sync now, Sign out), growing out of
+ * the card like the menus (2.4). See GoogleAccount.
  */
 @Composable
 internal fun AccountCard() {
@@ -71,6 +72,7 @@ internal fun AccountCard() {
     val app = context.applicationContext as GlassCastApp
     val account by app.account.state.collectAsStateWithLifecycle()
     var sheetOpen by remember { mutableStateOf(false) }
+    val card = rememberMenuAnchor()
     var signInError by remember { mutableStateOf<String?>(null) }
     var signingIn by remember { mutableStateOf(false) }
     val access = rememberGoogleAccess(onError = {
@@ -91,6 +93,7 @@ internal fun AccountCard() {
     Row(
         Modifier
             .fillMaxWidth()
+            .menuAnchor(card, 24.dp)
             .clip(RoundedCornerShape(24.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             // Sea Glass: a paper card with a hairline, as the groups below are.
@@ -152,7 +155,7 @@ internal fun AccountCard() {
         }
     }
 
-    if (sheetOpen) AccountSheet(onDismiss = { sheetOpen = false })
+    AccountTray(expanded = sheetOpen, anchor = card, onDismiss = { sheetOpen = false })
 }
 
 /** The line under the name: syncing, when it last synced, or what went wrong. Second is "is an error". */
@@ -200,76 +203,40 @@ private fun Avatar(url: String?, size: Dp) {
     }
 }
 
-/** Signed in: the account, Sync now, and signing out. */
+/**
+ * Signed in: the account, Sync now, and signing out, as a tray like the
+ * menus (2.4; it was a sheet of its own). The head is the account: its
+ * photo, its name and, under it, the address and when it last synced.
+ */
 @Composable
-private fun AccountSheet(onDismiss: () -> Unit) {
+private fun AccountTray(expanded: Boolean, anchor: MenuAnchor, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val app = context.applicationContext as GlassCastApp
     val account by app.account.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
-
-    GlassSheet(onDismiss = onDismiss) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 24.dp)
-                .padding(bottom = 24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Avatar(account.photoUrl, 76.dp)
-            Spacer(Modifier.height(12.dp))
-            Text(
-                text = account.name.ifBlank { account.email },
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (account.name.isNotBlank()) {
-                Text(
-                    text = account.email,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            accountStatus(context, account, null)?.let { (text, error) ->
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = text,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            Spacer(Modifier.height(22.dp))
-            SheetPillButton(
-                label = if (account.syncing) tr("Syncing…") else tr("Sync now"),
-                icon = Icons.Outlined.Sync,
-                fill = MaterialTheme.colorScheme.primary,
-                ink = MaterialTheme.colorScheme.onPrimary,
-                onClick = { if (!account.syncing) app.account.syncNow() }
-            )
-            Spacer(Modifier.height(16.dp))
-            Text(
-                text = tr("Sign out"),
-                style = MaterialTheme.typography.labelLarge,
-                color = ErrorRed,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable {
-                        scope.launch {
-                            app.account.signOut(context)
-                            onDismiss()
-                        }
+    val status = accountStatus(context, account, null)?.first
+    GlassMenu(
+        expanded = expanded,
+        onDismiss = onDismiss,
+        anchor = anchor,
+        content = MenuContent(
+            header = MenuHeader(
+                title = account.name.ifBlank { account.email },
+                subtitle = listOfNotNull(account.email.takeIf { account.name.isNotBlank() }, status).joinToString(" · "),
+                artUrl = account.photoUrl
+            ),
+            wide = MenuItem(if (account.syncing) tr("Syncing…") else tr("Sync now"), Icons.Outlined.Sync) {
+                if (!account.syncing) app.account.syncNow()
+            },
+            groups = listOf(
+                listOf(
+                    MenuItem(tr("Sign out"), Icons.AutoMirrored.Outlined.Logout, destructive = true) {
+                        scope.launch { app.account.signOut(context) }
                     }
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                )
             )
-        }
-    }
+        )
+    )
 }
 
 /**
@@ -383,7 +350,7 @@ private fun StatusLines(status: BackupStatus) {
  * time, that's the account picker and consent screen; after that it's silent.
  */
 @Composable
-private fun rememberGoogleAccess(onError: (String) -> Unit): (suspend (String) -> Unit) -> Unit {
+internal fun rememberGoogleAccess(onError: (String) -> Unit): (suspend (String) -> Unit) -> Unit {
     val context = LocalContext.current
     val app = context.applicationContext as GlassCastApp
     val scope = rememberCoroutineScope()

@@ -517,9 +517,31 @@ class PlayerConnection(
     }
 
     fun setSpeed(speed: Float) {
+        heldFrom = null
         val clamped = speed.coerceIn(0.5f, 3f)
         controller?.setPlaybackSpeed(clamped)
         _speed.value = clamped
+    }
+
+    /** The speed to go back to once Next is let go; null while it isn't held. */
+    private var heldFrom: Float? = null
+
+    /**
+     * Next held down: 2x while it's held, then back to
+     * whatever speed it was. Already at 2x or more, half as fast again.
+     */
+    fun holdFast(on: Boolean) {
+        val c = controller ?: return
+        if (on) {
+            if (heldFrom != null) return
+            val now = c.playbackParameters.speed
+            heldFrom = now
+            c.setPlaybackSpeed(if (now < 2f) 2f else (now * 1.5f).coerceAtMost(3f))
+        } else {
+            val back = heldFrom ?: return
+            heldFrom = null
+            c.setPlaybackSpeed(back)
+        }
     }
 
     companion object {

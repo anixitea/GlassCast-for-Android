@@ -30,6 +30,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
@@ -60,12 +61,18 @@ import com.glasscast.app.data.FeedStore
 import com.glasscast.app.data.ITunesDirectory
 import com.glasscast.app.data.PodcastGenres
 import dev.chrisbanes.haze.HazeState
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 
 /**
  * Directory search, on its own tab. Debounced rather than fired per keystroke —
  * a search API call for every letter of a show name is rude to Apple and slow
  * on a phone connection.
+ *
+ * 2.3: episodes as well as shows, from every show Apple lists, whether it's
+ * in the library or not. A name finds the shows named for it and, under
+ * them, the episodes it's in. A row opens its show; its play button plays
+ * it (adding the show, as playing from a show's page does).
  */
 @Composable
 fun SearchScreen(
@@ -74,6 +81,10 @@ fun SearchScreen(
     bottomInset: Dp,
     /** Opens the show without subscribing to it. */
     onPreviewFeed: (DirectoryResult) -> Unit,
+    /** Plays an episode found by search, adding its show if it isn't in the library. */
+    onPlayEpisode: (com.glasscast.app.data.EpisodeResult) -> Unit = {},
+    /** The episode result being fetched to play ("feedUrl|guid"), for its spinner. */
+    playingResult: String? = null,
     onAdd: (DirectoryResult) -> Unit,
     addingUrl: String?,
     /** Set when the pull gesture brought us here, so the keyboard is already up. */
@@ -94,6 +105,8 @@ fun SearchScreen(
         onPreviewFeed(it)
     }
     var results by remember { mutableStateOf<List<DirectoryResult>>(emptyList()) }
+    var episodeResults by remember { mutableStateOf<List<com.glasscast.app.data.EpisodeResult>>(emptyList()) }
+    var allShows by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
     var genre by remember { mutableStateOf(PodcastGenres.first()) }
     var charts by remember { mutableStateOf<List<DirectoryResult>>(emptyList()) }
@@ -109,14 +122,22 @@ fun SearchScreen(
     }
 
     LaunchedEffect(query) {
+        allShows = false
         if (query.trim().length < 2) {
             results = emptyList()
+            episodeResults = emptyList()
             searching = false
             return@LaunchedEffect
         }
         delay(400)
         searching = true
-        results = runCatching { ITunesDirectory.search(query) }.getOrDefault(emptyList())
+        // Shows and episodes at once: two requests in parallel, not one after the other.
+        kotlinx.coroutines.coroutineScope {
+            val shows = async { runCatching { ITunesDirectory.search(query) }.getOrDefault(emptyList()) }
+            val episodes = async { runCatching { ITunesDirectory.searchEpisodes(query) }.getOrDefault(emptyList()) }
+            results = shows.await()
+            episodeResults = episodes.await()
+        }
         searching = false
     }
 
@@ -152,11 +173,45 @@ fun SearchScreen(
                     items(6) { index -> ResultRowSkeleton(index) }
                 }
 
-                !idle && results.isNotEmpty() -> LazyColumn(
+                !idle && (results.isNotEmpty() || episodeResults.isNotEmpty()) -> LazyColumn(
                     contentPadding = PaddingValues(bottom = bottomInset + 24.dp)
                 ) {
-                    items(results, key = { it.feedUrl }) { result ->
-                        ResultRow(result, subscribed, addingUrl, openPreview, onAdd, tappedUrl = tappedUrl)
+                    if (results.isNotEmpty()) {
+                        item(key = "showsLabel") { SectionLabel(tr("SHOWS")) }
+                        // A few shows, then the episodes; See all for the rest.
+                        val shown = if (allShows || episodeResults.isEmpty()) results else results.take(SHOWS_FIRST)
+                        items(shown, key = { it.feedUrl }) { result ->
+                            ResultRow(result, subscribed, addingUrl, openPreview, onAdd, tappedUrl = tappedUrl)
+                        }
+                        if (shown.size < results.size) {
+                            item(key = "allShows") {
+                                Text(
+                                    text = tr("See all"),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { allShows = true }
+                                        .padding(horizontal = 20.dp, vertical = 12.dp)
+                                )
+                            }
+                        }
+                    }
+                    if (episodeResults.isNotEmpty()) {
+                        item(key = "episodesLabel") {
+                            if (results.isNotEmpty()) Spacer(Modifier.height(10.dp))
+                            SectionLabel(tr("EPISODES"))
+                        }
+                        items(episodeResults, key = { "ep|" + it.feedUrl + "|" + it.guid }) { found ->
+                            EpisodeResultRow(
+                                found = found,
+                                busy = playingResult == found.feedUrl + "|" + found.guid,
+                                onOpenShow = {
+                                    openPreview(DirectoryResult(found.showTitle, "", found.feedUrl, found.artworkUrl, 0))
+                                },
+                                onPlay = { onPlayEpisode(found) }
+                            )
+                        }
                     }
                 }
 
@@ -201,6 +256,90 @@ fun SearchScreen(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+private const val SHOWS_FIRST = 4
+
+@Composable
+private fun SectionLabel(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
+    )
+}
+
+/**
+ * An episode found by search: its cover, the date and its show over the
+ * title, its length, and a play button. The row opens the show.
+ */
+@Composable
+private fun EpisodeResultRow(
+    found: com.glasscast.app.data.EpisodeResult,
+    busy: Boolean,
+    onOpenShow: () -> Unit,
+    onPlay: () -> Unit
+) {
+    val sea = com.glasscast.app.ui.seaglass.LocalSea.current != null
+    val haptics = rememberHaptics()
+    val press = remember { MutableInteractionSource() }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .pressGive(press)
+            .clickable(interactionSource = press, indication = null, onClick = onOpenShow)
+            .padding(start = 20.dp, end = 12.dp, top = 9.dp, bottom = 9.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Artwork(url = found.artworkUrl, sizeDp = 58.dp, corner = if (sea) 14.dp else 10.dp)
+        Spacer(Modifier.size(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = buildString {
+                    if (found.pubDate > 0) append(formatDate(found.pubDate).uppercase())
+                    if (found.showTitle.isNotBlank()) {
+                        if (isNotEmpty()) append(" · ")
+                        append(found.showTitle.uppercase())
+                    }
+                },
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = found.title,
+                style = com.glasscast.app.ui.seaglass.rowTitleStyle(),
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (found.durationMs > 0) {
+                Spacer(Modifier.height(6.dp))
+                LengthPill(label = formatCompact(found.durationMs))
+            }
+        }
+        Spacer(Modifier.size(8.dp))
+        Box(
+            Modifier
+                .size(42.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+                .clickable(enabled = !busy) {
+                    haptics.play(Haptic.Resume)
+                    onPlay()
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            if (busy) {
+                CircularProgressIndicator(strokeWidth = 2.dp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+            } else {
+                Icon(Icons.Filled.PlayArrow, contentDescription = tr("Play"), tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
             }
         }
     }

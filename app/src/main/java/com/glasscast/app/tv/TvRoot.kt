@@ -1,5 +1,6 @@
 package com.glasscast.app.tv
 
+import com.glasscast.app.data.aToZ
 import com.glasscast.app.data.Episode
 import com.glasscast.app.ui.tr
 import com.glasscast.app.data.EpisodeSort
@@ -73,6 +74,7 @@ import com.glasscast.app.ui.rememberArtworkColors
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import com.glasscast.app.data.ShowSort
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.foundation.focusable
@@ -158,8 +160,8 @@ fun TvRoot(
     val adLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(adLifecycle) {
         adLifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
-            com.glasscast.app.player.AdSkipper.skipped.collect { guid ->
-                val ep = feedStore.episodeByGuid(guid)
+            com.glasscast.app.player.AdSkipper.skipped.collect { skip ->
+                val ep = feedStore.episodeByGuid(skip.guid)
                 val art = ep?.let { it.imageUrl.ifBlank { feedStore.feedFor(it)?.imageUrl.orEmpty() } }.orEmpty()
                 toast.show(tr("Ad skipped"), art)
             }
@@ -175,6 +177,8 @@ fun TvRoot(
 
     var tab by remember { mutableStateOf(TvTab.LIBRARY) }
     var selectedFeedUrl by remember { mutableStateOf<String?>(null) }
+    // A Library folder (2.1), made on the phone and synced here.
+    var selectedFolder by remember { mutableStateOf<String?>(null) }
     var playerOpen by remember { mutableStateOf(false) }
     var railFocused by remember { mutableStateOf(false) }
 
@@ -188,8 +192,35 @@ fun TvRoot(
     val allBookmarks by bookmarkStore.all.collectAsStateWithLifecycle()
     // The library's top row. What's playing is left out: the rail has it.
     val playingGuid = nowPlaying?.guid
-    val continueListening = remember(episodeMap, feeds, playingGuid) {
-        feedStore.inProgress(13).filter { it.guid != playingGuid }.take(12)
+    val heardHistory by (androidx.compose.ui.platform.LocalContext.current.applicationContext as com.glasscast.app.GlassCastApp)
+        .history.entries.collectAsStateWithLifecycle()
+    val continueListening = remember(episodeMap, feeds, playingGuid, heardHistory) {
+        val heard = heardHistory.associate { it.guid to it.at }
+        feedStore.inProgress(13, heard).filter { it.guid != playingGuid }.take(12)
+    }
+
+    // 2.1, as on the phone: the counts on covers, and Heard before.
+    val unplayedCounts by settings.unplayedCounts.collectAsStateWithLifecycle()
+    val unplayedByShow = remember(feeds, episodeMap, unplayedCounts) {
+        if (!unplayedCounts) emptyMap()
+        else feeds.associate { it.url to com.glasscast.app.ui.unplayedCount(it, episodeMap[it.url].orEmpty()) }
+    }
+    val tvApp = androidx.compose.ui.platform.LocalContext.current.applicationContext as com.glasscast.app.GlassCastApp
+    val history by tvApp.history.entries.collectAsStateWithLifecycle()
+    val notHeardBefore by settings.notHeardBefore.collectAsStateWithLifecycle()
+    val heardBefore by androidx.compose.runtime.produceState(emptyMap<String, Long>(), episodeMap, history, notHeardBefore) {
+        delay(400)
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            runCatching { com.glasscast.app.data.HeardBefore.find(episodeMap, history, notHeardBefore) }.getOrDefault(emptyMap())
+        }
+    }
+    val folderCovers by tvApp.folderArt.covers.collectAsStateWithLifecycle()
+    val heardTags = remember(heardBefore) { com.glasscast.app.ui.HeardBeforeTags(heardBefore) { menuFor = it } }
+
+    // A folder emptied by a sync (or the phone ungrouping it) closes.
+    LaunchedEffect(selectedFolder, feeds) {
+        val name = selectedFolder ?: return@LaunchedEffect
+        if (feedStore.feeds.value.none { it.folder == name }) selectedFolder = null
     }
     fun openShow(url: String) {
         val known = feeds.firstOrNull { it.url.equals(url, ignoreCase = true) }
@@ -243,7 +274,7 @@ fun TvRoot(
     // That case was missing: the clicked card vanished, nothing took focus,
     // and Android gave it to the only thing left on screen, the rail. Closing
     // the player drops focus the same way, so it's caught here too.
-    LaunchedEffect(tab, selectedFeedUrl, previewUrl, preview != null, playerOpen) {
+    LaunchedEffect(tab, selectedFeedUrl, selectedFolder, previewUrl, preview != null, playerOpen) {
         if (!playerOpen) contentFocus.requestWhenReady()
     }
 
@@ -266,11 +297,12 @@ fun TvRoot(
 
     // Which screen is up, for a crash report (CrashLog.noteState).
     val stateContext = androidx.compose.ui.platform.LocalContext.current
-    LaunchedEffect(tab, showPage, playerOpen, isPlaying) {
+    LaunchedEffect(tab, showPage, selectedFolder != null, playerOpen, isPlaying) {
         com.glasscast.app.data.CrashLog.noteState(
             stateContext,
             buildString {
                 append("tv ").append(tab.name.lowercase())
+                if (selectedFolder != null && tab == TvTab.LIBRARY) append(" folder")
                 if (showPage) append(" show")
                 if (playerOpen) append(" player")
                 if (isPlaying) append(" playing")
@@ -287,7 +319,10 @@ fun TvRoot(
 
     // Every list scrolls the same way (TvBringIntoView); the show page
     // provides its own variant inside.
-    CompositionLocalProvider(LocalBringIntoViewSpec provides rememberTvBringIntoView()) {
+    CompositionLocalProvider(
+        LocalBringIntoViewSpec provides rememberTvBringIntoView(),
+        com.glasscast.app.ui.LocalHeardBefore provides heardTags
+    ) {
     Box(
         Modifier
             .fillMaxSize()
@@ -398,6 +433,22 @@ fun TvRoot(
                     leadingInset = TvSpacing.railCollapsed
                 )
 
+                tab == TvTab.LIBRARY && selectedFolder != null -> TvFolderScreen(
+                    name = selectedFolder.orEmpty(),
+                    feeds = remember(feeds, showSort, selectedFolder) {
+                        val inside = feeds.filter { it.folder == selectedFolder }
+                        when (showSort) {
+                            ShowSort.RECENTLY_UPDATED -> inside.sortedByDescending { feedStore.latestEpisodeAt(it) }
+                            ShowSort.RECENTLY_PLAYED -> inside.sortedByDescending { it.lastPlayedAt }
+                            ShowSort.A_TO_Z -> inside.aToZ()
+                        }
+                    },
+                    unplayed = { unplayedByShow[it.url] ?: 0 },
+                    colors = colors,
+                    focusRequester = contentFocus,
+                    onOpenFeed = { selectedFeedUrl = it.url }
+                )
+
                 tab == TvTab.LIBRARY -> TvLibraryScreen(
                     feeds = feeds,
                     showSort = showSort,
@@ -412,7 +463,10 @@ fun TvRoot(
                         player.play(episode, feedStore.feedFor(episode))
                         playerOpen = true
                     },
-                    onEpisodeMenu = { menuFor = it }
+                    onEpisodeMenu = { menuFor = it },
+                    unplayed = { unplayedByShow[it.url] ?: 0 },
+                    onOpenFolder = { selectedFolder = it },
+                    folderCover = { tvApp.folderArt.urlFor(it, folderCovers) }
                 )
 
                 tab == TvTab.LATEST -> TvLatestScreen(
@@ -555,7 +609,10 @@ fun TvRoot(
                             Modifier
                         },
                         onClick = {
-                            if (tab == entry && entry == TvTab.LIBRARY) selectedFeedUrl = null
+                            if (tab == entry && entry == TvTab.LIBRARY) {
+                                selectedFeedUrl = null
+                                selectedFolder = null
+                            }
                             previewUrl = null
                             tab = entry
                         }
@@ -632,7 +689,14 @@ fun TvRoot(
                     val played = ep.effectivelyPlayed
                     feedStore.setPlayed(ep, !played)
                     toast.show(if (played) tr("Marked as unplayed") else tr("Marked as played"), art)
-                }
+                },
+                olderCount = remember(ep, episodeMap) { feedStore.olderUnplayedCount(ep) },
+                onMarkOlder = {
+                    val n = feedStore.markThisAndOlderPlayed(ep)
+                    if (n > 0) toast.show(tr("Marked {0} as played", n), art)
+                },
+                heardBefore = ep.guid in heardBefore,
+                onNotHeardBefore = { settings.markNotHeardBefore(ep.guid) }
             )
         }
         confirmUnfollow?.let { feed ->
@@ -695,6 +759,9 @@ fun TvRoot(
     BackHandler(enabled = playerOpen) { playerOpen = false }
     BackHandler(enabled = !playerOpen && (previewUrl != null || selectedFeedUrl != null)) {
         if (previewUrl != null) previewUrl = null else selectedFeedUrl = null
+    }
+    BackHandler(enabled = !playerOpen && previewUrl == null && selectedFeedUrl == null && selectedFolder != null && tab == TvTab.LIBRARY) {
+        selectedFolder = null
     }
     BackHandler(enabled = !playerOpen && previewUrl == null && selectedFeedUrl == null && tab != TvTab.LIBRARY) {
         tab = TvTab.LIBRARY

@@ -19,8 +19,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * Three bars marking the row that is playing now, as Cider does in its track
- * lists. Still when paused, so the row still reads as "this one" without
+ * Three bars marking the row that is playing now. Still when paused, so the
+ * row still reads as "this one" without
  * claiming it is moving.
  */
 @Composable

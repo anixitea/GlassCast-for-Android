@@ -66,6 +66,10 @@ class BackupManager(private val app: GlassCastApp) {
         val episodes = store.episodes.value
         val queue = app.queueStore.load().first
         val bookmarks = app.bookmarks.all.value
+        // 2.1: folders' own covers (read from disk, so before the JSON), and
+        // the episodes someone said weren't heard before.
+        val folderCovers = app.folderArt.toJson()
+        val notHeard = settings.notHeardBefore.value
         return withContext(Dispatchers.Default) {
             val root = JSONObject()
             root.put("app", "GlassCast")
@@ -82,6 +86,9 @@ class BackupManager(private val app: GlassCastApp) {
                         put("image", f.imageUrl)
                         put("addedAt", f.addedAt)
                         put("lastPlayedAt", f.lastPlayedAt)
+                        // 2.1: its Library folder, and when that was chosen.
+                        put("folder", f.folder)
+                        put("folderAt", f.folderAt)
                     })
                 }
             })
@@ -120,6 +127,8 @@ class BackupManager(private val app: GlassCastApp) {
                 put("dynamicColor", settings.dynamicColor.value)
                 put("sort", settings.sort.value.name)
                 put("showSort", settings.showSort.value.name)
+                put("gridSize", settings.gridSize.value.name)
+                put("unplayedCounts", settings.unplayedCounts.value)
                 put("hidePlayedLatest", settings.hidePlayedInLatest.value)
                 put("hidePlayedShows", settings.hidePlayedInShows.value)
                 put("shake", settings.shakeToRestart.value)
@@ -128,6 +137,12 @@ class BackupManager(private val app: GlassCastApp) {
                 put("newEpisodes", settings.newEpisodeNotifications.value)
                 put("skipSilence", settings.skipSilence.value)
                 put("voiceBoost", settings.voiceBoost.value)
+                put("waveLine", settings.waveLine.value)
+                put("keepPlaying", settings.keepPlaying.value)
+                put("shuffleShow", settings.shuffleShow.value)
+                put("fullCover", settings.fullCover.value)
+                put("keepPlayed", settings.keepPlayed.value.name)
+                put("keepDownloads", settings.keepDownloads.value.name)
                 put("episodeOrder", JSONObject().apply {
                     settings.episodeOrder.value.forEach { (url, order) -> put(url, order.name) }
                 })
@@ -143,6 +158,8 @@ class BackupManager(private val app: GlassCastApp) {
                     }
                 })
             })
+            root.put("folderCovers", folderCovers)
+            root.put("notHeardBefore", JSONArray(notHeard.toList()))
             root.toString()
         }
     }
@@ -244,6 +261,8 @@ class BackupManager(private val app: GlassCastApp) {
             o.optString("url") to (o.optLong("addedAt") to o.optLong("lastPlayedAt"))
         }.toMap()
         store.restoreShowDates(dates)
+        store.restoreFolders(savedFolders(shows))
+        restoreFolderExtras(root)
 
         // Marks and places.
         val eps = root.optJSONArray("episodes") ?: JSONArray()
@@ -286,6 +305,8 @@ class BackupManager(private val app: GlassCastApp) {
         if (o.has("dynamicColor")) s.setDynamicColor(o.optBoolean("dynamicColor"))
         enumOf(EpisodeSort.entries.toTypedArray(), o.optString("sort"))?.let(s::setSort)
         enumOf(ShowSort.entries.toTypedArray(), o.optString("showSort"))?.let(s::setShowSort)
+        enumOf(GridSize.entries.toTypedArray(), o.optString("gridSize"))?.let(s::setGridSize)
+        if (o.has("unplayedCounts")) s.setUnplayedCounts(o.optBoolean("unplayedCounts"))
         if (o.has("hidePlayedLatest")) s.setHidePlayedInLatest(o.optBoolean("hidePlayedLatest"))
         if (o.has("hidePlayedShows")) s.setHidePlayedInShows(o.optBoolean("hidePlayedShows"))
         if (o.has("shake")) s.setShakeToRestart(o.optBoolean("shake"))
@@ -294,6 +315,12 @@ class BackupManager(private val app: GlassCastApp) {
         if (o.has("newEpisodes")) s.setNewEpisodeNotifications(o.optBoolean("newEpisodes"))
         if (o.has("skipSilence")) s.setSkipSilence(o.optBoolean("skipSilence"))
         if (o.has("voiceBoost")) s.setVoiceBoost(o.optBoolean("voiceBoost"))
+        if (o.has("waveLine")) s.setWaveLine(o.optBoolean("waveLine"))
+        if (o.has("keepPlaying")) s.setKeepPlaying(o.optBoolean("keepPlaying"))
+        if (o.has("shuffleShow")) s.setShuffleShow(o.optBoolean("shuffleShow"))
+        if (o.has("fullCover")) s.setFullCover(o.optBoolean("fullCover"))
+        enumOf(KeepPlayed.entries.toTypedArray(), o.optString("keepPlayed"))?.let(s::setKeepPlayed)
+        enumOf(KeepDownloads.entries.toTypedArray(), o.optString("keepDownloads"))?.let(s::setKeepDownloads)
         o.optJSONObject("episodeOrder")?.let { orders ->
             orders.keys().forEach { url ->
                 enumOf(EpisodeSort.entries.toTypedArray(), orders.optString(url))?.let { s.setEpisodeOrder(url, it) }
@@ -312,6 +339,27 @@ class BackupManager(private val app: GlassCastApp) {
             }
         }
     }
+
+    /**
+     * What 2.1 added to the document besides folders themselves: folders'
+     * covers (the newer of each wins) and Heard before dismissals (added
+     * together). Older documents have neither, and nothing changes.
+     */
+    internal suspend fun restoreFolderExtras(root: JSONObject) {
+        app.folderArt.merge(root.optJSONArray("folderCovers"))
+        root.optJSONArray("notHeardBefore")?.let { arr ->
+            app.settings.addNotHeardBefore((0 until arr.length()).map { arr.optString(it) })
+        }
+    }
+
+    /** Each show's folder and when it was chosen, from a document's shows (2.1; older ones have none). */
+    internal fun savedFolders(shows: JSONArray): Map<String, Pair<String, Long>> =
+        (0 until shows.length()).mapNotNull { i ->
+            val o = shows.optJSONObject(i) ?: return@mapNotNull null
+            val url = o.optString("url").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val at = o.optLong("folderAt")
+            if (at <= 0L) null else url to (o.optString("folder") to at)
+        }.toMap()
 
     // --------------------------------------------------------------- misc
 

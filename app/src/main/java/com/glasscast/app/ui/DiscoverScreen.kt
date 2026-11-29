@@ -1,12 +1,12 @@
 package com.glasscast.app.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.outlined.Podcasts
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -15,11 +15,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -152,8 +147,8 @@ fun DiscoverScreen(
     val visible = shelves?.map { shelf -> shelf.copy(items = shelf.items.filterNot { it.feedUrl in dismissed }) }
         ?.filter { it.items.isNotEmpty() }
 
+    // The beat is the hold's own (holdForMenu).
     fun longPress(result: DirectoryResult) {
-        haptics.play(Haptic.Select)
         pendingHide = result
     }
 
@@ -277,16 +272,30 @@ fun DiscoverScreen(
     }
     }
 
-    pendingHide?.let { result ->
-        ConfirmSheet(
-            artUrl = result.artworkUrl,
-            title = result.title,
-            subtitle = result.author,
-            meta = if (result.episodeCount > 0) tr("{0} EPISODES", result.episodeCount) else null,
-            action = tr("Not interested"),
-            icon = Icons.Outlined.VisibilityOff,
-            onConfirm = { onNotInterested(result) },
-            onDismiss = { pendingHide = null }
+    // A held cover's menu (2.3): the same tray as every ⋯, growing out of the cover.
+    var lastHeld by remember { mutableStateOf<DirectoryResult?>(null) }
+    androidx.compose.runtime.SideEffect { if (pendingHide != null) lastHeld = pendingHide }
+    (pendingHide ?: lastHeld)?.let { result ->
+        GlassMenu(
+            expanded = pendingHide != null,
+            onDismiss = { pendingHide = null },
+            anchor = PressedAnchor,
+            content = MenuContent(
+                header = MenuHeader(
+                    title = result.title,
+                    subtitle = listOfNotNull(
+                        result.author.ifBlank { null },
+                        if (result.episodeCount > 0) tr("{0} episodes", result.episodeCount) else null
+                    ).joinToString(" · "),
+                    artUrl = result.artworkUrl
+                ),
+                wide = MenuItem(tr("Go to show"), Icons.Outlined.Podcasts) { onPreview(result) },
+                groups = listOf(
+                    listOf(
+                        MenuItem(tr("Not interested"), Icons.Outlined.VisibilityOff, destructive = true) { onNotInterested(result) }
+                    )
+                )
+            )
         )
     }
 }
@@ -359,7 +368,7 @@ internal suspend fun buildShelves(feeds: List<Feed>, round: Int = 0): List<Shelf
     (genreShelves.awaitAll() + top.await()).filter { it.items.isNotEmpty() }
 }
 
-private fun genreFor(category: String): Int? {
+internal fun genreFor(category: String): Int? {
     val c = category.lowercase()
     DiscoverGenres.firstOrNull { (_, label) -> c.contains(label.lowercase()) }?.let { return it.first }
     return SubCategoryHints.entries.firstOrNull { c.contains(it.key) }?.value
@@ -393,23 +402,22 @@ private fun PickCard(
 ) {
     // Sea Glass: the cover whole, in a pool of its color, the name set
     // beneath it in the serif, rather than over a darkened foot.
+    // Held, its menu grows out of the cover (2.3).
+    val cover = rememberMenuAnchor()
     if (com.glasscast.app.ui.seaglass.LocalSea.current != null) {
         Column(
             Modifier
                 .width(260.dp)
                 .height(330.dp)
-                .combinedClickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onClick,
-                    onLongClick = onLongClick
-                )
+                .holdForMenu(cover, onClick = onClick, onHold = onLongClick)
         ) {
             Artwork(
                 url = result.artworkUrl,
                 sizeDp = 260.dp,
                 corner = 24.dp,
-                modifier = Modifier.seaCoverPool(result.artworkUrl, 24.dp)
+                modifier = Modifier
+                    .seaCoverPool(result.artworkUrl, 24.dp)
+                    .menuAnchor(cover, 24.dp)
             )
             Spacer(Modifier.height(14.dp))
             Text(
@@ -434,8 +442,9 @@ private fun PickCard(
             Modifier
                 .width(260.dp)
                 .height(330.dp)
+                .menuAnchor(cover, 26.dp)
                 .clip(RoundedCornerShape(26.dp))
-                .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+                .holdForMenu(cover, onClick = onClick, onHold = onLongClick)
         ) {
             Artwork(
                 url = result.artworkUrl,
@@ -488,34 +497,24 @@ private fun ShowCard(
     // No rounded clip on the card. It was clipped to a 16dp rounded rectangle
     // for the ripple, and the bottom-left curve sliced the first letter off
     // whatever line sat in that corner — "NPR", "New York Times". The cover
-    // rounds its own corners; the card answers a press by squashing slightly.
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val squash by animateFloatAsState(
-        targetValue = if (pressed) 0.96f else 1f,
-        animationSpec = spring(dampingRatio = 0.6f),
-        label = "cardPress"
-    )
+    // rounds its own corners, and it's the cover that answers a press: it
+    // gives a little, and held, it swells and lifts (holdForMenu).
+    // Held, its menu grows out of the cover (2.3).
+    val cover = rememberMenuAnchor()
+    val coverCorner = if (com.glasscast.app.ui.seaglass.LocalSea.current != null) 18.dp else 16.dp
     Box {
         Column(
             Modifier
                 .width(148.dp)
-                .graphicsLayer {
-                    scaleX = squash
-                    scaleY = squash
-                }
-                .combinedClickable(
-                    interactionSource = interaction,
-                    indication = null,
-                    onClick = onClick,
-                    onLongClick = onLongClick
-                )
+                .holdForMenu(cover, onClick = onClick, onHold = onLongClick)
         ) {
             Artwork(
                 url = result.artworkUrl,
                 sizeDp = 148.dp,
-                corner = if (com.glasscast.app.ui.seaglass.LocalSea.current != null) 18.dp else 16.dp,
-                modifier = Modifier.seaCoverPool(result.artworkUrl, 18.dp, strength = 0.9f)
+                corner = coverCorner,
+                modifier = Modifier
+                    .seaCoverPool(result.artworkUrl, 18.dp, strength = 0.9f)
+                    .menuAnchor(cover, coverCorner)
             )
             Spacer(Modifier.height(if (com.glasscast.app.ui.seaglass.LocalSea.current != null) 12.dp else 8.dp))
             Text(

@@ -19,6 +19,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 /**
  * Owns the stores. No Hilt — with four singletons a constructed graph costs
@@ -47,8 +49,21 @@ class GlassCastApp : Application() {
     /** What's been listened to, most recent first (Library > History). */
     lateinit var history: com.glasscast.app.data.ListenHistory
         private set
-    lateinit var autoDownload: com.glasscast.app.data.AutoDownload
+
+    /** Listening time by day, for History's card (2.1). */
+    lateinit var stats: com.glasscast.app.data.ListenStats
         private set
+    lateinit var autoDownload: com.glasscast.app.data.AutoDownload
+
+    /** Deletes downloads by themselves, as Settings › Downloads chooses (2.3). */
+    lateinit var downloadCleanup: com.glasscast.app.data.DownloadCleanup
+        private set
+
+    /** Folders' own covers (2.1), kept by folder name and carried in the library document. */
+    val folderArt by lazy { com.glasscast.app.data.FolderArt(this) }
+
+    /** Skip ads (2.2): downloaded episodes' fingerprints and the ads found in them. */
+    val adPrints by lazy { com.glasscast.app.data.AdPrints(this) }
 
     /** Backups: the document, files, restoring (data/Backup.kt). */
     val backup by lazy { com.glasscast.app.data.BackupManager(this) }
@@ -99,20 +114,52 @@ class GlassCastApp : Application() {
         gpodder = com.glasscast.app.data.GPodderSync(this, feedStore)
         bookmarks = com.glasscast.app.data.BookmarkStore(this)
         history = com.glasscast.app.data.ListenHistory(this)
+        stats = com.glasscast.app.data.ListenStats(this)
+        // Its index is read off the main thread now, before Library asks for it.
+        folderArt.covers
         // The first run with history starts it from what's part way through.
         background.launch {
             feedStore.awaitLoaded()
             history.seedIfNew {
                 val shows = feedStore.feeds.value.associateBy { it.url }
                 feedStore.inProgress(60).map {
-                    com.glasscast.app.data.HistoryEntry(it.guid, it.feedUrl, shows[it.feedUrl]?.lastPlayedAt ?: 0L)
+                    com.glasscast.app.data.HistoryEntry(it.guid, it.feedUrl, shows[it.feedUrl]?.lastPlayedAt ?: 0L, it.title, it.durationMs)
                 }
             }
         }
         autoDownload = com.glasscast.app.data.AutoDownload(this, feedStore, downloads, settings)
         settings.alsoWantsBackground = { GOOGLE_SIGN_IN && account.state.value.signedIn }
-        feedStore.onRefreshed = { background.launch { autoDownload.run() } }
+        downloadCleanup = com.glasscast.app.data.DownloadCleanup(this, downloads, feedStore, history, settings, queueStore) {
+            player.currentEpisode.value?.guid
+        }
+        feedStore.onRefreshed = {
+            background.launch {
+                autoDownload.run()
+                runCatching { downloadCleanup.run() }
+            }
+        }
+        // Run again whenever what it goes by changes: an episode downloaded
+        // becomes played, the downloads or the setting change, or the episode
+        // playing moves on (a finished one can go once it isn't playing).
+        background.launch {
+            feedStore.awaitLoaded()
+            kotlinx.coroutines.flow.combine(
+                feedStore.episodes,
+                downloads.entries,
+                settings.keepPlayed,
+                settings.keepDownloads,
+                player.currentEpisode
+            ) { _, entries, keepPlayed, keepAny, current ->
+                val playedHere = entries.values
+                    .filter { it.state == com.glasscast.app.data.DownloadState.DONE && feedStore.episodeByGuid(it.guid)?.effectivelyPlayed == true }
+                    .mapTo(HashSet()) { it.guid }
+                listOf(playedHere, entries.keys, keepPlayed, keepAny, current?.guid)
+            }
+                .distinctUntilChanged()
+                .collect { runCatching { downloadCleanup.run() } }
+        }
         wireSync()
+        wireSkipAds()
 
         // The channel exists from the start so it appears in system settings
         // even before the first notification.
@@ -128,6 +175,30 @@ class GlassCastApp : Application() {
         }
         // Cast starts with the playback service, off the main thread
         // (player/CastSupport).
+    }
+
+    /**
+     * Skip ads (2.2): downloaded episodes are fingerprinted in the background
+     * while it's on: all of them when it's turned on, and each new one as its
+     * download finishes. Turning it off stops a pass that's running; what's
+     * been learned stays for next time.
+     */
+    private fun wireSkipAds() {
+        background.launch {
+            kotlinx.coroutines.flow.combine(
+                settings.skipAds,
+                downloads.entries.map { all ->
+                    all.values.filter { it.state == com.glasscast.app.data.DownloadState.DONE }.map { it.guid }.toSet()
+                }.distinctUntilChanged()
+            ) { on, done -> on to done }.collect { (on, done) ->
+                if (!on) {
+                    com.glasscast.app.background.AdPrintWorker.cancel(this@GlassCastApp)
+                } else if (done.isNotEmpty()) {
+                    // A pass with nothing new to read only reads its index.
+                    com.glasscast.app.background.AdPrintWorker.enqueue(this@GlassCastApp)
+                }
+            }
+        }
     }
 
     /**

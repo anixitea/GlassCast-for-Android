@@ -46,8 +46,19 @@ You can also pick your own app icon in Settings. There are fifteen, in three
 sets that match the looks.
 
 Your library opens with Continue Listening, the episodes you're part way
-through with the time you have left, and the clock button above it shows
-everything you've listened to, day by day.
+through with the time you have left. You can group shows into folders, the way
+you would apps on a home screen, and give a folder a cover from your photos.
+Each cover shows how many new episodes you haven't played. Pinch the grid to make the covers bigger or smaller.
+
+The clock button shows everything you've listened to, day by day, with a
+search and a look at your week: how long you listened each day, and how much
+time speed and Skip silence saved you. When a new episode looks like one
+you've already heard, a rerun or a "best of", it's tagged so you can skip it.
+
+Skip ads finds the ads in your downloaded episodes by hearing them again: an ad
+that turns up in more than one episode or show gets skipped, with an Undo in
+case it got one wrong. It all happens on your phone, with no AI and no account.
+On a foldable, the player puts the cover beside the controls when it's open.
 
 You can queue episodes by swiping them, read show notes, jump between chapters,
 follow along with transcripts, change the speed, skip silences, boost quiet
@@ -63,9 +74,10 @@ It can also tell you when new episodes come out, download episodes for offline
 listening (or download a show's new episodes by itself on Wi-Fi), cast to a
 Chromecast or Google TV, sync with a gPodder or Nextcloud server, and import or
 export OPML if you're bringing your shows from another app. You can sign in
-with Google so your shows, progress and bookmarks follow you to every phone
-(they're kept in a hidden folder in your own Google Drive, not on a server of
-mine), or save them to a backup file instead. There's a home screen widget, and
+with Google so your shows, progress, bookmarks and history follow you to
+every phone (they're kept in one file in your own Google Drive, not on a server
+of mine, and GlassCast can't open anything else there), or save them to a
+backup file instead. There's a home screen widget, and
 long-pressing the icon gets you straight to Resume, Latest, Search or Downloads.
 
 The same APK installs on Google TV, where it has its own interface made for the

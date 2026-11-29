@@ -7,7 +7,12 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-data class OpmlEntry(val title: String, val url: String)
+data class OpmlEntry(
+    val title: String,
+    val url: String,
+    /** The group it was under in the file (2.1: a Library folder), or blank. */
+    val folder: String = ""
+)
 
 /**
  * OPML in and out — the only interchange format podcast apps actually agree on.
@@ -28,12 +33,20 @@ object Opml {
 
     /**
      * Every <outline> carrying an xmlUrl, at any depth. Categories nest
-     * outlines inside outlines and the nesting varies by exporter, so this
-     * ignores structure and takes the leaves.
+     * outlines inside outlines and the nesting varies by exporter, so every
+     * leaf is taken wherever it is.
+     *
+     * 2.1: the group a show sits in (an outline with no xmlUrl around it,
+     * the innermost one) comes along as its folder, which is how GlassCast
+     * writes folders out too. Some apps put every show under one group of
+     * their own ("feeds"); a group that holds everything isn't a folder, so
+     * it's dropped.
      */
     fun parse(input: InputStream): List<OpmlEntry> {
         val entries = mutableListOf<OpmlEntry>()
         val seen = HashSet<String>()
+        // For each open outline, the group name it starts (null for a show).
+        val open = ArrayList<String?>()
         try {
             val parser = Xml.newPullParser()
             parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
@@ -46,12 +59,22 @@ object Opml {
                 ) {
                     val url = parser.getAttributeValue(null, "xmlUrl")
                         ?: parser.getAttributeValue(null, "xmlurl")
-                    if (!url.isNullOrBlank() && seen.add(url)) {
-                        val title = parser.getAttributeValue(null, "text")
-                            ?: parser.getAttributeValue(null, "title")
-                            ?: ""
-                        entries += OpmlEntry(title.trim(), url.trim())
+                    val title = parser.getAttributeValue(null, "text")
+                        ?: parser.getAttributeValue(null, "title")
+                        ?: ""
+                    if (!url.isNullOrBlank()) {
+                        if (seen.add(url)) {
+                            val folder = open.lastOrNull { !it.isNullOrBlank() }.orEmpty()
+                            entries += OpmlEntry(title.trim(), url.trim(), folder.trim())
+                        }
+                        open += null
+                    } else {
+                        open += title.trim()
                     }
+                } else if (event == XmlPullParser.END_TAG &&
+                    parser.name.equals("outline", ignoreCase = true)
+                ) {
+                    if (open.isNotEmpty()) open.removeAt(open.lastIndex)
                 }
                 event = parser.next()
             }
@@ -59,7 +82,8 @@ object Opml {
             // A partial read is better than none: whatever parsed before the
             // malformed element is still a valid list of subscriptions.
         }
-        return entries
+        val groups = entries.map { it.folder }.toSet()
+        return if (entries.size > 1 && groups.size == 1) entries.map { it.copy(folder = "") } else entries
     }
 
     fun build(feeds: List<Feed>): String {
@@ -72,14 +96,23 @@ object Opml {
             append("    <dateCreated>$stamp</dateCreated>\n")
             append("  </head>\n")
             append("  <body>\n")
-            feeds.forEach { feed ->
-                append("    <outline type=\"rss\" text=\"")
+            fun show(feed: Feed, indent: String) {
+                append(indent).append("<outline type=\"rss\" text=\"")
                 append(feed.title.escaped())
                 append("\" title=\"")
                 append(feed.title.escaped())
                 append("\" xmlUrl=\"")
                 append(feed.url.escaped())
                 append("\" />\n")
+            }
+            // Shows in no folder first, then each folder as a group of its
+            // shows: the shape other podcast apps read as categories.
+            feeds.filter { it.folder.isBlank() }.forEach { show(it, "    ") }
+            feeds.filter { it.folder.isNotBlank() }.groupBy { it.folder }.forEach { (folder, inside) ->
+                append("    <outline text=\"").append(folder.escaped())
+                append("\" title=\"").append(folder.escaped()).append("\">\n")
+                inside.forEach { show(it, "      ") }
+                append("    </outline>\n")
             }
             append("  </body>\n")
             append("</opml>\n")

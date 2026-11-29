@@ -1,5 +1,616 @@
 # GlassCast — developer notes
 
+## 2.4: holds, the player closing into the mini player, battery
+
+Version 2.4 (versionCode 27). 2.3 shipped on November 24 (tag v2.3.0, from
+commit 948283c); everything after it is 2.4.
+
+**Battery while listening with the screen off.**
+- *Buffering* (`PlaybackService`, `DefaultLoadControl`): ExoPlayer's
+  default is 50s ahead with min = max, so a streamed episode was topped up
+  as it played and the radio never rested. Now up to 10 minutes are
+  fetched in one go and refilled once under a minute; the default audio
+  byte cap (13MB) still bounds it, so a high bitrate holds fewer minutes.
+- *Position saves* (`PlaybackService.savePosition`,
+  `FeedStore.savePosition(persist)`): every 5 seconds the place moves in
+  memory; the show's file (every episode, notes and all) is written once a
+  minute, and on pause, seek, the end, task removal and onDestroy. Crossing
+  95% (played) is always written.
+- *Voice level* (`VoiceLevel.askedAt`): the tap skips measuring when no
+  wave has called `current()` for 2 seconds.
+
+**The final round (November 25).**
+- *Minimize* (`PlayerScreen`, `Minimize`, `SharedElements.MiniHome`): the
+  player is a card. Dragged, the root layer is translated by the drag and
+  clipped to a card whose top corners round in over the first 36dp; the
+  cover is laid out (`drawnIn`) drawing in toward the mini player's cover
+  with `drawIn` = 1 − (1 − k)^1.3, k the card's height progress, which fits
+  the recording's frames; its dissolve fades out and it takes `FlightClip`'s
+  shape. A wash of the card's own color comes up under it. Let go,
+  `onMinimize` closes the player at once and `release` runs 0 → 1 on
+  `MinimizeSpring`: the card goes to the mini player's card, the cover to
+  the mini player's cover (`Minimize.art`, worked out on the screen with
+  the card's top taken off, so it lands where the card does), the controls
+  go in the first quarter (one alpha layer round them) and the wash turns
+  to the mini player's color (`MinimizeWash`). The player's exit holds its
+  alpha for the first half (`MinimizeFade`, 440ms) and the mini player
+  enters already visible under it. MiniPlayer and LiquidAccessory publish
+  where they stand (MiniHome) each time they're placed; it's what the
+  player reads while open. Glass and the bubble aren't solid, so the card
+  fades into them.
+  *Opening is the same run backward*: upright, the player enters with no
+  transition and `release` starts at 1 and springs to 0, the card coming up
+  over the mini player in its first fifth (`Minimize.fadingIn`). Tapping
+  the mini player while the card is still closing grows it back from where
+  it got to (the AnimatedVisibility's target flips to Visible).
+  *No shared element upright.* The cover used to fly on the
+  SharedTransitionLayout overlay, which sometimes drew it where the card
+  had been a frame before, unclipped, at the top of the screen (most
+  closes, in his recording). Upright nothing renders in the overlay now
+  (`aboveFlyingArtwork` gets no scope there); beside the controls the cover
+  still flies. The cover card and Sea Glass's inset cover take FlightClip
+  only while morphing; `MiniArtShape.bigCorner` is each cover's own corner
+  (0, 22dp card, 24dp Sea), `bigSide` its side when that's under the
+  shape's 280dp start, and the bubble's path starts from a rounded
+  rectangle of that corner (`roundedRectRadius`). The cover falls back to
+  any size already in memory (`ImageStore.peekLargest`, the mini player's)
+  for its first frames.
+- *System media controls* (`CarButtons`, `SkipNotifications`): the media
+  notification controller (whose commands are the platform session's) has
+  no previous or next on the phone, so Android 13+ puts the session's two
+  buttons, back then forward, in those slots. The notification's own row
+  is back, play, forward for Android 12 and panels that read it. Icons are
+  Media3's ICON_SKIP_BACK/FORWARD_15/30; rendered from Media3 1.5.1's
+  drawables, back is counter-clockwise, so 2.0's swap was a misreading. In
+  a car the commands and reserved slots come back as before.
+- *Hold for a menu* (`GlassMenu.holdForMenu`, `MenuAnchor.lift`,
+  `TrayWindow`): the anchor dips to PRESS_SCALE, swells by 8dp (at most
+  6%) over the long-press time, snaps full on the long press with a beat,
+  and lends its scale to PressedAnchor. A tray from PressedAnchor takes a
+  full-size PixelCopy, blurs it (BlurEffect 18dp) under a lighter dim, and
+  draws the held rect from it sharp at that scale, settling back to its
+  own size as it closes.
+- *Up Next's door* (`PlayerPanel`): a finger that leaves the list with a
+  little of History showing (under 150dp or 35% of it) sends it back to
+  the head with a beat; coming back down out of History is a beat, and a
+  fling stops at the head.
+- *Unplayed counts* are every episode not played; `setPlayed(false)` on an
+  episode heard past 95% puts its place back to the start.
+- *Opening colors* (`SplashScreen.openingPalette`): each icon's ground and
+  glyph sampled from its preview; the icon is read on IO before the
+  clock starts (the frame until then is the plain launch screen).
+- *Trays*: `GlassPanel` takes a pinned `foot`, `wide` and `tiles`; the
+  update (`UpdateTray`) and the account (`AccountTray`) use them.
+  `UpdateState.UpToDate` carries the latest release for View changelog.
+- *Tour*: the accent is the brand purple (a MaterialTheme override round
+  the tour), lerped toward the playing cover's only near the Dynamic color
+  page, and only while Dynamic color is on (off, it's purple whatever's
+  playing; trying a cover with it off turns it on). Order: welcome, Bring
+  your shows, Pick a look, Dynamic color, then the rest. Pick a look calls
+  `Settings.setLook`, so the app changes under it; its picture is each
+  look's real foot, built from the app's own pieces (`TabStrip`, Sea
+  Glass's `seaGlass`/`coverPool`/`SeaPlayPebble`, Glass's `liquidGlass`
+  over a `LiquidBackdrop` of the preview's shelf, `chromeColorsFor` for
+  the Original look's chrome). Dynamic color's picture is a corner of the
+  app in the accent (line, play, buttons). Pictures are gone by 70% of a
+  swipe: at the old 40% they still showed past the page's edge once the
+  next page had settled.
+- *Continue Listening's hold*: the row reaches 12dp out past its cover
+  (`LiftMargin`), so it lifts with even margins, and the lines between rows
+  sit outside the rows, fading while either neighbor swells.
+- *Shortcuts*: Latest, Search and Downloads use the tab bar's own glyphs
+  (LiquidIcons, evenOdd where they cut out).
+
+## 2.3: ⋯ menus, a welcome tour, episode search, synced History
+
+Version 2.3 (versionCode 26), on top of 2.2 (published November 2026; the
+GitHub tag v2.2 points at 2.0's source, since the 2.2 source wasn't pushed
+before the release).
+
+**The last round, from side-by-side screen recordings** (measured frame
+by frame). The ⋯ tray closes with its choices gone in a frame or two
+and its shape solid all the way into a small anchor, fading only once it's
+the button's size (`GlassMenu`, `bodyAlpha`; into a big anchor, a held
+cover, it fades early as before). The player's transport is a button
+group (`PlayerScreen`): a pressed button swells 12% wider (SwellRatio), half
+into each neighbour, which squeeze, their far edges staying put, and springs
+back past its width (SwellIn 1.0/3000 out, SwellOut 0.48/950 back; read at
+layout through `edges`, so a press doesn't recompose the player). A wash
+spreads from the finger and lingers, play's icon fades through, and play's
+corners are a share of its height (0.5 round, 0.46 pressed, 0.24 playing).
+Next holds for 2x (`PlayerConnection.holdFast`, back to the speed it was on
+release; nothing is saved). Up Next (`PlayerPanel.PanelQueue`): tiles in a
+group, a handle on each queued row that drags it (moved in the player a
+step at a time with `moveInUpNext`, the list showing its own order while
+held), rows flowing in each time the panel opens (`LocalPanelOpen`), a
+blurred shadow over the player as the panel comes up (`panelShadow`), and
+keep playing's line swipeable: what's swiped stays out of the line and
+isn't played (`Settings.keepSkipped`, the latest 300). Continue Listening
+goes by when each episode was last heard (History), not by the show.
+Up Next is then one list (`NextRow`s): History above, scrolled up to,
+what's playing, the ∞ row it opens on, the queue and keep playing's line.
+Dragging any row reorders a local list while held and commits on release
+(new queue entries through `onQueue`, then one `moveInUpNext` per row out
+of place), with `requestScrollToItem` after each swap so the list doesn't
+follow a moving top row. History in Glass is a floating tray with a faded
+foot; every tray sheet stops 136dp short of the status bar.
+The opening (`SplashScreen`) is the mark becoming the mini player's bubble:
+the big arc sweeps round into a ring as it moves to the middle, the dot and
+small arc drawn in; the ring thins to the bubble's weight and its scallops
+ripple out on a spring; then it opens, growing past the corners with the app
+inside, the app scaling 0.84 to 1 (`launchAppScale`, read on the root
+Surface). Its clock runs in the approved video's seconds at 0.85 pace.
+Glass's trays refract a half-size PixelCopy of the screen taken as they
+open, through the player panel's lens (`trayGlass`, Android 12+); Glass
+gets a wave line (`WavySlider.drawGlassWave`).
+
+**History and listening time follow the account** (`data/ListenHistory.kt`,
+`data/ListenStats.kt`, `data/GoogleAccount.kt`). Asked for by Jonathan:
+History and the week card should be the same on every phone and the TV
+signed into one Google account.
+- The account's library.json gets two new keys, `history` and `stats`,
+  written by `document()` and read by `merge()` on every sync (not only the
+  first). A 2.2 device rebuilds the file from its own state and drops keys
+  it doesn't know, so neither merge ever deletes on absence: whatever a 2.3
+  device knows, it sends back next time.
+- *History*: `{clearedAt, entries[]}`, entries in history.json's own shape.
+  Joined by guid, the later `at` wins, and a title or duration either side
+  has is kept (so Heard before recognizes episodes played on another
+  device). Clear history stores a time (`cleared_at` in the `history`
+  prefs) instead of only emptying the list: the latest clear on any device
+  drops every entry at or before it, so a device that hasn't heard of the
+  clear can't bring them back. The last 300 are kept, as before.
+- *Listening time*: summing two devices' days would count a day twice as
+  soon as each relayed the other's. So each device has an id and counts only
+  its own listening (stats.json, unchanged), sends its last 92 days under
+  its id, and keeps the others' days as they last sent them, newer `updated`
+  winning, in stats-devices.json. `days` is the sum, so History's card
+  needed no change. A device drops out 120 days after its last listen.
+- *Restores*: Android's backup copies prefs and files (backup_rules.xml
+  keeps everything), so a new phone restored from an old one would inherit
+  its id and its days. The id is also written to `noBackupFilesDir`; an id
+  in prefs without the matching mark means a restore, and the restored days
+  are filed under the old phone's id (as `updated` 0, so the account's copy
+  wins) while the new phone starts its own count at zero. A restore from a
+  2.2 backup can't be told apart from an upgrade, and may count the old
+  phone's recent days twice until it ages out.
+- The Drive file's description now says history too, and the privacy page
+  (site, Last updated November 22) says what's in the file.
+
+**Xiaomi's rear screen (Xiaomi 17 Pro / 18 Pro).** Jonathan's 18 Pro Max
+(global, HyperOS 4) shows no music card on the back for GlassCast. The card
+is drawn by Xiaomi's own `com.xiaomi.subscreencenter`, which only shows
+media from apps on a list it carries (the global 18 Pro launched with
+Spotify, YouTube Music and Google Maps named). There's no public API or SDK
+for it; root modules (LSPosed: Janus, SubWhitelist, REAREye) work by adding
+packages to that list. HyperOS's focus notifications need Xiaomi's approval
+and are China-platform only. Nothing in GlassCast's media session can
+change this, and renaming the package to a listed one isn't an option.
+2.3 adds `android:appCategory="audio"` to the manifest, which is simply
+correct (Android groups battery and data use by it) and costs nothing if
+Xiaomi's check ignores it. To know for certain what HyperOS 4 checks, pull
+the system app from the phone (`adb shell pm path
+com.xiaomi.subscreencenter`, then `adb pull` that path) and read its
+whitelist check.
+
+**The ⋯ menu** (`ui/GlassMenu.kt`, `ui/EpisodeMenu.kt`). Jonathan wanted
+a ⋯ menu that holds the tools other apps leave in plain sight, across the
+app; after a first round as popovers by the button, he sent screenshots of
+the trays he wanted, then a screen recording of how they should move.
+GlassMenu is a tray in a Dialog window of its own. That window is laid
+over the whole display from its top corner (`coverScreen`: the app
+window's full bounds set explicitly, FLAG_LAYOUT_NO_LIMITS, cutout mode,
+transparent bar colors with contrast enforcement off, no dim or animation
+of its own). A dialog's window otherwise stopped a little short of the top
+and painted its own black bar under the gestures, and the dim stopped with
+it. The app's insets and window are read before the dialog (its own can't
+be trusted).
+
+Where it settles: opened from the top half of the screen, just under what
+opened it (10dp clear of it), growing down; from the bottom half (or from
+nothing), at the foot, its bottom on the tab bar's (8dp over the gesture
+bar in every look) and 12dp from the sides with 32dp corners, so it covers
+the bar exactly and none of it shows under the tray. Never taller than 55%
+of the screen either way; its choices scroll past that. (Top-half anchors
+with less than 260dp below them fall back to the foot.)
+
+How it moves, frame by frame from his recording, on the spring the
+cover flies on between the mini player and the full player (0.86/320, both
+ways; Jonathan asked for that smoothness). `MenuAnchor` is where it grows
+from: MoreButton and GroupButton provide theirs through `LocalMenuAnchor`,
+anything else marks itself with `Modifier.menuAnchor`, and a long-pressed
+cover lends its own to `PressedAnchor` (`MenuAnchor.press()`). TrayWindow
+lays the tray out at its full size and draws it through a rounded shape
+(`MorphShape`, the graphics layer's clip) that travels from the anchor's
+bounds to the tray's, widening and taking the tray's corners; the tray
+hangs from the side nearest the anchor (its top under a button above, its
+foot at the foot), so the choices nearest the button show first. Every fade
+is read from the one spring value: the dim follows it, the choices come in
+between 15% and 70% of the way and go in the first half of the way back,
+and the shape itself fades in as it leaves the anchor and is gone before it
+lands there again (landing opaque, it sat on a held cover in Discover as a
+dark square for a moment). Pulling the head away (down at the foot, up at
+the top) puts it away. Nothing is composed while a menu is closed, and an
+episode's choices are only built while its tray is open.
+
+Materials: Original solid, Glass a frosted pane with buttons and tiles as
+panes of clearer glass with their rims (and the ⋯ itself a small glass
+disc with the look's own glyph), Sea Glass paper washed
+with the cover's color (`drawSeaWash`), its buttons pieces of sea glass
+(clear, or colored when on, glowing under the finger) and its tiles the
+show page's cards (`rowCard`). With dynamic color on (`LocalDynamicColor`,
+provided in GlassCastActivity), a menu about a show or episode takes that
+show's colors: at night the cover's hue (`menuTray`, `menuAccentDark`), by
+day a pale wash of it (`menuTrayLight` and its tiles and buttons); with it
+off, or with no cover, the look's own neutral tray and the theme's accent.
+
+Contents: the head (cover, title, show; no check, since Mark as played is
+the first tile), rows of buttons joined as a group (MenuContent.quick), one
+wide pill (Go to show), then tiles. A finger can slide across buttons and
+tiles and lift on one (each numbered once from the content); the head pulls
+down to close it; pages stack inside. Every episode row has a ⋯ (show page,
+Latest, Continue Listening, Downloads, History), and holding the row opens
+the same tray. The choices are built in GlassCastRoot (EpisodeMenuSource,
+through LocalEpisodeMenu); Mark this and older is only there on the show's
+own page. The show page's ⋯ has the order as two buttons, Refresh wide, and
+the filters as tiles (Download new episodes lives only here now); the
+player's ⋯ (always dark) adds a row of Bookmark, keep playing, shuffle and
+restart, and Play on another device (the cast button by the title is gone);
+Downloads' ⋯ has Select and the auto-delete pages. Library's long-press on
+a show or folder, and Discover's, are trays too, growing out of the cover;
+naming a folder and confirming Unsubscribe are still sheets. The show
+page's ⓘ is a `GlassPanel`: the same tray with the description in it.
+Library's + (Add by RSS) is one too, its field a tile and Add its one
+button, the keyboard up as it settles. History stays a sheet but in the
+tray's colors (`trayColors()`) and shape (`GlassSheet(tray = true)`: in
+from the sides, the tray's corners), its list running under the gesture
+bar into the same live blur as the pages (BottomGlassFade on a HazeState
+of its own) instead of stopping at a hard edge. In the Glass look, the
+pill of bar buttons on Library and the other pages has some body of its
+own over the refraction (it all but vanished over a plain page).
+Download glyphs everywhere are the tab bar's (`LiquidIcons.Downloads`).
+
+**Keep playing** (`data/KeepPlaying.kt`, `PlaybackService.keepPlayingShow`).
+The ∞ at the head of Up Next and in the player's ⋯: when Up Next runs out
+(STATE_ENDED), the service plays the head of `keepPlayingLine` for the
+episode that ended. Up Next shows the same line under what's queued
+(anchored on the last queued episode, without anything already queued or
+playing), a shade quieter and headed by the ∞ and the show's name, so what
+it lists is what plays; Next past the queue goes there too. The line: the
+unplayed episodes after the anchor oldest first, then the ones before it
+newest first. Shuffle orders them by a hash of each guid with
+Settings.shuffleSeed (dealt again whenever shuffle is turned on), so an
+episode played or queued drops out without reshuffling the rest. A sleep
+timer set to the end of the episode wins. Settings.keepPlaying,
+shuffleShow, shuffleSeed.
+
+**Show page.** See all is per visit (plain `remember`): coming back to a
+show opens on the latest ten again. A long list (30+) has a Google
+Photos-style scrubber at the right edge (`ui/DateScrubber.kt`) once you're
+12 episodes down: it shows while the list moves, drag it to run through the
+show with the month in a bubble beside it, and it goes 1.5s after you stop.
+Each look's material: the accent in Original, clear sea glass, frosted glass.
+
+**Library order** adds A to Z (`ShowSort.A_TO_Z`, `List<Feed>.aToZ()`):
+by the phone's collation, case and accents aside, a leading The, A or An
+skipped. On the TV too.
+
+**History's card** had every line of a period stacked on top of each
+other: AnimatedContent lays its content out in a Box, and PeriodView's rows
+had no Column of their own. They do now.
+
+**Sea Glass and Full-screen cover.** With the setting on (the default),
+Sea Glass's player now has the cover across the top too, dissolving into
+its paper and wash, with a little paper over the top edge for the handle
+and status bar; the line of small capitals gives way to the title row the
+other looks have. Off, the inset card as before.
+
+**Motion.** The springs are Material 3's standard motion scheme (spatial 0.9 damping at 1400/700/300,
+effects 1.0 at 3800/1600/800) plus a held press (1.0/2200), a bouncy
+release (0.45/600) and a pop (0.72/440). Those are `ui/Motion.kt`. The pill
+bar maps the finger to a fractional tab and, past the ends, pulls with a
+resistance of 0.28 to at most 20dp; the pill swells while held. TabStrip
+does this (drag after touch slop, labels fold so every tab is an icon's
+width, a Tick per tab crossed, release selects). Cards and group buttons
+give on Motion.hold/release (`pressGive`).
+
+**Search finds episodes** (`ITunesDirectory.searchEpisodes`,
+`SearchScreen`). Apple's search with `entity=podcastEpisode`, in parallel
+with the show search: shows first (four, then See all), episodes under them,
+newest first. A row opens its show as a preview; its play button subscribes
+(as playing from a preview always has) and finds the episode in the feed by
+guid, then audio URL, then title, or opens the show if it can't.
+
+**Show pages** open on the 10 latest episodes when sorted newest first, See
+all for the rest, then You might also like: the Apple chart of the show's
+category (genreFor, shared with Discover) less the library, the show and
+anything marked Not interested. It opens as a preview over the page it came
+from, in Library too (Dest.Preview is checked first there now).
+
+**History's card** (`ui/ListeningCard.kt`, `ListenStats.period`). Week,
+Month or Year; arrows or a swipe page back as far as anything was counted;
+tap a bar for that day (the total and the shows below become the day's);
+hold and slide to run along the bars. A dashed line at the average. Weeks
+start on the locale's first day.
+
+**Welcome tour** (`ui/Onboarding.kt`). Five pages, each a moving picture and
+a line or two: welcome, bring your shows (Find shows, Import OPML), swipes and
+⋯, Skip ads (with its switch), sign in. Shown once to someone whose library
+is empty when they first open 2.3 (Settings.onboarded); anyone updating is
+marked as having seen it. Settings > About > Welcome tour replays it.
+
+**Settings.** Player: Wave line (off: WavySlider gets playing = false, so
+it lies flat) and Full-screen cover (off: the cover is a card between the
+handle and the title on the same blur; in landscape the whole cover). The
+Downloads group: Delete played downloads (never, right away, after a day, a
+week) and Delete old downloads (never, after a week, two weeks, a month),
+done by `data/DownloadCleanup.kt`: never the episode playing, and old ones
+only when not in Up Next. "Played" is when History last heard it, or when the
+cleanup first saw it played. It runs when what it goes by changes, as the
+app opens and closes, and after the background refresh.
+
+**Ad skipped toast.** The toast host was composed under the full player, so
+the toast for a skip, which mostly happens with the player open, never
+showed. It's drawn over everything now (without the page's glass while the
+player is open).
+
+## 2.2: Skip ads, by hearing them again
+
+Version 2.2 (versionCode 25), on top of 2.1 (which is packaged on its own:
+commit 723e23c).
+
+Most shows insert ads per download, so the ad in one copy is at a
+different minute from the ad in another; anything built on someone else's
+timestamps (SponsorBlock, a server listening once) skips the wrong part.
+What every inserted ad does have is repetition: it's the same recording in
+episode after episode, and across shows on the same network. So GlassCast
+fingerprints each downloaded episode on the phone and treats audio heard in
+more than one place as an ad, with rules for telling a show's own theme
+apart. No AI model, no server, nothing uploaded.
+
+**The math** (`data/AdPrintMath.kt`, no Android in it, tested on the JVM
+with synthetic episodes: an ad stitched into three shows at different
+offsets, re-sampled at 48 kHz, low-passed and noisier, is found to the
+frame, and unrelated audio gives nothing):
+- `MonoResampler`: any rate and channel count to mono 8 kHz (box filter).
+- `PrintBuilder`: a Hann-windowed 1024-point FFT every 512 samples (a frame
+  is 64 ms); per frame, the loudest bin in six octave bands from 62 Hz to
+  4 kHz, keeping up to two above the frame's average (silence keeps none);
+  each peak paired with the next two 3 to 24 frames later; a pair is a
+  24-bit hash (bin, step to the next bin, frames between). About 230,000
+  hashes an hour, 1.8 MB stored.
+- `PrintMatcher`: a merge-join of two hash-sorted prints (hashes common
+  enough to say nothing are skipped), shared hashes grouped by offset
+  (with its neighbors, as peaks wobble a frame), and runs where they fall
+  within 3 s of each other, 12 s to 3½ minutes long and dense enough not
+  to be chance. The library of caught ads is one print whose times are
+  clip id << 12 | frame, so one join checks every ad.
+- `AdRules`: heard in another show, or in the library, it's an ad. Heard
+  only in this show's other episodes, it's an ad when it's in three or more
+  and either (four or more episodes to compare) missing from a quarter of
+  them, or (fewer) away from the first and last 90 s, where themes play.
+  Unsure plays. Breaks closer than 2 s join; under 10 s go.
+
+**On the phone** (`data/AdPrints.kt`): MediaCodec decodes the downloaded
+file and the print is built as it streams (an hour never sits in memory).
+The new print is compared with every episode print kept (the newest 48 MB,
+about 25 hours) and with the library (up to 400 ads, by last heard). Each
+match is recorded on both episodes, both get their breaks worked out again,
+and a new ad is cut from the print into the library, so it's still caught
+after the episodes it came from are gone. Index in `no_backup/adprints/`.
+`background/AdPrintWorker` runs passes (battery not low): when Skip ads is
+turned on, when a download finishes (GlassCastApp.wireSkipAds), and with
+the playing episode first when it starts and hasn't been done.
+
+**Playing.** `AdSkipper.load` now takes the printed breaks alongside
+AdFinder's (chapters and transcripts, still there), and the service reloads
+them when `AdPrints.changed` names the playing episode. Printed breaks carry
+the file's length (AdBreak.onlyIfLengthMs), so a streamed copy never uses
+them. A skip is announced with its start; the toast has Undo
+(ToastMessage.action), which seeks back and lets that break play
+(`AdSkipper.allow`). The switch is back in the player's sound panel (phone
+and TV), saved under a new key so a value from the parked 1.4 version
+doesn't turn it on.
+
+**Settings** has the switch too (Playback), and under it a status line
+while it's on (`SkipAdsStatus`): episodes checked (AdPrints.records), ads
+found in them, and downloads still waiting. Status, not instructions: it's
+how to tell the background pass is running at all.
+
+**Unplayed counts** (from 2.1) take each cover's color: `UnplayedBadge`
+takes the cover's address and fills with its `ArtworkColors.accent` (a
+Sea Glass pebble of that color), easing over from the app's accent the
+first time a cover's colors are read. A folder's comes from its own cover,
+or the show cover the badge sits on (`folderBadgeArt`). A white hairline
+keeps a badge readable on a cover of its own color. Settings > Library >
+Unplayed counts turns them off (`Settings.unplayedCounts`, in backups; the
+TV has On/Off): the roots pass an empty map and every badge shrinks away.
+
+**Limits, said plainly in the notes:** a new ad plays the first time; ads
+the host reads fresh each time don't repeat; only downloaded episodes are
+fingerprinted (the TV, which doesn't download, has chapters and
+transcripts only).
+
+## 2.1: folders, unplayed counts, History stats, Heard before, foldables
+
+Version 2.1 (versionCode 24). Takes in 2.0.1, which was never released:
+the TV's sign-in on `drive.file` (below) ships with this.
+
+From a Reddit thread with a foldable user (folders like a home screen,
+"have I heard this before?", stats like Podcast Republic's), designed as a
+canvas in all three looks first, then built. The brief on the build was
+that everything new moves fluidly, so most of what follows is about motion.
+
+**Folders** (`ui/Folders.kt`). A folder is only a name a show carries:
+`Feed.folder`, with `Feed.folderAt` so the newest choice wins when a backup
+or the account merges (`FeedStore.restoreFolders`, called from
+`Backup.restore` and `GoogleAccount`'s merge; `Backup.savedFolders` reads
+them). It exists while a show is in it. `libraryItems` turns the sorted
+shows into tiles, a folder where its first show falls, so the sort still
+decides where it is. Typed names resolve onto an existing folder when only
+the case differs (`resolveFolderName`), and renaming onto another folder's
+name joins the two (`FeedStore.renameFolder`).
+
+- The long-press menu is one sheet with pages (`LibraryMenuSheet`): a
+  show's actions, Move to folder, New folder, Unsubscribe (ConfirmSheet's
+  body, split out as `ConfirmBody`), and a folder's actions and Rename. A
+  page change slides sideways inside AnimatedContent and the sheet's height
+  follows with a SizeTransform, instead of one sheet vanishing and another
+  rising. The name field gets focus 260ms in, after the slide, so the
+  keyboard doesn't fight it.
+- A move lands 120ms after the sheet closes, so the grid's reflow is seen.
+  Every tile carries `animateItem` (fade in 220ms, placement spring 0.9 /
+  380, fade out 160ms): the moved show fades, the rest close the gap, a new
+  folder fades in.
+- Opening a folder: `Dest.Folder`, one deeper than Library, with
+  `Dest.Show(url, depth)` two deep from inside it. The page scales out of
+  the tile's center (0.84 to 1, while Library swells to 1.06 and fades);
+  closing runs it backwards to the same point. The tile reports its center
+  in root coordinates, SubscriptionsScreen turns it into a TransformOrigin
+  on its own page (both held in arrays, not state, so layout passes don't
+  recompose). Scale and fade only, about a fixed point: no shared-element
+  flight, which hung when a grid was scrolled mid-flight (1.2).
+- `Dest.Folder` has no name in it (key "folder"). The root's `folderName`
+  is what the page shows, so a rename retitles the page in place instead of
+  AnimatedContent treating it as a new page. A LaunchedEffect on
+  `(openFolder, feeds)` copies the name over once the collected feeds carry
+  it (a rename never draws an empty grid for a frame), and closes the folder
+  when the store says it's empty. Opening a different folder clears the
+  page's saved scroll (`pageState.removeState`).
+- Back, a Library re-tap and a notification landing all know about it.
+
+**Folder covers** (`data/FolderArt.kt`). ⋯ > Choose cover opens Android's
+photo picker (no permission; the launcher lives in LibraryMenuSheet above
+its early return, since the sheet closes as the picker opens, and the folder
+it's for is saveable). The picture is read at a reduced size, turned upright
+from its EXIF, cut to the middle square and saved as a 640px JPEG named for
+the folder and the time, so a new cover is a new address. An index maps
+folder name to file and time. Rename moves it (onto a folder with its own
+cover, that one stays); Ungroup and Remove cover leave a dated empty entry.
+The tile crossfades between the four covers and the picture.
+`ImageStore.load` reads `file://` addresses in place.
+
+**Backups, sync and OPML.** The library document gains `folderCovers`
+(name, time, base64 JPEG or nothing for a removal; newer wins per folder)
+and `notHeardBefore` (added together), read by
+`BackupManager.restoreFolderExtras` on restore and on every account merge;
+shows already carried `folder`/`folderAt`. Grid size rides in settings,
+which the account applies on a device's first sync as before. History and
+listening time stay per device (neither was ever in the document). OPML
+export writes each folder as a group outline around its shows; import takes
+the innermost group around a show as its folder (joining an existing one
+whatever the case), and ignores a group that holds every show, the way some
+apps wrap a whole export.
+
+**Unplayed counts.** `unplayedCount`: episodes not started, published after
+both the follow and the newest episode you've played or started. A show you
+keep up with counts what's new; a backlog doesn't make every cover 99+. The
+badge is the accent in Original, a glass pebble in Sea Glass, Apple's red in
+Glass. It pops in with a spring, rolls its number up or down, and shrinks
+away at zero; on a page appearing it's simply there.
+
+**Grid size.** `Settings.gridSize` (LARGE 160dp cells, SMALL 96dp, three
+across on a phone), in Settings > Library and by pinching the grid. The
+pinch watches the Initial pass and takes two-finger movement for itself, so
+the grid doesn't scroll under it and covers don't see a long-press; once per
+gesture at ×1.25 or ×0.8, with a tick. The switch is a morph (`GridMorph`):
+columns change at once, each tile starts at its old size (old cell / new
+cell, from the grid's measured width the way GridCells.Adaptive works it
+out) held at its leading top corner, and springs to 1 while `animateItem`
+carries it to its new place. Read in graphicsLayer only.
+
+**History** (`HistorySheet.kt`). A search field (episode or show title) and
+this week's card: a bar a day (rising one after another when the sheet
+opens), the daily average so far, time saved, the most played show. The
+card folds away while searching; rows `animateItem` as results narrow.
+`data/ListenStats.kt` counts it: PlaybackService samples on its 5s ticker
+and on play, pause and seeks; each sample adds clock time since the last
+(1ms to 60s) and the episode time beyond it (speed, Skip silence) as saved,
+and a jump larger than 4× the clock is a seek and counts nothing. One JSON
+file, a day an entry, 400 days kept, written at most every 30s while playing
+and at once on pause. The week starts on the locale's first day. Nothing
+before 2.1 was measured, so the card appears once there's time in the week.
+`HistoryEntry` now keeps the episode's title and length, for the next part.
+
+**Heard before** (`data/HeardBefore.kt`, `ui/HeardBeforeUi.kt`). Within one
+show, an unplayed episode (under 30s in) matches a finished one published
+before it when their titles agree once rerun words and a leading episode
+number are taken off ("Rerun:", "(Encore)", "Best of:"; a bracket goes only
+if it holds one, so "(Part 2)" stays), or when both are 5+ minutes, within
+4s of each other, and share 60% of their words. A title that three or more
+episodes share ("Weekly update") never matches. History counts as finished,
+so an episode the feed dropped still matches. Worked out off the main thread
+in GlassCastRoot (and TvRoot) 400ms after the library, History or the
+dismissed set last changed, with titles' normalized forms cached; handed to
+rows through `LocalHeardBefore`. The tag is a Pill that widens in; its sheet
+says when you played it, with Mark as played and Not the same
+(`Settings.notHeardBefore`, local).
+
+**Mark this and older as played.** `FeedStore.markThisAndOlderPlayed`
+(same guid or pubDate at or before), in EpisodeActionsSheet when it would
+do more than Mark as played, with the count. OPML import has a switch for
+"mark what's already out as played" (`importOpml(markExistingPlayed)`).
+
+**The player on a near-square screen.** `playerSideBySide`: wider than 0.8
+of the height. A foldable's inner screen upright gets the side-by-side
+layout. Where the band would be taller than wide (that case), the cover is
+drawn whole, rounded and centered in its half (`coverOnly`), without the
+dissolve, over the same blur; the offset sits before the shared-element
+modifier so the cover flies to where it rests.
+
+**TV** (`tv/TvFolders.kt`). Folders, made on the phone, arrive with the
+library sync; the grid shows them as tiles and Select opens a folder page
+(back returns, a Library re-tap clears it, an emptied folder closes).
+Unplayed counts on covers; the Heard before tag on episode rows, with Not
+heard before and Mark this and older as played in the episode menu (the
+menu drops its notes lines as rows are added, to fit 540dp).
+
+## 2.0.1: Sign in with Google on the TV, for real this time
+
+Version 2.0.1 (versionCode 23).
+
+**What was wrong.** The TV's QR panel (which since the fifth round prints
+Google's own error) said `invalid_scope: Invalid device flow scope:
+https://www.googleapis.com/auth/drive.appdata`. Google's page on the TV
+flow lists `drive.appdata` among the allowed scopes, but the device endpoint
+refuses it. Asked directly on October 31 with the "GlassCast TV" client:
+`email`, `openid email`, `drive.file` and `openid email drive.file` all get
+a code; `drive.appdata` alone gets that error. So the client works, and
+the TV could never have signed in with the hidden app folder.
+
+**The fix: `drive.file`, one file in My Drive.** Phones and the TV now ask
+for `https://www.googleapis.com/auth/drive.file` (non-sensitive, like
+`drive.appdata`). It lets GlassCast open only files it made. Drive keys
+that to the Cloud project, not the client (the Picker's `setAppId` takes
+the project number for exactly this), so a file the phone's Android client
+makes is one the TV's client can open. The library is "GlassCast library.json"
+in My Drive, with a description saying what it is. Listing asks for
+`name = '…' and trashed = false` in `spaces=drive`; the write is the same as
+before (new file, then the old ones removed).
+
+**Bringing the old library over.** A phone that finds no file in My Drive
+asks Play services, silently, for `drive.appdata` on its own
+(`GoogleAccount.legacyLibrary`). Someone who signed in with 1.8 to 2.0
+already gave it, so a token comes back with no screen, and the old
+`glasscast-library.json` in the hidden folder is read as the account's copy
+(on a phone's first sync that includes its settings and queue). Anyone who
+never gave it gets nothing back and nothing is shown. The TV never tries.
+Signing out revokes both scopes, each on its own.
+
+**What people see.** Signed-in phones need the new permission once: their
+next sync gets a consent result, so Settings shows "Sign in again to keep
+syncing", and tapping it shows Google's consent for `drive.file`. Then the
+first sync moves the library over. The TV signs in as before (QR code, code
+on the phone), and its first sync takes settings and the queue from the
+account.
+
+**Google's side, before release.** In `glasscast-511413` > Google Auth
+Platform > Data access, add `https://www.googleapis.com/auth/drive.file`
+(non-sensitive, no review). `drive.appdata` can stay listed. The privacy
+policy (`site/glasscast/privacy/`) now names `drive.file`, the file and the
+one-time read of the old folder, and has to be published to the site repo
+along with the app.
+
 ## 2.0, seventh round: the finish switch actually switching
 
 Still 2.0 (versionCode 22). From Jonathan's screenshots of the sixth round
@@ -663,7 +1274,9 @@ on their phone. The refresh token is kept in the account's private prefs;
 dropped and asked for once more; `invalid_grant` means access was removed,
 so the card asks to sign in again). Sign out revokes it. Same scope
 (`drive.appdata`, allowed in this flow) and the same Cloud project, so the
-TV syncs the same hidden app folder as the phones. The QR code is drawn by
+TV syncs the same hidden app folder as the phones. (It couldn't: the TV
+flow refuses `drive.appdata`. 2.0.1 moved everyone to `drive.file`; see
+"2.0.1".) The QR code is drawn by
 `tv/QrCode.kt` (byte mode, level M, versions 1 to 10, checked with zxing).
 Settings gets a Google account group (`TvAccount.kt`), and the TV syncs on
 start and stop like the phone.
@@ -1112,7 +1725,9 @@ Google (code 8)"; code 10 says the setup is missing outright.
    storage behind the account).
 3. Google Auth Platform (the OAuth consent screen): app name GlassCast, a
    support email, audience External. Under Data access add the scope
-   `https://www.googleapis.com/auth/drive.appdata`. Then **Publish** the app
+   `https://www.googleapis.com/auth/drive.file` (2.0.1 on; 1.8 to 2.0 used
+   `drive.appdata`, which phones still read once to move a library over).
+   Then **Publish** the app
    (In production): with only non-sensitive scopes there's no review, and
    while it's left in Testing only listed test users can sign in and their
    access lapses after 7 days.
@@ -1136,8 +1751,7 @@ by its own ground (from its cover), every other tab by the app's. Over a
 light page they're dark (as before); over a dark page both go pale
 (`chromeButton` for the card, the new `chromeBarPale` a step lighter for the
 bar, `ChromeInk` on them). `chromeMix` animates 0 to 1 over 450 ms and every
-chrome color is a blend along it, so they crossfade rather than snap, as
-Cider's do. The bar reads its colors as functions while drawing
+chrome color is a blend along it, so they crossfade rather than snap. The bar reads its colors as functions while drawing
 (`tint: () -> Color`, `content: () -> Color`); only the tab items recompose
 during a fade, never the root. Grounds are theme-pinned today, so in practice
 light mode keeps the dark chrome and dark mode gets the pale one; the rule is
@@ -2011,7 +2625,7 @@ during it — back in 1.1, forward in a new recording. The player flight stays.
 - Skip silence tuned for speech (`speechSilenceSkipper`): 0.3s minimum pause,
   40% kept (max 1s), threshold 512 — ExoPlayer's music-oriented defaults
   (0.1s, 20%, 1024) clipped quiet words.
-- Library bar in Cider-style pills; the scroll value is read in layers, not
+- Library bar in pills; the scroll value is read in layers, not
   composition.
 - Discover: refresh (deeper, seeded shuffles plus a rotating extra genre),
   long-press Not interested (Settings can restore), a process cache so
@@ -2120,10 +2734,10 @@ others before every package.
 error that surfaced as `Unresolved reference 'clickable'`. The syntax check
 can't see it; this runs with the others before every package.
 
-### Card ⇄ bubble as one morph (Cider's approach)
+### Card ⇄ bubble as one morph
 
-From a frame-by-frame look at a screen recording of Cider: its mini player
-doesn't swap two elements. The card shrinks toward its right end until only
+From a frame-by-frame look at a screen recording: the mini player shouldn't
+swap two elements. The card shrinks toward its right end until only
 the cover is left, then that cover drops beside the bar, turning from rounded
 square to circle to scalloped bubble. The layout above the bar never moves —
 the page shows through once it's collapsed — and only the bar narrows.
@@ -2142,7 +2756,7 @@ buttons never catch taps meant for the page. The bar gives up a slot measured
 from `collapse` in a `layout` block — it narrows without recomposing — and the
 slot is what you tap. MiniBubble and its separate key are gone.
 
-The bar is opaque, as Cider's is; the page's blur shows around and beneath it.
+The bar is opaque; the page's blur shows around and beneath it.
 
 ### The card ↔ bubble swap, and the hanging cover
 
@@ -2179,7 +2793,7 @@ buffer) and read back when its moment arrives. Stale for 1.5s (paused, casting)
 → a neutral level. The wave's height is 30% + 70% × level: a ripple in pauses,
 full on the words.
 
-### Why it felt heavier than Cider — and keeping the glass
+### Why it felt heavy, and keeping the glass
 
 Haze's own benchmarks (docs/performance.md in the Haze repo, Pixel 6): blurring
 an app bar and a bottom bar adds about 2ms a frame (+29%). Input scale saves
@@ -2695,13 +3309,13 @@ The cast button opens GlassCast's own **Play on** sheet rather than the system
 picker (which on HyperOS showed only Bluetooth). Owning it is also the Mac
 groundwork: see `docs/handoff-sync-protocol.md`.
 
-## The Cider pass, part three
+## The redesign, part three
 
 **The backdrop is the cover over its own reflection.** The earlier blurred
 field was a separately framed copy — zoomed to the screen's height and centered —
 so whatever sat just below the cover's foot came from the middle of the image,
-and the color broke at the seam before settling into a mud of the whole. Cider
-mirrors the cover vertically underneath itself: the first thing below the foot
+and the color broke at the seam before settling into a mud of the whole. Now
+the cover is mirrored vertically underneath itself: the first thing below the foot
 is the foot, reflected, so every color carries straight on. The cover and its
 reflection are blurred as one image so the blur runs across the seam rather than
 stopping at it, and the sharp cover on top dissolves into its own blurred self.
@@ -2738,7 +3352,7 @@ libraries are backfilled once with an unconditional fetch, since conditional
 refreshes never re-parse an unchanged feed.
 
 **Chrome takes the cover's hue.** Mini player and tab bar are dark in both
-themes and tinted by what's playing, as Cider's are.
+themes and tinted by what's playing.
 
 **Pull to refresh replaces pull to search.** The "ghost" search pill was the old
 pull-to-search indicator: scrolling back up past the top overscrolled, and the
@@ -2751,14 +3365,14 @@ couldn't work — the glyphs sat in the same places before and after it. HyperOS
 draws its own icons there. The session now declares only what it can do and
 each surface renders that natively.
 
-## The Cider pass, part two
+## The redesign, part two
 
 **The pull-up panel.** Up Next and episode info live *inside* the player now, in
 one surface with two states. Collapsed, its header is the strip along the foot;
 pulled up, the same header rides to the top and the content comes into view.
 Because it's one object throughout, nothing ever closes and reopens — which is
 what made the old white sheet feel bolted on. Pulling up anywhere on the player
-raises it, as Cider's does; direction is decided at the start of a drag and
+raises it; direction is decided at the start of a drag and
 held, so once the panel is moving it can't also dismiss the player. As it rises
 the full controls fade and a compact header — title, a small transport group,
 the wave — takes over at the top, so the player reads as making room rather
@@ -2779,7 +3393,7 @@ the media router this pulls in anyway.
 allowed to *commit* to its dismissed position and then `snapTo(Settled)` —
 an instant jump. Now `confirmValueChange` runs the action and returns false, so
 the state never settles at "dismissed" and the box springs home by itself.
-One direction (left, Cider's), one obvious icon; the right-swipe's
+One direction (left), one obvious icon; the right-swipe's
 `QueuePlayNext` read as a monitor with a plus on it. Every queueing path goes
 through one helper that raises a small confirmation pill with the cover in it.
 
@@ -2803,10 +3417,10 @@ top.
 five-way list made artwork color and brightness mutually exclusive. Stored
 values migrate: Lights out → Dark; Show colors → System with dynamic on.
 
-## The Cider pass
+## The redesign
 
 A deliberate step away from strict Glass conformance toward Material 3
-Expressive, modelled on Cider's Android client.
+Expressive.
 
 **The player's background is the artwork, blurred.** Every earlier version
 *derived* a background from the cover — a palette, then a four-swatch mesh, then
@@ -2832,7 +3446,7 @@ mini player carries a smaller one.
 actions. Only the group's outer ends get the large radius; inner corners are
 tight, so the parts read as one control. Pressing squashes a segment rather than
 rippling it, which survives on artwork where a ripple would vanish. The
-transport has five parts rather than Cider's three: a podcast needs the 30-second
+transport has five parts rather than a music player's three: a podcast needs the 30-second
 jumps more than track skipping, so those take the full-size slots.
 
 **The mini player collapses to a bubble while you scroll.** Driven by a

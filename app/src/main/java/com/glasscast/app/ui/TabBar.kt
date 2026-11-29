@@ -1,5 +1,12 @@
 package com.glasscast.app.ui
 
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.LaunchedEffect
@@ -81,7 +88,7 @@ private val TabPad = 10.dp
 private val TabGap = 8.dp
 
 /**
- * The tab bar, rebuilt on Cider's.
+ * The tab bar.
  *
  * What made the old one feel stiff is that nothing in it ever *moved*: each tab
  * faded its own background in or out, so switching tabs was two fades in two
@@ -96,7 +103,7 @@ private val TabGap = 8.dp
  * while those widths are still animating, it chases a moving target, which is
  * where the fluid, slightly liquid feel comes from.
  *
- * Dark, as Cider's is: the bar is chrome floating over content, and a dark
+ * Dark: the bar is chrome floating over content, and a dark
  * pill reads as "on top" against a light page and a dark one alike. With
  * Adaptive tab bar on (Settings > Appearance) it follows the mini player to
  * its pale version over a dark page, crossfading (GlassCastRoot, chromeMix).
@@ -144,7 +151,7 @@ fun GlassTabBar(
                 } else {
                     Modifier
                         .clip(shape)
-                        // Opaque, as Cider's is. The page's blur shows around and beneath
+                        // Opaque. The page's blur shows around and beneath
                         // the bar (BottomGlassFade), not through it — the bar itself is a
                         // solid object in the cover's hue.
                         .drawBehind {
@@ -237,7 +244,26 @@ internal fun TabStrip(
     val pill = remember { Animatable(selectedIndex.toFloat()) }
     LaunchedEffect(selectedIndex) { pill.animateTo(selectedIndex.toFloat(), barSpring()) }
     val labeled = remember { Animatable(if (compact) 0f else 1f) }
-    LaunchedEffect(compact) { labeled.animateTo(if (compact) 0f else 1f, barSpring()) }
+
+    /*
+     * Dragging along the bar (2.3): a finger that
+     * moves sideways on the bar takes hold of the pill. The label folds away
+     * so every tab is an icon of the same width, the pill lifts and follows
+     * the finger, ticking as it crosses each tab, and pulls against the
+     * finger past the first and last; let go and that tab opens, its label
+     * unfolding as the pill lands. A plain tap is still a tap.
+     */
+    var dragging by remember { mutableStateOf(false) }
+    var hovered by remember { mutableStateOf(-1) }
+    // How lifted the pill is: 1 while held. In fast and flat, back with a bounce.
+    val lift = remember { Animatable(0f) }
+    LaunchedEffect(dragging) {
+        if (dragging) lift.animateTo(1f, Motion.hold()) else lift.animateTo(0f, Motion.release())
+    }
+    LaunchedEffect(compact, dragging) { labeled.animateTo(if (compact || dragging) 0f else 1f, barSpring()) }
+    val dragScope = androidx.compose.runtime.rememberCoroutineScope()
+    val latestSelect by androidx.compose.runtime.rememberUpdatedState(onTabSelected)
+    val latestSelected by androidx.compose.runtime.rememberUpdatedState(selectedIndex)
 
     // The tab being left keeps its label while it narrows, fading with the
     // room it has left. It used to vanish the moment another tab was tapped,
@@ -259,6 +285,7 @@ internal fun TabStrip(
                 TabItem(
                     tab = tab,
                     selected = selected,
+                    lit = if (dragging) index == hovered else selected,
                     // How much of the selected tab's label is showing:
                     // the same number that gives it its extra width
                     // (below), so the label and the room for it grow and
@@ -270,7 +297,7 @@ internal fun TabStrip(
                             (1f - kotlin.math.abs(pill.value - index)).coerceAtLeast(0f)).coerceIn(0f, 1f)
                     },
                     room = { labelRoom.getOrElse(index) { 0 } },
-                    content = if (selected) selectedInk else ink,
+                    content = if (if (dragging) index == hovered else selected) selectedInk else ink,
                     restAlpha = restAlpha,
                     enabled = enabled,
                     modifier = Modifier,
@@ -282,15 +309,82 @@ internal fun TabStrip(
             }
         },
         modifier = modifier
+            .pointerInput(enabled, tabs.size) {
+                if (!enabled || tabs.isEmpty()) return@pointerInput
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    var holding = false
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) {
+                                if (holding) {
+                                    change.consume()
+                                    val to = hovered.coerceIn(0, tabs.lastIndex)
+                                    if (to != latestSelected) haptics.play(Haptic.Select)
+                                    dragScope.launch { pill.animateTo(to.toFloat(), barSpring()) }
+                                    latestSelect(to)
+                                }
+                                break
+                            }
+                            if (!holding) {
+                                val dx = change.position.x - down.position.x
+                                val dy = change.position.y - down.position.y
+                                when {
+                                    kotlin.math.abs(dx) > viewConfiguration.touchSlop && kotlin.math.abs(dx) > kotlin.math.abs(dy) -> {
+                                        holding = true
+                                        dragging = true
+                                        hovered = latestSelected
+                                    }
+                                    kotlin.math.abs(dy) > viewConfiguration.touchSlop -> break
+                                }
+                            }
+                            if (holding) {
+                                change.consume()
+                                val p = pillAt(change.position.x, slots, tabs.size, density)
+                                dragScope.launch { pill.snapTo(p) }
+                                val over = kotlin.math.round(p).toInt().coerceIn(0, tabs.lastIndex)
+                                if (over != hovered) {
+                                    hovered = over
+                                    haptics.play(Haptic.Tick)
+                                }
+                            }
+                        }
+                    } finally {
+                        dragging = false
+                    }
+                }
+            }
             .drawBehind {
                 val last = (tabs.size - 1).coerceAtLeast(0)
-                val p = pill.value.coerceIn(0f, last.toFloat())
-                val i = p.toInt().coerceAtMost(last)
+                // Held, the pill may be pulled a little past the ends.
+                val p = pill.value.coerceIn(-0.5f, last + 0.5f)
+                val i = p.toInt().coerceIn(0, last)
                 val j = (i + 1).coerceAtMost(last)
                 val f = p - i
-                val x = slots[i * 2] + (slots[j * 2] - slots[i * 2]) * f
-                val w = slots[i * 2 + 1] + (slots[j * 2 + 1] - slots[i * 2 + 1]) * f
-                drawPill(x, w)
+                val x = if (p < 0f) slots[0] + p * slots[1]
+                else if (p > last) slots[last * 2] + (p - last) * slots[last * 2 + 1]
+                else slots[i * 2] + (slots[j * 2] - slots[i * 2]) * f
+                val w = if (p < 0f || p > last) slots[(if (p < 0f) 0 else last) * 2 + 1]
+                else slots[i * 2 + 1] + (slots[j * 2 + 1] - slots[i * 2 + 1]) * f
+                val l = lift.value
+                if (l == 0f) {
+                    drawPill(x, w)
+                } else {
+                    // Lifted: a touch wider and taller than the bar's row,
+                    // a little brighter, in whatever the look's pill is made of.
+                    scale(scaleX = 1f + 0.06f * l, scaleY = 1f + 0.14f * l, pivot = Offset(x + w / 2f, size.height / 2f)) {
+                        drawPill(x, w)
+                        drawRoundRect(
+                            // The bar's own ink, so it lightens a dark bar and deepens a pale one.
+                            color = ink().copy(alpha = 0.10f * l.coerceIn(0f, 1f)),
+                            topLeft = Offset(x, 0f),
+                            size = Size(w, size.height),
+                            cornerRadius = CornerRadius(size.height / 2f)
+                        )
+                    }
+                }
             }
     ) { measurables, constraints ->
         val total = constraints.maxWidth
@@ -364,6 +458,8 @@ internal fun TabStrip(
 private fun TabItem(
     tab: GlassTab,
     selected: Boolean,
+    /** Under the pill: the chosen tab, or the one a dragging finger is over. */
+    lit: Boolean = selected,
     reveal: () -> Float,
     room: () -> Int,
     content: () -> Color,
@@ -384,7 +480,7 @@ private fun TabItem(
     )
     // Read here, so a fade recomposes the tab, not the bar.
     val ink = content()
-    val tint = if (selected) ink else ink.copy(alpha = restAlpha)
+    val tint = if (lit) ink else ink.copy(alpha = restAlpha)
 
     val policy = remember(reveal, room) {
         object : MeasurePolicy {
@@ -445,4 +541,30 @@ private fun TabItem(
             .clickable(enabled = enabled, interactionSource = interaction, indication = null, onClick = onClick),
         measurePolicy = policy
     )
+}
+
+/**
+ * Where the pill sits for a finger at [x]: a tab's index at its middle and
+ * between two tabs part of the way across, as a fraction. Past the first or
+ * last middle it pulls against the finger, going at most about 20dp further
+ * however far the finger goes.
+ */
+private fun pillAt(x: Float, slots: FloatArray, count: Int, density: Float): Float {
+    if (count <= 0) return 0f
+    fun center(i: Int) = slots[i * 2] + slots[i * 2 + 1] / 2f
+    val first = center(0)
+    val last = center(count - 1)
+    fun pull(beyond: Float, width: Float): Float {
+        val k = beyond * 0.28f
+        val max = 20f * density
+        return (max * k / (max + k)) / width.coerceAtLeast(1f)
+    }
+    if (x <= first) return -pull(first - x, slots[1])
+    if (x >= last) return (count - 1) + pull(x - last, slots[(count - 1) * 2 + 1])
+    for (i in 0 until count - 1) {
+        val a = center(i)
+        val b = center(i + 1)
+        if (x <= b) return i + ((x - a) / (b - a).coerceAtLeast(1f)).coerceIn(0f, 1f)
+    }
+    return (count - 1).toFloat()
 }

@@ -2,7 +2,6 @@ package com.glasscast.app.ui
 
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -36,8 +35,8 @@ import androidx.compose.ui.unit.dp
 import com.glasscast.app.ui.seaglass.clearGlass
 
 /**
- * A connected button group — Material 3 Expressive's shape, as Cider uses it
- * for transport and for album actions.
+ * A connected button group, Material 3 Expressive's shape, for transport
+ * and for a show's actions.
  *
  * The buttons share a row with only a hairline between them, and only the
  * group's outer ends get the large radius; the inner corners are tight. That
@@ -91,8 +90,12 @@ fun RowScope.GroupButton(
     /** Overrides every corner — for a button whose shape carries meaning, like play. */
     cornerOverride: Dp? = null,
     enabled: Boolean = true,
+    /** Composed inside the button: a menu that should grow out of it (2.3). */
+    overlay: @Composable () -> Unit = {},
     onClick: () -> Unit
 ) {
+    // A menu in [overlay] grows out of this button.
+    val anchor = rememberMenuAnchor()
     // Sea Glass: each part is its own piece of glass. A quiet part is clear
     // glass, a colored one (play, an accent) glass in that color; the wide
     // middle is the most worn piece, as play is in the player.
@@ -115,6 +118,7 @@ fun RowScope.GroupButton(
                 .weight(weight)
                 .fillMaxHeight()
                 .padding(horizontal = 3.dp)
+                .menuAnchor(anchor)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (icon != null) {
@@ -125,14 +129,16 @@ fun RowScope.GroupButton(
                     Text(text = label, style = MaterialTheme.typography.titleSmall, color = ink)
                 }
             }
+            androidx.compose.runtime.CompositionLocalProvider(LocalMenuAnchor provides anchor) { overlay() }
         }
         return
     }
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    // In quickly and flat, out with a bounce (Motion.hold, Motion.release).
     val squash by animateFloatAsState(
         targetValue = if (pressed) 0.94f else 1f,
-        animationSpec = spring(dampingRatio = 0.55f),
+        animationSpec = if (pressed) Motion.hold() else Motion.release(),
         label = "groupPress"
     )
     // Frosted Glass: each part a capsule of frosted glass in its color.
@@ -143,6 +149,7 @@ fun RowScope.GroupButton(
             Modifier
                 .weight(weight)
                 .fillMaxHeight()
+                .menuAnchor(anchor)
                 .graphicsLayer {
                     scaleX = squash
                     scaleY = squash
@@ -167,6 +174,7 @@ fun RowScope.GroupButton(
                 if (icon != null && label != null) Spacer(Modifier.width(8.dp))
                 if (label != null) Text(text = label, style = MaterialTheme.typography.titleMedium, color = tint)
             }
+            androidx.compose.runtime.CompositionLocalProvider(LocalMenuAnchor provides anchor) { overlay() }
         }
         return
     }
@@ -177,6 +185,7 @@ fun RowScope.GroupButton(
         Modifier
             .weight(weight)
             .fillMaxHeight()
+            .menuAnchor(anchor)
             .graphicsLayer {
                 scaleX = squash
                 scaleY = squash
@@ -210,5 +219,6 @@ fun RowScope.GroupButton(
                 )
             }
         }
+        androidx.compose.runtime.CompositionLocalProvider(LocalMenuAnchor provides anchor) { overlay() }
     }
 }

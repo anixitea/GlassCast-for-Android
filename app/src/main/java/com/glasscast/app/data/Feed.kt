@@ -15,7 +15,14 @@ data class Feed(
     val etag: String = "",
     val lastModified: String = "",
     /** From <itunes:category text="…">, top level and nested. Drives Discover. */
-    val categories: List<String> = emptyList()
+    val categories: List<String> = emptyList(),
+    /**
+     * The Library folder this show sits in (2.1), or blank for the main grid.
+     * A folder is only its name: it exists while a show is in it.
+     */
+    val folder: String = "",
+    /** When [folder] was last set here, so the newest choice wins in a sync. */
+    val folderAt: Long = 0L
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("url", url)
@@ -28,6 +35,8 @@ data class Feed(
         put("etag", etag)
         put("lastModified", lastModified)
         put("categories", org.json.JSONArray(categories))
+        put("folder", folder)
+        put("folderAt", folderAt)
     }
 
     companion object {
@@ -43,7 +52,9 @@ data class Feed(
             lastModified = o.optString("lastModified"),
             categories = o.optJSONArray("categories")?.let { arr ->
                 List(arr.length()) { arr.optString(it) }.filter { it.isNotBlank() }
-            }.orEmpty()
+            }.orEmpty(),
+            folder = o.optString("folder"),
+            folderAt = o.optLong("folderAt")
         )
     }
 }

@@ -17,6 +17,23 @@ data class DirectoryResult(
 )
 
 /**
+ * An episode found by searching (2.3), from any show, in the library or not:
+ * enough to list it and, once its show's feed is read, find it there to play
+ * ([guid] first, then [audioUrl], then [title]).
+ */
+data class EpisodeResult(
+    val guid: String,
+    val title: String,
+    val showTitle: String,
+    val feedUrl: String,
+    val artworkUrl: String,
+    val audioUrl: String,
+    /** Milliseconds since 1970; 0 when unknown. */
+    val pubDate: Long,
+    val durationMs: Long
+)
+
+/**
  * A directory is anything that turns a search term into feed URLs.
  *
  * Podcast Index has better coverage but needs credentials, so iTunes goes
@@ -109,6 +126,53 @@ object ITunesDirectory : PodcastDirectory {
             conn?.disconnect()
         }
     }
+
+    /**
+     * Episodes whose title or description has [term], from every show Apple
+     * lists (2.3, the Search tab): someone's name finds the episodes they're
+     * on, not only shows named after them. Same store as [search], newest
+     * first.
+     */
+    suspend fun searchEpisodes(term: String, limit: Int = 40): List<EpisodeResult> = withContext(Dispatchers.IO) {
+        if (term.isBlank()) return@withContext emptyList()
+        val country = Locale.getDefault().country.ifBlank { "US" }
+        val encoded = URLEncoder.encode(term.trim(), "UTF-8")
+        val body = get(
+            "https://itunes.apple.com/search" +
+                "?media=podcast&entity=podcastEpisode&limit=$limit&country=$country&term=$encoded"
+        ) ?: return@withContext emptyList()
+        val results = runCatching { JSONObject(body).optJSONArray("results") }.getOrNull()
+            ?: return@withContext emptyList()
+        val seen = HashSet<String>()
+        val out = ArrayList<EpisodeResult>()
+        for (i in 0 until results.length()) {
+            val o = results.optJSONObject(i) ?: continue
+            val feed = o.optString("feedUrl")
+            val title = o.optString("trackName")
+            if (feed.isBlank() || title.isBlank()) continue
+            val guid = o.optString("episodeGuid").ifBlank { o.optLong("trackId").toString() }
+            if (!seen.add("$feed|$guid")) continue
+            out += EpisodeResult(
+                guid = guid,
+                title = title,
+                showTitle = o.optString("collectionName"),
+                feedUrl = feed,
+                artworkUrl = o.optString("artworkUrl600").ifBlank { o.optString("artworkUrl160") }
+                    .ifBlank { o.optString("artworkUrl100") },
+                audioUrl = o.optString("episodeUrl"),
+                pubDate = parseDate(o.optString("releaseDate")),
+                durationMs = o.optLong("trackTimeMillis")
+            )
+        }
+        out.sortedByDescending { it.pubDate }
+    }
+
+    /** Apple's dates: "2026-11-20T08:00:00Z". */
+    private fun parseDate(s: String): Long = runCatching {
+        java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US)
+            .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
+            .parse(s)?.time ?: 0L
+    }.getOrDefault(0L)
 
     /**
      * The charts feed ranks shows but doesn't carry feed URLs, so the ids it

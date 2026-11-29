@@ -63,6 +63,9 @@ import com.glasscast.app.ui.Haptic
 import com.glasscast.app.ui.LocalPlayerScope
 import com.glasscast.app.ui.MiniArtKey
 import com.glasscast.app.ui.MiniArtShape
+import com.glasscast.app.ui.MiniHome
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
 import com.glasscast.app.ui.rememberHaptics
 import com.glasscast.app.ui.sharedArtwork
 import com.glasscast.app.ui.skipForwardIcon
@@ -283,11 +286,23 @@ fun LiquidAccessory(
     val progress = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
     // Once it has drawn in to the circle, it is the bubble: the cover becomes glass, and the buttons stop taking taps.
     val bubble by remember { derivedStateOf { minimize.value > 0.6f } }
-    SideEffect { MiniArtShape.bubble = 0f; MiniArtShape.sea = false }
+    SideEffect {
+        MiniArtShape.bubble = 0f
+        MiniArtShape.sea = false
+        // Glass: the closing player fades into it rather than landing on it.
+        MiniHome.color = Color.Unspecified
+        MiniHome.solid = false
+    }
 
     Box(
         modifier
             .fillMaxSize()
+            // Where the player closes on (see MiniHome).
+            .onGloballyPositioned {
+                val b = it.boundsInRoot()
+                MiniHome.card = b
+                MiniHome.corner = minOf(b.width, b.height) / 2f
+            }
             .liquidGlass(backdrop, LiquidMaterial.regular(dark), dark = dark)
             .clip(CircleShape)
             .clickable(
@@ -425,6 +440,7 @@ fun LiquidAccessory(
                         p.place((fromX + (toX - fromX) * a).roundToInt(), (h - side) / 2)
                     }
                 }
+                .onGloballyPositioned { MiniHome.art = it.boundsInRoot() }
                 .graphicsLayer {
                     val round = liquidSlide(minimize.value)
                     val fraction = LiquidArtCorner + (0.5f - LiquidArtCorner) * round
@@ -468,6 +484,7 @@ fun LiquidAccessory(
  * it at 7dp), and its corner as a share of the side in the capsule.
  */
 private val LiquidAccessoryArt = 38.dp
+
 private val LiquidBubbleArt = 46.dp
 private val LiquidArtInset = 11.dp
 private const val LiquidArtCorner = 9f / 38f

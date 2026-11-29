@@ -148,9 +148,32 @@ internal object MiniArtShape {
      * the player.
      */
     @JvmField var bigCorner: Float = 0f
+    /**
+     * The player's cover's side in pixels, when it's smaller than where the
+     * shape starts changing (280dp): then it starts from there, so the cover
+     * is exactly its own shape the moment it starts moving. 0: not set.
+     */
+    @JvmField var bigSide: Float = 0f
     /** Sea Glass: the bubble is a pebble (seaBubbleOutline), at this turn. */
     @JvmField var sea: Boolean = false
     @JvmField var seaTurn: Float = 0f
+}
+
+/**
+ * Where the mini player stands, for the player to close on (2.4): its card
+ * (or the bubble) and its cover, in root coordinates, the card's corner and
+ * color, and whether the card is solid there (the bubble and the Liquid
+ * Glass capsule aren't, so the player fades into them rather than landing on
+ * them). Written by whichever mini player is showing, each time it's placed
+ * or drawn. While the player is open the mini player isn't composed, so this
+ * is where it last stood, which is where it comes back.
+ */
+internal object MiniHome {
+    var card: Rect? = null
+    var art: Rect? = null
+    var corner: Float = 0f
+    var color: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified
+    var solid: Boolean = true
 }
 
 /**
@@ -171,7 +194,9 @@ internal val FlightClip: Shape = object : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
         val side = minOf(size.width, size.height)
         val small = with(density) { 48.dp.toPx() }
-        val big = with(density) { 280.dp.toPx() }
+        val big = with(density) { 280.dp.toPx() }.let { b ->
+            if (MiniArtShape.bigSide > small * 2f) minOf(b, MiniArtShape.bigSide) else b
+        }
         val t = ((big - side) / (big - small)).coerceIn(0f, 1f)
         if (MiniArtShape.bubble >= 1f) {
             if (MiniArtShape.sea) {
@@ -186,24 +211,30 @@ internal val FlightClip: Shape = object : Shape {
                 )
                 return Outline.Generic(path)
             }
-            return Outline.Generic(bubbleFlightPath(size, t))
+            return Outline.Generic(bubbleFlightPath(size, t, MiniArtShape.bigCorner))
         }
         val radius = MiniArtShape.bigCorner * (1f - t) + MiniArtShape.roundness * side * t * t
         return Outline.Rounded(RoundRect(0f, 0f, size.width, size.height, CornerRadius(radius)))
     }
 }
 
-private fun bubbleFlightPath(size: Size, t: Float): Path {
+private fun bubbleFlightPath(size: Size, t: Float, corner: Float): Path {
     // Squareness: a superellipse exponent from 24 (all but a rectangle) down
     // to 2 (an ellipse — a circle once the bounds are square), done by 70%.
     val relax = (t / 0.7f).coerceIn(0f, 1f)
-    val n = 24.0 + (2.0 - 24.0) * (1f - (1f - relax) * (1f - relax))
+    val ease = 1f - (1f - relax) * (1f - relax)
+    val n = 24.0 + (2.0 - 24.0) * ease
     // Scallops grow in over the last 40%, eased at both ends.
     val g = ((t - 0.6f) / 0.4f).coerceIn(0f, 1f)
     val depth = CookieDepth * g * g * (3f - 2f * g)
     val a = size.width / 2.0
     val b = size.height / 2.0
-    val steps = 96
+    // A cover with rounded corners of its own (the cover card, Sea Glass's
+    // inset one) starts from exactly those: its corners round on out to the
+    // circle instead, finer stepped so they stay round while large.
+    val rounded = corner > 0f
+    val cornerNow = if (rounded) corner + (minOf(a, b) - corner) * ease else 0.0
+    val steps = if (rounded) 192 else 96
     val path = Path()
     for (i in 0..steps) {
         val theta = -PI / 2 + 2 * PI * i / steps
@@ -211,7 +242,8 @@ private fun bubbleFlightPath(size: Size, t: Float): Path {
         val s = abs(sin(theta))
         // Superellipse radius in this direction; written as a·b / (…)^(1/n)
         // so the powers stay in range at any size.
-        val se = a * b / ((b * c).pow(n) + (a * s).pow(n)).pow(1.0 / n)
+        val se = if (rounded) roundedRectRadius(c, s, a, b, cornerNow)
+        else a * b / ((b * c).pow(n) + (a * s).pow(n)).pow(1.0 / n)
         // As cookiePath: shrunk by the depth so the crests land on the edge.
         val r = se * (1.0 + depth * cos(CookieLobes * (theta + MiniArtShape.rotation))) / (1.0 + depth)
         val x = (a + r * cos(theta)).toFloat()
@@ -220,4 +252,27 @@ private fun bubbleFlightPath(size: Size, t: Float): Path {
     }
     path.close()
     return path
+}
+
+/**
+ * How far a rounded rectangle's edge is from its middle in the direction
+ * whose cosine and sine are [c] and [s] (both taken positive): half-sides
+ * [a] and [b], corners [r].
+ */
+private fun roundedRectRadius(c: Double, s: Double, a: Double, b: Double, r: Double): Double {
+    val rr = r.coerceIn(0.0, minOf(a, b))
+    // The straight sides first: the right one, then the top.
+    if (c > 1e-9) {
+        val t = a / c
+        if (t * s <= b - rr) return t
+    }
+    if (s > 1e-9) {
+        val t = b / s
+        if (t * c <= a - rr) return t
+    }
+    // Then the corner's arc, round (a − r, b − r).
+    val ox = a - rr
+    val oy = b - rr
+    val dot = c * ox + s * oy
+    return dot + kotlin.math.sqrt((dot * dot - (ox * ox + oy * oy) + rr * rr).coerceAtLeast(0.0))
 }

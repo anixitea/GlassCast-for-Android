@@ -334,7 +334,7 @@ fun TvPlayerScreen(
                 }
                 Spacer(Modifier.height(14.dp))
 
-                // The panel bar: the phone's Cider pill as a connected group,
+                // The panel bar: the phone's button pill as a connected group,
                 // four equal slots under the transport. Icons, as on the phone
                 // — labels didn't fit (Timer was a sliver in English and every
                 // other language is longer); the side panel names each tab.
@@ -855,6 +855,7 @@ private fun TvSidePanel(
                 TvPanelLabel(tr("SOUND"))
                 TvToggleRow(tr("Skip silence"), skipSilence, accent) { onSkipSilenceChange(!skipSilence) }
                 TvToggleRow(tr("Boost voices"), voiceBoost, accent) { onVoiceBoostChange(!voiceBoost) }
+                TvToggleRow(tr("Skip ads"), skipAds, accent) { onSkipAdsChange(!skipAds) }
             }
 
             TvPanel.TIMER -> {

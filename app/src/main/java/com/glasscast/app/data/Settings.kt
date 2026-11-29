@@ -24,7 +24,30 @@ enum class ThemeMode { SYSTEM, LIGHT, DARK }
  */
 enum class Look { ORIGINAL, SEA_GLASS, LIQUID_GLASS }
 enum class EpisodeSort { NEWEST_FIRST, OLDEST_FIRST }
-enum class ShowSort { RECENTLY_UPDATED, RECENTLY_PLAYED }
+enum class ShowSort { RECENTLY_UPDATED, RECENTLY_PLAYED, A_TO_Z }
+
+/**
+ * Shows A to Z (2.3), as a person reads a shelf: case and accents aside,
+ * and a leading "The", "A" or "An" skipped, so The Daily files under D.
+ * Korean and other scripts sort by the phone's own rules.
+ */
+fun List<Feed>.aToZ(): List<Feed> {
+    val collator = java.text.Collator.getInstance().apply { strength = java.text.Collator.PRIMARY }
+    val article = Regex("^(the|a|an)\\s+", RegexOption.IGNORE_CASE)
+    return sortedWith(compareBy(collator) { it.title.trim().replace(article, "") })
+}
+
+/** Library's covers (2.1): Large is two across on a phone, Small three. A pinch switches them too. */
+enum class GridSize { LARGE, SMALL }
+
+/**
+ * How long a download is kept once its episode is played (2.3): for good,
+ * not at all, a day or a week from when it was played.
+ */
+enum class KeepPlayed(val hours: Int) { FOREVER(-1), NONE(0), DAY(24), WEEK(24 * 7) }
+
+/** How long any download is kept, played or not, from when it downloaded (2.3). */
+enum class KeepDownloads(val days: Int) { FOREVER(-1), WEEK(7), TWO_WEEKS(14), MONTH(30) }
 
 class Settings(context: Context) {
 
@@ -102,6 +125,49 @@ class Settings(context: Context) {
             .getOrDefault(ShowSort.RECENTLY_UPDATED)
     )
     val showSort: StateFlow<ShowSort> = _showSort.asStateFlow()
+
+    private val _gridSize = MutableStateFlow(
+        runCatching { GridSize.valueOf(prefs.getString(KEY_GRID_SIZE, null) ?: "LARGE") }
+            .getOrDefault(GridSize.LARGE)
+    )
+    val gridSize: StateFlow<GridSize> = _gridSize.asStateFlow()
+
+    fun setGridSize(size: GridSize) {
+        _gridSize.value = size
+        prefs.edit().putString(KEY_GRID_SIZE, size.name).apply()
+    }
+
+    /** The unplayed counts on Library's covers (2.2: they can be turned off). On unless turned off. */
+    private val _unplayedCounts = MutableStateFlow(prefs.getBoolean(KEY_UNPLAYED_COUNTS, true))
+    val unplayedCounts: StateFlow<Boolean> = _unplayedCounts.asStateFlow()
+
+    fun setUnplayedCounts(on: Boolean) {
+        _unplayedCounts.value = on
+        prefs.edit().putBoolean(KEY_UNPLAYED_COUNTS, on).apply()
+    }
+
+    /**
+     * Episodes tagged Heard before that the listener said weren't the same
+     * (2.1): the tag stays off them. Kept by guid.
+     */
+    private val _notHeardBefore = MutableStateFlow(
+        prefs.getStringSet(KEY_NOT_HEARD, emptySet())?.toSet() ?: emptySet()
+    )
+    val notHeardBefore: StateFlow<Set<String>> = _notHeardBefore.asStateFlow()
+
+    /** Dismissals from a backup or the account (2.1): added to this device's. */
+    fun addNotHeardBefore(guids: Collection<String>) {
+        val next = _notHeardBefore.value + guids.filter { it.isNotBlank() }
+        if (next.size == _notHeardBefore.value.size) return
+        _notHeardBefore.value = next
+        prefs.edit().putStringSet(KEY_NOT_HEARD, next).apply()
+    }
+
+    fun markNotHeardBefore(guid: String) {
+        val next = _notHeardBefore.value + guid
+        _notHeardBefore.value = next
+        prefs.edit().putStringSet(KEY_NOT_HEARD, next).apply()
+    }
 
     private val _hidePlayedInLatest = MutableStateFlow(prefs.getBoolean(KEY_HIDE_PLAYED, false))
     val hidePlayedInLatest: StateFlow<Boolean> = _hidePlayedInLatest.asStateFlow()
@@ -197,16 +263,16 @@ class Settings(context: Context) {
     /** Lift quiet voices without clipping loud ones. */
     private val _voiceBoost = MutableStateFlow(prefs.getBoolean(KEY_VOICE_BOOST, false))
     val voiceBoost: StateFlow<Boolean> = _voiceBoost.asStateFlow()
-    // Skip ads is parked (1.4): its toggle is gone, so it's pinned off — a
-    // value saved while testing must not keep it running where no one can
-    // see or turn it off. The engine (AdFinder, AdSkipper, the service's
-    // ticker, the progress-line marks) stays in the code, dormant.
-    private val _skipAds = MutableStateFlow(false)
-    /** Skip ad breaks found in chapters and transcripts (see AdFinder). Off unless turned on. */
+    // Skip ads, back in 2.2 (data/AdPrints: ads found by hearing them again
+    // in other downloaded episodes, plus AdFinder's chapters and
+    // transcripts). Saved under a new key: a value left over from testing
+    // the parked 1.4 version mustn't turn it on by itself.
+    private val _skipAds = MutableStateFlow(prefs.getBoolean(KEY_SKIP_ADS_PRINTS, false))
+    /** Skip ad breaks in downloaded episodes. Off unless turned on. */
     val skipAds: StateFlow<Boolean> = _skipAds.asStateFlow()
     fun setSkipAds(on: Boolean) {
         _skipAds.value = on
-        prefs.edit().putBoolean(KEY_SKIP_ADS, on).apply()
+        prefs.edit().putBoolean(KEY_SKIP_ADS_PRINTS, on).apply()
     }
 
 
@@ -357,6 +423,106 @@ class Settings(context: Context) {
         prefs.edit().putBoolean(KEY_SHAKE, on).apply()
     }
 
+    /**
+     * Keep playing (2.3, the ∞ in Up Next and the player's ⋯): when Up Next
+     * runs out, the show goes on with its next episode. Off unless turned on.
+     */
+    private val _keepPlaying = MutableStateFlow(prefs.getBoolean(KEY_KEEP_PLAYING, false))
+    val keepPlaying: StateFlow<Boolean> = _keepPlaying.asStateFlow()
+
+    fun setKeepPlaying(on: Boolean) {
+        _keepPlaying.value = on
+        prefs.edit().putBoolean(KEY_KEEP_PLAYING, on).apply()
+    }
+
+    /** With [keepPlaying]: any unplayed episode of the show, at random, instead of the next one. */
+    private val _shuffleShow = MutableStateFlow(prefs.getBoolean(KEY_SHUFFLE_SHOW, false))
+    val shuffleShow: StateFlow<Boolean> = _shuffleShow.asStateFlow()
+
+    fun setShuffleShow(on: Boolean) {
+        // Turning shuffle on deals a new order (see keepPlayingLine).
+        if (on && !_shuffleShow.value) {
+            _shuffleSeed.value = kotlin.random.Random.nextLong()
+            prefs.edit().putLong(KEY_SHUFFLE_SEED, _shuffleSeed.value).apply()
+        }
+        _shuffleShow.value = on
+        prefs.edit().putBoolean(KEY_SHUFFLE_SHOW, on).apply()
+    }
+
+    /**
+     * Episodes swiped out of keep playing's line in Up Next: the show goes on
+     * without them. The latest 300, oldest first.
+     */
+    private val _keepSkipped = MutableStateFlow(
+        runCatching {
+            val arr = org.json.JSONArray(prefs.getString(KEY_KEEP_SKIPPED, "[]"))
+            List(arr.length()) { arr.getString(it) }
+        }.getOrDefault(emptyList())
+    )
+    val keepSkipped: StateFlow<List<String>> = _keepSkipped.asStateFlow()
+
+    fun skipInKeepPlaying(guid: String) {
+        val next = (_keepSkipped.value - guid + guid).takeLast(300)
+        _keepSkipped.value = next
+        prefs.edit().putString(KEY_KEEP_SKIPPED, org.json.JSONArray(next).toString()).apply()
+    }
+
+    /** The order shuffle plays the show in, kept so Up Next and the player agree on it. */
+    private val _shuffleSeed = MutableStateFlow(prefs.getLong(KEY_SHUFFLE_SEED, 0x5EA61A55L))
+    val shuffleSeed: StateFlow<Long> = _shuffleSeed.asStateFlow()
+
+    /** The welcome tour has been seen, or skipped (2.3). */
+    private val _onboarded = MutableStateFlow(prefs.getBoolean(KEY_ONBOARDED, false))
+    val onboarded: StateFlow<Boolean> = _onboarded.asStateFlow()
+
+    fun setOnboarded(done: Boolean) {
+        _onboarded.value = done
+        prefs.edit().putBoolean(KEY_ONBOARDED, done).apply()
+    }
+
+    /** The player's progress line as a wave (2.3: it can be a plain line). On unless turned off. */
+    private val _waveLine = MutableStateFlow(prefs.getBoolean(KEY_WAVE_LINE, true))
+    val waveLine: StateFlow<Boolean> = _waveLine.asStateFlow()
+
+    fun setWaveLine(on: Boolean) {
+        _waveLine.value = on
+        prefs.edit().putBoolean(KEY_WAVE_LINE, on).apply()
+    }
+
+    /**
+     * The player's cover across the top of the screen, fading into its own
+     * blur (2.3: it can be a card instead, whole, on the blur). On unless
+     * turned off.
+     */
+    private val _fullCover = MutableStateFlow(prefs.getBoolean(KEY_FULL_COVER, true))
+    val fullCover: StateFlow<Boolean> = _fullCover.asStateFlow()
+
+    fun setFullCover(on: Boolean) {
+        _fullCover.value = on
+        prefs.edit().putBoolean(KEY_FULL_COVER, on).apply()
+    }
+
+    /** Deleting downloads by themselves (2.3; DownloadCleanup). Both off unless chosen. */
+    private val _keepPlayed = MutableStateFlow(
+        runCatching { KeepPlayed.valueOf(prefs.getString(KEY_KEEP_PLAYED, null) ?: "FOREVER") }.getOrDefault(KeepPlayed.FOREVER)
+    )
+    val keepPlayed: StateFlow<KeepPlayed> = _keepPlayed.asStateFlow()
+
+    fun setKeepPlayed(keep: KeepPlayed) {
+        _keepPlayed.value = keep
+        prefs.edit().putString(KEY_KEEP_PLAYED, keep.name).apply()
+    }
+
+    private val _keepDownloads = MutableStateFlow(
+        runCatching { KeepDownloads.valueOf(prefs.getString(KEY_KEEP_DOWNLOADS, null) ?: "FOREVER") }.getOrDefault(KeepDownloads.FOREVER)
+    )
+    val keepDownloads: StateFlow<KeepDownloads> = _keepDownloads.asStateFlow()
+
+    fun setKeepDownloads(keep: KeepDownloads) {
+        _keepDownloads.value = keep
+        prefs.edit().putString(KEY_KEEP_DOWNLOADS, keep.name).apply()
+    }
+
     private companion object {
         const val KEY_THEME = "theme"
         const val KEY_LOOK = "look"
@@ -366,12 +532,16 @@ class Settings(context: Context) {
         const val KEY_SKIP_SILENCE = "skip_silence"
         const val KEY_VOICE_BOOST = "voice_boost"
         const val KEY_SKIP_ADS = "skip_ads"
+        const val KEY_SKIP_ADS_PRINTS = "skip_ads_prints"
         const val KEY_DISCOVER_HIDDEN_INFO = "discover_hidden_info"
         const val KEY_DISCOVER_HIDDEN = "discover_hidden"
         const val KEY_EPISODE_ORDER = "episode_order"
         const val KEY_NOTIF_PROMPT = "notification_prompt_shown"
         const val KEY_SORT = "sort"
         const val KEY_SHOW_SORT = "show_sort"
+        const val KEY_GRID_SIZE = "grid_size"
+        const val KEY_UNPLAYED_COUNTS = "unplayed_counts"
+        const val KEY_NOT_HEARD = "not_heard_before"
         const val KEY_SHAKE = "shake_to_restart"
         const val KEY_SKIP_SECONDS = "skip_seconds"
         const val KEY_HEADPHONE_SKIP = "headphone_skip"
@@ -383,6 +553,15 @@ class Settings(context: Context) {
         const val DEFAULT_CUSTOM = 0xFFAF52DE.toInt()
         const val KEY_HIDE_PLAYED = "hide_played_latest"
         const val KEY_HIDE_PLAYED_SHOWS = "hide_played_shows"
+        const val KEY_WAVE_LINE = "wave_line"
+        const val KEY_ONBOARDED = "onboarded"
+        const val KEY_KEEP_PLAYING = "keep_playing_show"
+        const val KEY_SHUFFLE_SHOW = "shuffle_show"
+        const val KEY_SHUFFLE_SEED = "shuffle_seed"
+        const val KEY_KEEP_SKIPPED = "keep_playing_skipped"
+        const val KEY_FULL_COVER = "full_cover"
+        const val KEY_KEEP_PLAYED = "keep_played"
+        const val KEY_KEEP_DOWNLOADS = "keep_downloads"
     }
 }
 

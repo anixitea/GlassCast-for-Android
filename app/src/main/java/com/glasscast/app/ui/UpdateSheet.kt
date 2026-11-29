@@ -25,26 +25,22 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.SystemUpdate
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material.icons.automirrored.outlined.Notes
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -68,6 +64,7 @@ import com.glasscast.app.update.UpdateState
 
 /**
  * "GlassCast 1.2 is out" — dropped in from the top, where the toast lives.
+ * [anchor]: the update's tray grows out of it (2.4).
  * Dismissing it retires that version: it won't come back on its own, though
  * Settings › Check for updates always shows what's there.
  */
@@ -77,7 +74,8 @@ fun UpdateBanner(
     visible: Boolean,
     onOpen: () -> Unit,
     onDismiss: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    anchor: MenuAnchor? = null
 ) {
     AnimatedVisibility(
         visible = visible && release != null,
@@ -89,6 +87,7 @@ fun UpdateBanner(
         Row(
             Modifier
                 .padding(horizontal = 16.dp)
+                .then(if (anchor != null) Modifier.menuAnchor(anchor, 24.dp) else Modifier)
                 .shadow(14.dp, shape, clip = false)
                 .clip(shape)
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
@@ -143,22 +142,25 @@ fun UpdateBanner(
 }
 
 /**
- * The update itself: what's new, how big, and one button that walks the whole
- * way — download (with progress), verify, then Android's installer.
+ * The update itself (2.4: a tray like the menus, growing out of what opened
+ * it): what's new, how big, and one button that walks the whole way —
+ * download (with progress), verify, then Android's installer. The notes
+ * scroll in the tray's body, with the status and the buttons held under
+ * them; they were a small box of their own inside a sheet that also took the
+ * drag, and hard to scroll. Up to date, View changelog shows this version's.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun UpdateSheet(updater: AppUpdater, onDismiss: () -> Unit) {
+fun UpdateTray(updater: AppUpdater, expanded: Boolean, anchor: MenuAnchor?, onDismiss: () -> Unit) {
     val state by updater.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     // Coming back from "Allow from this source": carry on with the install
     // rather than making the user find the button again.
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(lifecycle, state) {
+    DisposableEffect(lifecycle, state, expanded) {
         val observer = LifecycleEventObserver { _, event ->
             val waiting = state
-            if (event == Lifecycle.Event.ON_RESUME && waiting is UpdateState.NeedsPermission &&
+            if (expanded && event == Lifecycle.Event.ON_RESUME && waiting is UpdateState.NeedsPermission &&
                 (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || context.packageManager.canRequestPackageInstalls())
             ) {
                 updater.install(waiting.release, waiting.file)
@@ -168,153 +170,110 @@ fun UpdateSheet(updater: AppUpdater, onDismiss: () -> Unit) {
         onDispose { lifecycle.removeObserver(observer) }
     }
 
+    // Up to date: this version's notes, once asked for.
+    var changelog by remember { mutableStateOf(false) }
+    LaunchedEffect(expanded) { if (expanded) changelog = false }
+
     val release = when (val s = state) {
         is UpdateState.Available -> s.release
         is UpdateState.Downloading -> s.release
         is UpdateState.ReadyToInstall -> s.release
         is UpdateState.NeedsPermission -> s.release
         is UpdateState.Failed -> s.release
+        is UpdateState.UpToDate -> s.release
         else -> null
     }
+    val upToDate = state is UpdateState.UpToDate
+    val notesShown = release != null && (!upToDate || changelog)
 
-    GlassSheet(
+    val action: MenuItem? = when (val s = state) {
+        is UpdateState.Available -> MenuItem(tr("Update"), Icons.Filled.SystemUpdate, keepOpen = true) { updater.download(s.release) }
+        is UpdateState.ReadyToInstall -> MenuItem(tr("Install"), Icons.Filled.SystemUpdate, keepOpen = true) { updater.install(s.release, s.file) }
+        is UpdateState.NeedsPermission -> MenuItem(tr("Allow"), keepOpen = true) { updater.openInstallPermission() }
+        is UpdateState.Failed -> MenuItem(tr("Try again"), keepOpen = true) {
+            val r = s.release
+            if (r != null) updater.download(r) else updater.check(manual = true)
+        }
+        is UpdateState.UpToDate -> when {
+            s.release == null -> null
+            changelog -> null
+            else -> MenuItem(tr("View changelog"), Icons.AutoMirrored.Outlined.Notes, keepOpen = true) { changelog = true }
+        }
+        UpdateState.Idle -> MenuItem(tr("Check for updates"), keepOpen = true) { updater.check(manual = true) }
+        else -> null
+    }
+    val github = if (release != null && release.pageUrl.isNotBlank()) {
+        listOf(MenuItem(tr("View on GitHub"), Icons.AutoMirrored.Outlined.OpenInNew) { updater.openReleasePage(release) })
+    } else {
+        emptyList()
+    }
+
+    GlassPanel(
+        expanded = expanded,
         onDismiss = onDismiss,
-    ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 24.dp)
-                .padding(bottom = 20.dp)
-        ) {
-            Text(
-                text = if (release != null) "GlassCast ${release.version}" else "GlassCast",
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = buildString {
-                    append(tr("You have {0}", updater.currentVersion))
-                    if (release != null && release.sizeBytes > 0) append(" · ${formatSize(release.sizeBytes)} download")
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            if (release != null) {
-                val blocks = remember(release.notes) { noteBlocks(release.notes) }
-                if (blocks.isNotEmpty()) {
-                    Spacer(Modifier.height(16.dp))
-                    val pictures = blocks.any { it is NoteBlock.Picture }
-                    Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = if (pictures) 420.dp else 260.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                            .verticalScroll(rememberScrollState())
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        blocks.forEach { block ->
-                            when (block) {
-                                is NoteBlock.Words -> Text(
-                                    text = block.text,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                is NoteBlock.Picture -> NotePicture(block)
-                            }
-                        }
-                    }
-                }
+        anchor = anchor,
+        header = MenuHeader(
+            title = if (release != null && !upToDate) "GlassCast ${release.version}" else "GlassCast ${updater.currentVersion}",
+            subtitle = buildString {
+                if (!upToDate) append(tr("You have {0}", updater.currentVersion))
+                if (!upToDate && release != null && release.sizeBytes > 0) append(" · ${formatSize(release.sizeBytes)} download")
             }
-
-            Spacer(Modifier.height(20.dp))
-
+        ),
+        foot = { c ->
             when (val s = state) {
-                is UpdateState.Checking -> StatusLine(tr("Checking GitHub…"))
-                is UpdateState.UpToDate -> StatusLine(tr("You're on the latest version."))
-                is UpdateState.Available -> ActionButton(tr("Update")) { updater.download(s.release) }
+                is UpdateState.Checking -> StatusLine(tr("Checking GitHub…"), c)
+                is UpdateState.UpToDate -> StatusLine(tr("You're on the latest version."), c)
                 is UpdateState.Downloading -> {
                     LinearProgressIndicator(
                         progress = { s.progress },
+                        color = c.accent,
+                        trackColor = c.tile,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(6.dp)
                             .clip(CircleShape)
                     )
                     Spacer(Modifier.height(10.dp))
-                    StatusLine(tr("Downloading… {0}%", (s.progress * 100).toInt()))
+                    StatusLine(tr("Downloading… {0}%", (s.progress * 100).toInt()), c)
                 }
-                is UpdateState.ReadyToInstall -> {
-                    StatusLine(tr("Downloaded and verified. Confirm in Android's installer."))
-                    Spacer(Modifier.height(12.dp))
-                    ActionButton(tr("Install")) { updater.install(s.release, s.file) }
-                }
-                is UpdateState.NeedsPermission -> {
-                    StatusLine(
-                        "Android needs your OK for GlassCast to install its own updates. " +
-                            tr("It asks once — switch it on, then come back.")
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    ActionButton(tr("Allow")) { updater.openInstallPermission() }
-                }
-                is UpdateState.Failed -> {
-                    StatusLine(s.message, error = true)
-                    Spacer(Modifier.height(12.dp))
-                    ActionButton(tr("Try again")) {
-                        val r = s.release
-                        if (r != null) updater.download(r) else updater.check(manual = true)
+                is UpdateState.ReadyToInstall -> StatusLine(tr("Downloaded and verified. Confirm in Android's installer."), c)
+                is UpdateState.NeedsPermission -> StatusLine(
+                    "Android needs your OK for GlassCast to install its own updates. " +
+                        tr("It asks once — switch it on, then come back."),
+                    c
+                )
+                is UpdateState.Failed -> StatusLine(s.message, c, error = true)
+                else -> Unit
+            }
+        },
+        wide = action,
+        tiles = github
+    ) { c ->
+        if (notesShown && release != null) {
+            val blocks = remember(release.notes) { noteBlocks(release.notes) }
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                blocks.forEach { block ->
+                    when (block) {
+                        is NoteBlock.Words -> Text(
+                            text = block.text,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = c.ink
+                        )
+                        is NoteBlock.Picture -> NotePicture(block, c)
                     }
                 }
-                UpdateState.Idle -> ActionButton(tr("Check for updates")) { updater.check(manual = true) }
-            }
-
-            if (release != null && release.pageUrl.isNotBlank()) {
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = tr("View on GitHub"),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .align(Alignment.CenterHorizontally)
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { updater.openReleasePage(release) }
-                        .padding(horizontal = 14.dp, vertical = 8.dp)
-                )
             }
         }
     }
 }
 
 @Composable
-private fun StatusLine(text: String, error: Boolean = false) {
+private fun StatusLine(text: String, c: TrayColors, error: Boolean = false) {
     Text(
         text = text,
         style = MaterialTheme.typography.bodyMedium,
-        color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+        color = if (error) MaterialTheme.colorScheme.error else c.muted
     )
-}
-
-@Composable
-private fun ActionButton(label: String, onClick: () -> Unit) {
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .height(52.dp)
-            .clip(RoundedCornerShape(percent = 50))
-            .background(MaterialTheme.colorScheme.primary)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onPrimary
-        )
-    }
 }
 
 private fun formatSize(bytes: Long): String =
@@ -327,7 +286,7 @@ private fun formatSize(bytes: Long): String =
  * load leaves nothing behind.
  */
 @Composable
-private fun NotePicture(picture: NoteBlock.Picture) {
+private fun NotePicture(picture: NoteBlock.Picture, c: TrayColors) {
     val store = LocalImageStore.current
     val widthPx = with(LocalDensity.current) { LocalConfiguration.current.screenWidthDp.dp.roundToPx() }
         .coerceIn(320, 1080)
@@ -355,7 +314,7 @@ private fun NotePicture(picture: NoteBlock.Picture) {
                 .fillMaxWidth()
                 .height(160.dp)
                 .clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+                .background(c.tile)
         )
     }
 }

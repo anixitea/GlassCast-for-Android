@@ -126,6 +126,8 @@ fun SwipeToDelete(
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    /** What the tile says to a screen reader. */
+    description: String? = null,
     content: @Composable () -> Unit
 ) {
     val haptics = rememberHaptics()
@@ -154,7 +156,7 @@ fun SwipeToDelete(
                     alignment = Alignment.CenterEnd,
                     accent = MaterialTheme.colorScheme.error,
                     icon = Icons.Outlined.DeleteOutline,
-                    description = tr("Delete download")
+                    description = description ?: tr("Delete download")
                 )
             }
         },

@@ -346,7 +346,13 @@ class FeedStore(context: Context) {
         _feeds.update { list ->
             list.map {
                 if (it.url == feedUrl) {
-                    result.feed.copy(addedAt = it.addedAt, lastPlayedAt = it.lastPlayedAt)
+                    // The feed knows nothing of folders: the show keeps its own.
+                    result.feed.copy(
+                        addedAt = it.addedAt,
+                        lastPlayedAt = it.lastPlayedAt,
+                        folder = it.folder,
+                        folderAt = it.folderAt
+                    )
                 } else {
                     it
                 }
@@ -397,7 +403,114 @@ class FeedStore(context: Context) {
         if (changed) markFeedsDirty()
     }
 
-    fun updateEpisode(updated: Episode) {
+    // ------------------------------------------------------------- folders (2.1)
+
+    /** Puts a show in [folder] (trimmed), or back in the main grid when it's blank. */
+    fun moveToFolder(feedUrl: String, folder: String) {
+        val name = folder.trim()
+        val now = System.currentTimeMillis()
+        var changed = false
+        _feeds.update { list ->
+            list.map {
+                if (it.url == feedUrl && it.folder != name) {
+                    changed = true
+                    it.copy(folder = name, folderAt = now)
+                } else {
+                    it
+                }
+            }
+        }
+        if (changed) markFeedsDirty()
+    }
+
+    /**
+     * Every show in [from] moves to [to]. Renaming onto a folder that already
+     * exists joins the two, which is what a person typing that name means.
+     * A blank [to] ungroups them.
+     */
+    fun renameFolder(from: String, to: String) {
+        val name = to.trim()
+        if (from == name) return
+        val now = System.currentTimeMillis()
+        var changed = false
+        _feeds.update { list ->
+            list.map {
+                if (it.folder == from) {
+                    changed = true
+                    it.copy(folder = name, folderAt = now)
+                } else {
+                    it
+                }
+            }
+        }
+        if (changed) markFeedsDirty()
+    }
+
+    /** Folders from a backup or the account, by show: the most recent choice wins. */
+    fun restoreFolders(saved: Map<String, Pair<String, Long>>) {
+        if (saved.isEmpty()) return
+        var changed = false
+        _feeds.update { list ->
+            list.map { feed ->
+                val (folder, at) = saved[feed.url] ?: return@map feed
+                if (at > feed.folderAt && folder != feed.folder) {
+                    changed = true
+                    feed.copy(folder = folder, folderAt = at)
+                } else {
+                    feed
+                }
+            }
+        }
+        if (changed) markFeedsDirty()
+    }
+
+    // ------------------------------------------------------- marking played (2.1)
+
+    /**
+     * [episode] and every older episode of its show, played. For catching up
+     * on a show you've followed late, or coming over from another app. Returns
+     * how many changed.
+     */
+    fun markThisAndOlderPlayed(episode: Episode): Int {
+        val list = _episodes.value[episode.feedUrl] ?: return 0
+        val cutoff = episode.pubDate
+        val changed = list.filter { (it.guid == episode.guid || it.pubDate <= cutoff) && !it.played }
+        if (changed.isEmpty()) return 0
+        val guids = changed.mapTo(HashSet()) { it.guid }
+        _episodes.update { all ->
+            val current = all[episode.feedUrl] ?: return@update all
+            all + (episode.feedUrl to current.map { if (it.guid in guids) it.copy(played = true, positionMs = 0L) else it })
+        }
+        markEpisodesDirty(episode.feedUrl)
+        changed.forEach { onMarkedPlayed?.invoke(it, true) }
+        return changed.size
+    }
+
+    /** How many episodes [markThisAndOlderPlayed] would mark: this one and the older unplayed. */
+    fun olderUnplayedCount(episode: Episode): Int =
+        _episodes.value[episode.feedUrl].orEmpty().count {
+            (it.guid == episode.guid || it.pubDate <= episode.pubDate) && !it.effectivelyPlayed
+        }
+
+    /** An imported group's name, as an existing folder's when only the case differs. */
+    private fun resolveFolder(name: String): String =
+        _feeds.value.map { it.folder }.firstOrNull { it.isNotBlank() && it.equals(name.trim(), ignoreCase = true) }
+            ?: name.trim()
+
+    /** Everything a show has published so far, played (an OPML import's "start fresh"). */
+    private fun markEverythingPlayed(feedUrl: String) {
+        _episodes.update { all ->
+            val current = all[feedUrl] ?: return@update all
+            all + (feedUrl to current.map { if (it.played) it else it.copy(played = true, positionMs = 0L) })
+        }
+        markEpisodesDirty(feedUrl)
+    }
+
+    /**
+     * [persist] false changes only what's in memory (and on screen); the
+     * show's file catches up the next time anything in it is written.
+     */
+    fun updateEpisode(updated: Episode, persist: Boolean = true) {
         if (_episodes.value[updated.feedUrl] == null) return
         // update {}, as merge does: a refresh may be landing at the same moment.
         _episodes.update { all ->
@@ -405,19 +518,24 @@ class FeedStore(context: Context) {
             all + (updated.feedUrl to list.map { if (it.guid == updated.guid) updated else it })
         }
         // Only this show's file — a position save used to rewrite the library.
-        markEpisodesDirty(updated.feedUrl)
+        if (persist) markEpisodesDirty(updated.feedUrl)
     }
 
-    fun savePosition(guid: String, positionMs: Long, durationMs: Long) {
+    /**
+     * Where playback is. [persist] false while it's simply playing on (see
+     * PlaybackService.savePosition): the place moves in memory every few
+     * seconds, but the show's file, every episode's notes and all, is only
+     * rewritten when it's asked for. Finishing an episode is always written.
+     */
+    fun savePosition(guid: String, positionMs: Long, durationMs: Long, persist: Boolean = true) {
         val ep = episodeByGuid(guid) ?: return
         val markPlayed = durationMs > 0 && positionMs.toFloat() / durationMs >= 0.95f
-        updateEpisode(
-            ep.copy(
-                positionMs = positionMs,
-                durationMs = if (durationMs > 0) durationMs else ep.durationMs,
-                played = ep.played || markPlayed
-            )
+        val updated = ep.copy(
+            positionMs = positionMs,
+            durationMs = if (durationMs > 0) durationMs else ep.durationMs,
+            played = ep.played || markPlayed
         )
+        updateEpisode(updated, persist = persist || (updated.played && !ep.played))
     }
 
     /** Stamps the show so the recently-played sort has something to sort on. */
@@ -434,17 +552,23 @@ class FeedStore(context: Context) {
     }
 
     /**
-     * Started and not finished, for Continue listening (the car, the TV):
-     * shows played most recently first, newer episodes first within a show.
-     * Half a minute in counts as started, so a tap that played a few seconds
-     * doesn't.
+     * Started and not finished, for Continue listening (Library, the car, the
+     * TV): the episode heard most recently first, by [heard] (History's guid
+     * to when). What History doesn't know (from before it, or synced from
+     * elsewhere) follows, shows played most recently first, newer episodes
+     * first within a show. Half a minute in counts as started, so a tap that
+     * played a few seconds doesn't.
+     *
+     * 2.3: it went by show alone, so playing one episode brought every
+     * half-heard episode of that show to the front.
      */
-    fun inProgress(limit: Int = 30): List<Episode> {
+    fun inProgress(limit: Int = 30, heard: Map<String, Long> = emptyMap()): List<Episode> {
         val feeds = _feeds.value.associateBy { it.url }
         return _episodes.value.values.asSequence().flatten()
             .filter { it.positionMs > 30_000 && !it.effectivelyPlayed && it.durationMs > 0 }
             .sortedWith(
-                compareByDescending<Episode> { feeds[it.feedUrl]?.lastPlayedAt ?: 0L }
+                compareByDescending<Episode> { heard[it.guid] ?: 0L }
+                    .thenByDescending { feeds[it.feedUrl]?.lastPlayedAt ?: 0L }
                     .thenByDescending { it.pubDate }
             )
             .take(limit)
@@ -474,11 +598,20 @@ class FeedStore(context: Context) {
      * the app's network; a migration is a thing you do once and can wait thirty
      * seconds for. Progress is reported so the wait doesn't look like a hang.
      */
-    suspend fun importOpml(entries: List<OpmlEntry>) = withContext(Dispatchers.IO) {
+    suspend fun importOpml(entries: List<OpmlEntry>, markExistingPlayed: Boolean = false) = withContext(Dispatchers.IO) {
         _importProgress.value = ImportProgress(total = entries.size, running = true)
         entries.forEach { entry ->
             val already = _feeds.value.any { it.url.equals(entry.url, ignoreCase = true) }
             val reason = if (already) tr("Already subscribed") else subscribe(entry.url)
+            // Coming over from another app: what's out already counts as heard,
+            // so the unplayed counts start from what's new.
+            // subscribe() adds the show last; imports run one at a time.
+            val added = if (reason == null) _feeds.value.lastOrNull() else null
+            if (added != null && markExistingPlayed) markEverythingPlayed(added.url)
+            // A group in the file (2.1) is a folder here.
+            if (added != null && entry.folder.isNotBlank()) {
+                moveToFolder(added.url, resolveFolder(entry.folder))
+            }
             _importProgress.value = _importProgress.value.let {
                 it.copy(
                     done = it.done + 1,
@@ -498,7 +631,14 @@ class FeedStore(context: Context) {
     fun exportOpml(): String = Opml.build(_feeds.value)
 
     fun setPlayed(episode: Episode, played: Boolean) {
-        updateEpisode(episode.copy(played = played, positionMs = if (played) 0L else episode.positionMs))
+        // Marked unplayed after being heard to the end, it starts over: kept
+        // at the end, its place alone still counted it as played (2.4).
+        val position = when {
+            played -> 0L
+            episode.durationMs > 0 && episode.progress >= 0.95f -> 0L
+            else -> episode.positionMs
+        }
+        updateEpisode(episode.copy(played = played, positionMs = position))
         onMarkedPlayed?.invoke(episode, played)
     }
 

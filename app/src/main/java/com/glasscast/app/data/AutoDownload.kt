@@ -20,7 +20,7 @@ import android.net.NetworkCapabilities
  * Only the newest three are looked at so that a feed which re-dates its back
  * catalog can't fill the phone.
  *
- * Nothing is deleted automatically.
+ * Deleting is DownloadCleanup's, and only as Settings › Downloads says (2.3).
  */
 class AutoDownload(
     context: Context,

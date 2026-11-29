@@ -84,3 +84,43 @@ fun SortPill(sort: EpisodeSort, onToggle: () -> Unit) {
         )
     }
 }
+
+/**
+ * Shuffle (2.4), drawn after Jonathan's pick: two strands crossing, one
+ * passing over the other (the one under it broken either side), each ending
+ * in an open arrowhead. Stroked at 2, round ends and joins, the same weight
+ * as the infinity it sits beside in Up Next and the player's ⋯.
+ */
+val ShuffleIcon: ImageVector by lazy {
+    ImageVector.Builder("Shuffle", 24.dp, 24.dp, 24f, 24f).apply {
+        listOf<androidx.compose.ui.graphics.vector.PathBuilder.() -> Unit>(
+            // Over: top left to bottom right.
+            {
+                moveTo(2.5f, 7.5f); lineTo(6.6f, 7.5f)
+                curveTo(11.4f, 7.5f, 12.6f, 16.5f, 17.4f, 16.5f)
+                lineTo(21f, 16.5f)
+            },
+            // Under: bottom left up to the crossing, then on from it to the top right.
+            {
+                moveTo(2.5f, 16.5f); lineTo(6.6f, 16.5f)
+                curveTo(8.14f, 16.5f, 9.3f, 15.58f, 10.34f, 14.33f)
+                moveTo(13.66f, 9.67f)
+                curveTo(14.7f, 8.42f, 15.86f, 7.5f, 17.4f, 7.5f)
+                lineTo(21f, 7.5f)
+            },
+            // The arrowheads.
+            {
+                moveTo(18.2f, 4.7f); lineTo(21f, 7.5f); lineTo(18.2f, 10.3f)
+                moveTo(18.2f, 13.7f); lineTo(21f, 16.5f); lineTo(18.2f, 19.3f)
+            }
+        ).forEach { draw ->
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+                pathBuilder = draw
+            )
+        }
+    }.build()
+}

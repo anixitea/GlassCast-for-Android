@@ -1,5 +1,6 @@
 package com.glasscast.app.tv
 
+import com.glasscast.app.data.aToZ
 import com.glasscast.app.ui.tr
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
@@ -141,14 +142,22 @@ fun TvLibraryScreen(
     continueListening: List<Episode> = emptyList(),
     feedFor: (Episode) -> Feed? = { null },
     onPlay: (Episode) -> Unit = {},
-    onEpisodeMenu: (Episode) -> Unit = {}
+    onEpisodeMenu: (Episode) -> Unit = {},
+    /** Episodes not yet played, for the count on a cover (2.1). */
+    unplayed: (Feed) -> Int = { 0 },
+    /** Folders come from the phone (2.1): the TV shows them and opens them. */
+    onOpenFolder: (String) -> Unit = {},
+    /** A folder's own cover, set on the phone, or blank. */
+    folderCover: (String) -> String = { "" }
 ) {
     val ordered = remember(feeds, showSort) {
         when (showSort) {
             ShowSort.RECENTLY_UPDATED -> feeds.sortedByDescending(latestAt)
             ShowSort.RECENTLY_PLAYED -> feeds.sortedByDescending { it.lastPlayedAt }
+            ShowSort.A_TO_Z -> feeds.aToZ()
         }
     }
+    val items = remember(ordered) { com.glasscast.app.ui.libraryItems(ordered) }
 
     if (ordered.isEmpty()) {
         // The empty state has to be focusable too. Every screen is handed a
@@ -213,35 +222,29 @@ fun TvLibraryScreen(
             TvHeading(tr("Podcasts"), tr("{0} shows", ordered.size), colors)
         }
 
-        itemsIndexed(ordered, key = { _, feed -> feed.url }, contentType = { _, _ -> "show" }) { index, feed ->
-            Column(
-                Modifier
-                    .then(if (index == 0 && continueListening.isEmpty()) Modifier.focusRequester(focusRequester) else Modifier)
-                    .tvFocusable(accent = colors.chromeButton) { onOpenFeed(feed) }
-            ) {
-                // Decoded near the size it's shown: a tile on the Streamer's
-                // 1080p interface is about 140dp wide. At 260dp every cover
-                // cost four times the pixels to decode and keep in memory.
-                Artwork(url = feed.imageUrl, sizeDp = 180.dp, corner = 16.dp, fill = true)
-                Spacer(Modifier.height(10.dp))
-                Column(Modifier.padding(horizontal = 4.dp, vertical = 2.dp)) {
-                    Text(
-                        text = feed.title,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = colors.content,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (feed.author.isNotBlank()) {
-                        Text(
-                            text = feed.author,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.contentVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
+        itemsIndexed(
+            items,
+            key = { _, item -> item.key },
+            contentType = { _, item -> if (item is com.glasscast.app.ui.LibraryItem.Folder) "folder" else "show" }
+        ) { index, item ->
+            val first = if (index == 0 && continueListening.isEmpty()) Modifier.focusRequester(focusRequester) else Modifier
+            when (item) {
+                is com.glasscast.app.ui.LibraryItem.Show -> TvShowTile(
+                    feed = item.feed,
+                    unplayed = unplayed(item.feed),
+                    colors = colors,
+                    modifier = first,
+                    onClick = { onOpenFeed(item.feed) }
+                )
+                is com.glasscast.app.ui.LibraryItem.Folder -> TvFolderTile(
+                    name = item.name,
+                    feeds = item.feeds,
+                    unplayed = item.feeds.sumOf { unplayed(it) },
+                    colors = colors,
+                    coverUrl = folderCover(item.name),
+                    modifier = first,
+                    onClick = { onOpenFolder(item.name) }
+                )
             }
         }
     }
@@ -1316,6 +1319,34 @@ fun TvSettingsScreen(
                     filled = showSort == ShowSort.RECENTLY_PLAYED,
                     onClick = { settings.setShowSort(ShowSort.RECENTLY_PLAYED) }
                 )
+                TvPillButton(
+                    label = tr("A to Z"),
+                    icon = null,
+                    colors = colors,
+                    filled = showSort == ShowSort.A_TO_Z,
+                    onClick = { settings.setShowSort(ShowSort.A_TO_Z) }
+                )
+            }
+        }
+
+        item {
+            // The counts on the covers, as on the phone.
+            val unplayedCounts by settings.unplayedCounts.collectAsStateWithLifecycle()
+            TvSettingGroup(tr("UNPLAYED COUNTS"), colors) {
+                TvPillButton(
+                    label = tr("On"),
+                    icon = null,
+                    colors = colors,
+                    filled = unplayedCounts,
+                    onClick = { settings.setUnplayedCounts(true) }
+                )
+                TvPillButton(
+                    label = tr("Off"),
+                    icon = null,
+                    colors = colors,
+                    filled = !unplayedCounts,
+                    onClick = { settings.setUnplayedCounts(false) }
+                )
             }
         }
 
@@ -1470,6 +1501,8 @@ fun TvEpisodeRow(
     val played = episode.effectivelyPlayed
     val started = episode.positionMs > 1_000 && !played && episode.durationMs > 0
     val ring = colors.chromeButton
+    // Looks like one you've played (2.1); the episode menu has Not heard before.
+    val heard = episode.guid in com.glasscast.app.ui.LocalHeardBefore.current.heard
     val dateLine = remember(episode.pubDate, feed?.title, showArtwork) {
         buildString {
             append(formatDate(episode.pubDate).uppercase())
@@ -1516,9 +1549,13 @@ fun TvEpisodeRow(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
-            if (started || played || isCurrent) {
+            if (started || played || isCurrent || heard) {
                 Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (heard) {
+                        TvHeardBeforeTag(colors)
+                        Spacer(Modifier.width(10.dp))
+                    }
                     if (isCurrent) {
                         Icon(
                             Icons.Filled.GraphicEq,

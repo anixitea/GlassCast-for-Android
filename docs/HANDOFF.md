@@ -9,7 +9,9 @@ for 2.0's first round (app icons and Liquid Glass), and on October 30 for
 and again that day for the third (the look renamed Frosted Glass), the
 fourth (glass on everything, a steadier swipe), the fifth (Android Auto
 reworked; the look is Glass, frosted or liquid), the sixth (Glass on the
-TV) and the seventh (the finish switch fixed, Liquid retuned).
+TV) and the seventh (the finish switch fixed, Liquid retuned); on
+October 31 for 2.0.1 (the TV's sign-in), and on November 13 for 2.1
+(folders, unplayed counts, History stats, Heard before, foldables).
 Everything here is current as of the GlassCast.zip packaged alongside it.
 
 ---
@@ -42,7 +44,8 @@ Everything here is current as of the GlassCast.zip packaged alongside it.
   - American spelling everywhere.
   - **No explanatory text in the UI** — descriptions under settings, speed
     panel notes, subtitles were all removed in 1.3. Don't add new ones.
-  - Visually polished; **Cider** (Apple Music client) is the design reference.
+  - Visually polished. He sends screen recordings of the feel he wants;
+    match them frame by frame, and never name another app in the repo.
   - Explain a bug's cause plainly, then fix it. Be honest about limits.
   - Smoothness is judged on **release** builds only (debug is far slower).
   - **README voice**: plain, first person, like a person wrote it. No bold
@@ -98,6 +101,10 @@ for each change to `docs/DEVELOPMENT.md`;
 release notes go in `docs/release-notes/<version>.md`.
 
 **Hard-won lessons**
+- Google's docs can be wrong about what an OAuth endpoint accepts: the TV
+  flow lists `drive.appdata` as allowed and refuses it. When a sign-in
+  fails, show Google's own error text, and ask the endpoint directly
+  (`/device/code` needs only the client ID) before redesigning anything.
 - Never check "is this import already there?" by substring —
   `import …data.Episode` matches `import …data.EpisodeSort` (broke the 1.3 build).
   Compare whole lines.
@@ -243,11 +250,167 @@ release notes go in `docs/release-notes/<version>.md`.
 - Package `com.glasscast.app` — Kotlin 2.0.21, AGP 8.7.3, Material 3,
   Media3 1.5.1, Cast SDK 21.5.0, mediarouter 1.7.0, WorkManager 2.9.1,
   Haze 1.3.1, palette-ktx, Figtree. Accent purple (#AF52DE dark / #9B37C3 light).
+- **Version 2.4 (versionCode 27)**, November 29 (DEVELOPMENT.md, "2.4"):
+  everything after the 2.3 release. Jonathan published 2.3 on November 24
+  (tag **v2.3.0**, from the source at commit 948283c, the opening); what
+  came after it is 2.4, his call. Notes in `docs/release-notes/2.4.md`;
+  `2.3.md` is back to what shipped.
+  **Final round, November 25** (his 12-point list, "make no mistakes";
+  typechecked, not yet on his phone): unplayed counts are every unplayed
+  episode (GitHub issue; Folders.unplayedCount), and Mark as unplayed on a
+  finished episode resets its place. The opening takes the chosen app
+  icon's colors (SplashScreen.openingPalette, read off each icon). Holding
+  anything with a menu swells it (holdForMenu, on its MenuAnchor), beats,
+  and the tray opens over a blurred full-size copy of the page with the
+  held thing sharp on top (TrayWindow, Android 12+); no more highlight
+  square. Continue Listening and Downloads rows hold for their menus too.
+  The system media controls show back and forward (CarButtons for the
+  layout, SkipNotifications for the notification's own row). The full
+  player minimizes as a card closing on the mini player or the bubble
+  (PlayerScreen.Minimize, MiniHome), no haptic. History's month labels
+  aren't clipped and the year's are 1 to 12. Account and update are trays
+  (AccountTray, UpdateTray on GlassPanel with a pinned foot and buttons;
+  View changelog when up to date). The tour is always purple and has two
+  new pages: Pick a look and Dynamic color. Up Next snaps back out of
+  History with a beat. Shuffle is a drawn icon (ShuffleIcon).
+  **Follow-up, November 25–28** (his 12:59 list): minimize and expand
+  are now deterministic. Upright the cover never flies on the shared
+  overlay (it was drawn outside the card, at the top of the screen, most
+  times); the card and its cover close on the mini player together from
+  one number (`release`), and opening runs the same thing backward, the
+  card growing out of the mini player. The tour: Bring your shows comes
+  right after the welcome; pictures no longer linger past their page; the
+  Dynamic color switch drives the demo (off is purple, a cover tried while
+  off turns it on) over a new picture (a corner of the app in the accent);
+  Pick a look shows each look's real mini player and tab bar (Sea Glass
+  paper and pebbles, Glass's real glass over a shelf of covers). Continue
+  Listening lifts with even margins and no divider lines. The shortcuts
+  use the tab bar's icons. Typechecked; not yet on his phone.
+  **Battery, November 29**: he saw heavy drain while listening with the
+  screen off (signed APK). None of the 2.4 changes run with the screen
+  off except the media controls' layout, which only acts when something
+  changes, so the fixes are the costs that do run for the whole of a
+  listen: ExoPlayer's default buffer (50s, topped up as it plays, so a
+  stream kept the radio awake end to end) is now up to 10 minutes fetched
+  at once and refilled under a minute (`DefaultLoadControl`, ExoPlayer's
+  13MB audio cap still applies); the 5-second position save rewrote the
+  show's whole episode file each time and now writes it once a minute,
+  on pause, seek, end and exit (`FeedStore.savePosition(persist)`); the
+  voice-level tap stops measuring when no wave has asked for 2 seconds
+  (`VoiceLevel.askedAt`). If it's still worse than 2.3, a screenshot of
+  GlassCast's battery details would say where.
+- **Version 2.3 (versionCode 26)**, packaged November 24 (DEVELOPMENT.md,
+  "2.3"): the ⋯ menu everywhere (GlassMenu, groups and stacked pages; episode
+  rows, show page, player, Downloads), Motion springs on Material 3's numbers,
+  a draggable tab bar, a welcome tour for empty libraries, episode search in
+  the Search tab, show pages with the 10 latest + See all + You might also
+  like, History's Week/Month/Year card, auto-deleting downloads, Wave line
+  and Full-screen cover switches, toasts over the player. Plus History and
+  stats sync across devices, and `android:appCategory="audio"`. Xiaomi's
+  rear-screen card is a Xiaomi whitelist: nothing to fix in the app.
+  Typechecked, not built.
+  **Release prepared November 24** after Jonathan tested the final round on
+  his phone ("we're good"): notes in `docs/release-notes/2.3.md` (title
+  "GlassCast for Android 2.3", tag v2.3, target main), opening on "The next
+  update… is here" (the ⋯ is the joke: the banner reads "2…3"). Three promo
+  images from his framed screenshots, `docs/images/glasscast-2.3-banner.jpg`,
+  `-menus.jpg` and `-more.jpg`, are in the repo and the notes point at them
+  on raw.githubusercontent.com, so they show once this source is pushed (and
+  in the in-app update sheet). To release: push this source from the GitHub
+  Desktop clone (keep its local.properties out), build the signed release
+  APK on the Mac as `GlassCast2.3.apk`, then open releases/new with the
+  title and the notes, attach the APK and publish. A 30-second promo video
+  for Reddit (`GlassCast-2.3-promo.mp4`, 1080×1350, silent, same dark look,
+  built like 2.2's: HTML scenes rendered with Playwright, joined with
+  ffmpeg) uses his screen recording of the player's ⋯ at its real speed.
+  **Last round, November 24 evening** (from his side-by-side screen
+  recordings, measured frame by frame; typechecked, not yet on his phone):
+  the ⋯ tray closes with its choices gone in a frame or two, the
+  shape solid all the way into a small button, fading there; into a held
+  cover it still fades early. The transport is a button group: the pressed
+  button swells 12% wider into its neighbours, which squeeze, and springs
+  back past its width (SwellIn/SwellOut in PlayerScreen); a wash spreads
+  from the finger; play's icon fades through; play's corners are a share of
+  its height (round, 0.46 pressed, 0.24 playing) and it shows a press at
+  once (SteadyPlaying, now with a resync when a press goes unanswered).
+  Next is always enabled, and held it plays at 2x until let go
+  (PlayerConnection.holdFast; not in the notes, his call). Up Next: tiles
+  in a group, drag handles (PlayerConnection.moveInUpNext per step),
+  rows flowing in as the panel opens, a blurred shadow above the panel,
+  and keep playing's line swipeable (Settings.keepSkipped). Continue
+  Listening sorts by History's per-episode time, not the show's. Menus:
+  Glass trays refract a PixelCopy snapshot of the screen (Android 12+),
+  Original's pale trays carry more of the cover, Sea Glass's tiles are glass
+  and its wide button uses the sans. Glass gets a wave line (a waving glass
+  tube, WavySlider.drawGlassWave). The date scrubber stays while held and
+  reaches the very top.
+  **Then, from his narrated recording (21:07):** Up Next is one list,
+  History above (scrolled up to; it opens on the ∞ row), what's playing,
+  the queue, keep playing's line. Every row drags; it's a local order while
+  held, committed to the player on release (a line row dragged up into the
+  queue, or higher in the line, is queued), and the list holds its place
+  (requestScrollToItem: it used to follow its top row). Swipe-to-remove
+  uses the show page's rounded tile (SwipeToDelete). History in Glass
+  floats (round foot, above the gesture bar) and fades its list instead of
+  the blur band that drew a solid stripe on the glass; every tray sheet
+  opens 40dp lower, clear of the page's top buttons. The welcome tour has
+  six pages: the swipes, then the ⋯ on its own (MenuPicture).
+  **The opening (21:45):** SplashScreen is now the mark turning into the
+  bubble ring and the ring opening onto the app, about 2.2s. He approved it
+  as a rendered video first (scratchpad intro.py, cairo); the Compose
+  version is the same curves on the video's clock at 0.85 pace
+  (`launchAppScale` scales the app up inside the ring). Android's launch
+  screen stays the plain ground (warm starts show it too); the purple fades
+  up from it.
+- **Version 2.2 (versionCode 25)**, published November 2026 (tag v2.2, whose
+  source is still 2.0's), packaged November 13 (DEVELOPMENT.md,
+  "2.2"): Skip ads by repetition, on the phone. Downloaded episodes are
+  fingerprinted in the background (`AdPrints`, `AdPrintWorker`); audio heard
+  in another show, or in the library of caught ads, or in several of the
+  show's own episodes away from its theme, is skipped, with Undo. On top of
+  2.1 (commit 723e23c, its own zip). Typechecked against the Mac's Gradle
+  cache (two compile errors from the first Android Studio build fixed).
+  Settings has the switch too, with a status line (episodes checked, ads
+  found, downloads waiting). Unplayed counts take each cover's color and can
+  be turned off (Settings > Library). The fingerprinting has only been
+  tested on synthetic audio, so it needs real shows before release.
+- **Version 2.1 (versionCode 24)**, packaged November 13 (DEVELOPMENT.md,
+  "2.1"): Library folders (long-press a show > Move to folder; a folder opens
+  out of its tile, ⋯ renames or ungroups), unplayed counts on covers, Large
+  and Small grid sizes (pinch, or Settings > Library), History search and a
+  week of listening stats (`ListenStats`, counted from 2.1 on), Heard before
+  tags on likely re-posts, Mark this and older as played, an OPML import
+  switch to mark what's out as played, the side-by-side player on
+  near-square screens, and all of it but the folder editing on the TV.
+  Folders can have their own cover from the photo picker (`FolderArt`);
+  folders, covers, grid size and Heard before dismissals ride in backups
+  and the account file, and OPML carries folders as groups.
+  Includes 2.0.1 below, never released. Same before-release steps: add
+  `drive.file` under Data access, publish the privacy policy to the site
+  repo. Not typechecked yet (the Mac was offline): run it before building.
+- **Version 2.0.1 (versionCode 23)**, packaged October 31 (DEVELOPMENT.md,
+  "2.0.1"): Sign in with Google on the TV. Google's TV flow refuses
+  `drive.appdata` ("invalid_scope: Invalid device flow scope", though its
+  docs list it), so phones and the TV moved to `drive.file` and one file,
+  "GlassCast library.json", in My Drive; a phone with no file there reads
+  the old hidden-folder library once, silently. Signed-in phones see "Sign
+  in again to keep syncing" once. Before release: add `drive.file` under
+  Data access in `glasscast-511413`, and publish the updated privacy policy
+  (`site/glasscast/privacy/`) to the site repo. Not built yet.
 - **Version 2.0 (versionCode 22), seventh round** packaged October 30
   (DEVELOPMENT.md, "2.0, seventh round"): the finish switch now switches
   live (it was stuck at whatever the app opened with); Liquid retuned close
   to the first round's clearer glass; drawn panes change gently; the
   Downloads menu is solid.
+  **Released October 31** as v2.0 ("GlassCast for Android 2.0",
+  `GlassCast2.0.apk`, 5,201,413 bytes, sha256 79b11301…, same signer as
+  1.9, built by Jonathan in Android Studio from this round's source). The
+  tag is e23feea, committed and pushed from the GitHub Desktop clone (all of
+  this repo minus `site/`; `MainActivity.kt` became `GlassCastActivity.kt`).
+  The notes carry three promo images made from Jonathan's Glass
+  screenshots (`docs/images/glass-banner.jpg`, `glass-screens.jpg`,
+  `glass-more.jpg`), uploaded into the release editor as attachments. The
+  website (`site/`, the anixitea.github.io repo) still describes 1.9.
 - **Version 2.0 (versionCode 22), sixth round** packaged October 30
   (DEVELOPMENT.md, "2.0, sixth round"): the Liquid finish made visible
   (refraction, dispersion, sheen and brighter rims on real glass; clearer,
@@ -401,7 +564,8 @@ debug) in `attachBaseContext`; launch disk work on its IO scope;
 - `AutoDownload` — after each refresh, on unmetered networks only.
 - `Backup` (`BackupManager`) — the backup document; save/read files;
   restore (merges). `GoogleAccount` — (off for now, `GOOGLE_SIGN_IN`) Sign in with Google through
-  `AuthorizationClient` (drive.appdata); one library document per account,
+  `AuthorizationClient` (drive.file since 2.0.1, drive.appdata only to read
+  the old copy); one library document per account, "GlassCast library.json" in My Drive,
   merged both ways (follow/unfollow times, furthest progress, bookmarks with
   deletions); `SyncWorker` on open/close, daily from RefreshWorker.
 - `Downloads` — Android DownloadManager into the app folder
@@ -465,7 +629,7 @@ sync), `NewEpisodeNotifier`. **update/** `AppUpdater`. **widget/**
 - `FeedScreen` (per-show sort pill, Downloaded filter),
   `LatestScreen` / `DownloadsScreen` (per-show color wash, pull-to-refresh),
   `DiscoverScreen` (refresh rounds, `DiscoverCache`, Not interested dialog,
-  pull-to-refresh), `SubscriptionsScreen` (Cider-style pill top bar).
+  pull-to-refresh), `SubscriptionsScreen` (pill top bar).
 - `GlassSheet` (every sheet; `ConfirmSheet` for destructive actions),
   `Sheets`, `SyncSheet`, `SortIcons`, `L10n`.
 - `seaglass/` (1.9) — the Sea Glass look: `SeaGlass.kt` (tokens and
@@ -498,6 +662,216 @@ Handoff/sync protocol designed (`handoff-sync-protocol.md`), not implemented.
 ---
 
 ## 6. Needs testing on device
+
+**2.3 (not built yet):**
+- Final round (November 25), first:
+  - Pull the player down slowly: its top follows the finger, rounding,
+    the controls go down with it, and the cover shrinks toward where the
+    mini player's cover is (to the right with the bubble), losing its
+    dissolve. Let go: the card closes on the mini player (or the bubble) as
+    the cover flies home, and the mini player is there, no jump, no
+    haptic. Back does the same. Short pulls spring back. Landscape still
+    slides away.
+  - Lock screen, notification shade, Hyper Island: back 15/30 on the left
+    of play, forward on the right, arrows pointing the way they go (back
+    counter-clockwise). On HyperOS especially: if it shows something else
+    (only play, or prev/next, or the glyphs swapped), a screenshot of each
+    surface, please. Android Auto keeps previous and next.
+  - Hold a cover, a folder, an episode row, a Continue Listening row, a
+    download: it gives, then swells, a beat, and the menu grows out of it
+    over a blurred page with the thing itself sharp. No gray square.
+  - The opening with a few app icons (Paper, Midnight, Lagoon).
+  - Settings > About > Welcome tour: purple throughout, Pick a look
+    switches the whole app live, the covers on Dynamic color tint only that
+    page.
+  - Up Next: scroll up into History a little and let go, it eases back
+    with a beat; scroll well up, it stays; scroll back down, a beat as
+    History leaves and a fling stops at the head.
+  - History > Month: every date readable; Year: 1 to 12.
+  - Check for updates when up to date: View changelog. The account card
+    opens a tray.
+- Two phones (or a phone and the TV) signed into the same account, both on
+  2.3. Play an episode on one, close the app (it syncs on the way out), open
+  the other: the episode is in History, and the week card's minutes include
+  the other device's. Neither device's minutes appear twice.
+- Clear history on one, close it, open the other: the entries from before
+  the clear are gone there too, and something played after it stays.
+- With one device still on 2.2 syncing in between: nothing from History or
+  the week is lost on the 2.3 devices.
+- Sign out: History and the week stay as they were on that device.
+- ⋯ trays: tap any ⋯ in the top half of the screen and the tray grows
+  out of it and settles just under it, not touching; in the bottom half it
+  settles at the foot, covering the tab bar exactly (none of the bar under
+  it). Never more than about half the screen tall (the show's ⓘ with a long
+  description scrolls). Close it (tap outside, back, pull the head away)
+  and it folds back into the button, the shape fading out before it lands:
+  no dark square left on a held cover (Discover, Library), nothing
+  flickering. The dim covers the whole screen, the very top and the
+  gesture bar included. The timing should feel like the mini player
+  opening into the full player.
+- Last round (November 24 evening): close any ⋯ from a button and the dark
+  shape stays solid until it's button-sized, right on the ⋯. Press play,
+  back, forward: the button swells sideways and its neighbours squeeze, then
+  it springs back with a little bounce; a quick tap shows it too. Hold Next:
+  the icon turns to fast forward and it plays at 2x (the speed pill shows
+  it) until let go, then the old speed; a tap still skips. Up Next: drag a
+  row by its handle past others (each step a tick), swipe one of keep
+  playing's rows away and it doesn't come back or get played; the rows flow
+  in each time the panel opens. Continue Listening: play an episode of
+  another show and only that one moves to the front. Glass menus on a
+  colorful page: the tray shows the page through it, blurred, with color.
+  Glass with the wave line on: the heard part waves while playing, flat
+  when paused or held. A long show's scrubber dragged to the top lands on
+  the cover.
+- Glass look: the ⋯ on rows is a small glass disc; the tray's buttons and
+  tiles have glass rims; Library's pill of buttons is visible over a plain
+  page before scrolling.
+- Library +: Add by RSS grows out of the + under the bar, the keyboard
+  comes up, paste a feed, Add.
+- History: in the menus' colors, in from the sides; scroll to the end: the
+  last rows pass under a blur at the foot, no hard line.
+- Dynamic color on: a show's ⋯ and its episodes' trays take that show's
+  colors (deep at night, a pale wash by day); the player's takes what's
+  playing; Downloads' is neutral. Dynamic color off: neutral everywhere.
+- Sea Glass: the tray is paper washed with the cover's color, its buttons
+  are pieces of sea glass (the order that's on is colored glass), the
+  tiles are the show page's cards.
+- No check at the tray's head. Mark this and older only on a show page's
+  episodes, not in the player, Latest, Downloads or History.
+- Player: no cast button by the title; Play on another device is in the ⋯.
+- Show page ⓘ: grows out of the button with the description, categories
+  and episode count; tap outside or the ⓘ's spot and it folds back. No
+  Download new episodes there (it's in the ⋯).
+- Library: hold a show or folder, the tray grows out of its cover; Move to
+  folder is a page in it; New folder, Rename and Unsubscribe still open
+  their sheets. The folder page's ⋯ the same. Discover: hold a cover, the
+  tray has Go to show and Not interested.
+- History: each row has a ⋯. The Week/Month/Year card reads top to bottom
+  (period, total, average, arrows; the chart; the day letters; saved;
+  most played), nothing overlapping.
+- Up Next with ∞ on: under what's queued, the ∞ and the show's name, then
+  the episodes that will play, quieter. Turn shuffle on: a new order, the
+  same one the player then plays. Turn ∞ off: they go, your queue stays.
+  Let the queue run out: the first of them plays. Next with an empty queue
+  plays it too. Nothing appears twice.
+- A show with 30+ episodes, See all, scroll down: the scrubber appears at
+  the right edge; drag it, the month shows beside it and the list follows;
+  it goes away after a moment. Each look. Leave the show and come back:
+  it's on the latest ten again.
+- Settings > Library > Show order > A to Z (The Daily under D). TV too.
+- Download glyphs (Downloads rows, episode badges, the ⋯'s Download, toasts)
+  match the tab bar's.
+- Sea Glass with Full-screen cover on: the cover across the top fading into
+  paper; off: the inset card.
+- Episode rows: ⋯ opens a menu growing out of it; holding the row opens
+  the same. Play next, Up Next, Mark played, Download, Go to show all work.
+  It opens upward near the bottom of the screen and from the left edge for
+  a left-side button.
+- Player: ⋯ by the title has Bookmark, Restart, Mark played, Download; a ring
+  shows while downloading. Show page: ⋯ in the button group has Refresh,
+  Hide played, Downloaded only, the two orders, Download new episodes.
+- Downloads header ⋯ > Delete played downloads > a page of choices; pick
+  Right away, play a downloaded episode to the end: its download goes.
+- Tab bar: drag a finger along it, the pill follows, ticks per tab, pulls
+  past the ends, and the tab under the finger opens on release. Taps still
+  work. Try every look.
+- Search "trixie mattel": shows, then episodes from shows not in the
+  library. Play on one adds the show and plays that episode.
+- A show page: 10 episodes, See all N episodes, then You might also like;
+  tapping one opens it over the page (Library too); back returns.
+- History: Week/Month/Year, arrows and swipe page back, tap a bar, hold and
+  slide.
+- Fresh install (or clear data): the welcome tour after the splash; Skip
+  tour works; Settings > About > Welcome tour replays it. An update with
+  shows doesn't show it.
+- Settings > Player > Wave line off: the player's and mini player's lines lie
+  flat. Full-screen cover off: a card above the title, fading as the panel
+  rises.
+- Skip ads with the player open: "Ad skipped" appears at the top.
+- Xiaomi 18 Pro: still expect no rear-screen card (see DEVELOPMENT.md). If
+  Jonathan can pull `com.xiaomi.subscreencenter` with adb, its whitelist
+  check settles whether anything app-side matters.
+
+**2.2 (published):**
+- Player > speed panel > Skip ads on. Download four or five episodes each
+  of two or three shows from the same network (a big network's shows share
+  ads). Leave the phone a few minutes (battery not low): the fingerprinting
+  runs in the background. Play one: ad stretches show on the progress line.
+- Playing into one skips it and shows "Ad skipped" with Undo. Undo goes
+  back to the start of the ad and lets it play.
+- Watch for the show's own theme or intro being skipped: it shouldn't be.
+  A note of which show and where helps tune AdRules.
+- Stream an episode you also downloaded earlier and deleted: the breaks
+  from the download don't apply (different length), nothing odd is skipped.
+- Turn Skip ads off: nothing is skipped, the marks go.
+- Settings > Playback > Skip ads: the line under it counts up as downloads
+  are checked ("3 waiting" drops as the pass runs).
+- Library: each count is in its cover's color (a folder's in its own cover's,
+  or the top-right show's). Settings > Library > Unplayed counts off: they
+  shrink away; on: they pop back. Same on the TV (Settings > Unplayed counts).
+- Check Settings > storage isn't growing past ~50 MB from this (the prints
+  live in the app's no-backup folder).
+
+**2.1 (not built yet; includes 2.0.1 below):**
+- Library: long-press a show > Move to folder > New folder. The name is
+  suggested from its category and selected; type over it, Create. The sheet
+  closes, the show fades out of the grid, the others close up, and a folder
+  tile with its cover appears where it was. Move two more shows in from the
+  menu's folder list.
+- Tap the folder: it grows out of its tile. Back (gesture or the button)
+  shrinks it back into the same tile. Open a show inside, back returns to
+  the folder, back again to Library. Re-tapping the Library tab from the
+  show goes straight to the grid.
+- In the folder, ⋯ > Rename: the title changes in place. ⋯ > Ungroup: the
+  page closes and the shows return to the grid. Move the last show out of a
+  folder from inside it: the folder closes itself.
+- Pinch the grid together: Small, three across, every cover shrinking into
+  its new place. Pinch apart: Large. Settings > Library > Grid size matches.
+  Scrolling with one finger right after still scrolls; a two-finger pinch
+  never opens a show's menu.
+- Badges: follow a show, refresh when it has a new episode: a number pops
+  onto its cover. Play it to the end: it shrinks away. A folder shows the
+  sum. Check the badge in all three looks.
+- History: the week card appears once you've listened a minute or two on
+  2.1; the bars rise as the sheet opens. Type in the search: the card folds
+  away and the rows slide together. Time saved grows when listening at 1.5×.
+- Heard before: a show that re-posts ("Rerun:", "Best of:") gets the tag on
+  the repeat once the original is played. Tap it: the date, Mark as played,
+  Not the same (the tag folds away and stays away).
+- Long-press an old episode > Mark this and older as played: the count is
+  right and the toast says how many.
+- OPML import with the switch on: the new shows' existing episodes are
+  played; only new ones show as unplayed.
+- Folder ⋯ > Choose cover: the photo picker opens; pick a photo taken in
+  portrait: the tile crossfades to it, upright, cut square. Remove cover
+  crossfades back. Rename keeps it; Ungroup drops it.
+- Backup to a file, uninstall or clear data, restore: folders, their
+  covers, grid size and Heard before dismissals come back.
+- Two devices signed in: make a folder with a cover on one, Sync now on
+  both: the other shows the folder and cover (the TV too). Remove the cover
+  on one, sync both: it's gone on the other, and doesn't come back.
+- OPML: export, open the file: folders are group outlines around their
+  shows. Import it on a fresh install: the folders come back.
+- A foldable unfolded (or a near-square emulator): the player shows the
+  whole cover beside the controls, in all three looks.
+- TV: folders from the phone (after a sync) show as tiles and open; the
+  counts, the Heard before tag, and the two new menu rows.
+- Typecheck didn't run this round (the Mac was offline when it finished);
+  run `sh tools/typecheck/typecheck.sh` with the jars before building.
+
+**2.0.1 (not built yet; add `drive.file` under Data access first):**
+- Phone signed in on 2.0: open the app. Settings' Google card says "Sign
+  in again to keep syncing"; tap it, Google asks for "only the specific
+  Google Drive files you use with this app", allow. A sync runs and
+  "GlassCast library.json" appears in My Drive (drive.google.com), with
+  the shows, progress and bookmarks from before.
+- TV: Settings > Sign in with Google. The QR code shows (no
+  invalid_scope); approve on the phone. The TV syncs and its Library fills
+  with the phone's shows, Continue Listening and Up Next.
+- Mark something played on the TV, Sync now, then Sync now on the phone:
+  it's played there too, and the other way round.
+- A fresh install on a phone, signed in with the same account: the library
+  comes back from the file in My Drive.
 
 **2.0, seventh round (not built yet):**
 - Library in Glass, scrolled so covers sit under the bar: switch Frosted

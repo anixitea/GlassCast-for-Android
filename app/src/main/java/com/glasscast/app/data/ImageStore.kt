@@ -40,12 +40,27 @@ class ImageStore(context: Context) {
     /** Synchronous cache peek, for the first frame. Never touches disk or network. */
     fun peek(url: String, px: Int): Bitmap? = if (url.isBlank()) null else memory.get(key(url, px))
 
+    /**
+     * The largest copy of [url] in memory at any size, to stand in for the
+     * first frames while the wanted size decodes (the player growing out of
+     * the mini player, whose small cover is always there). Memory only.
+     */
+    fun peekLargest(url: String): Bitmap? {
+        if (url.isBlank()) return null
+        val prefix = "$url@"
+        return memory.snapshot().entries
+            .filter { it.key.startsWith(prefix) }
+            .maxByOrNull { it.value.width }
+            ?.value
+    }
+
     suspend fun load(url: String, px: Int): Bitmap? {
         if (url.isBlank()) return null
         memory.get(key(url, px))?.let { return it }
         return withContext(Dispatchers.IO) {
-            val file = fileFor(url)
-            if (!file.exists() && !download(url, file)) return@withContext null
+            // A file of the app's own (a folder's cover, 2.1) is read where it is.
+            val file = localFile(url) ?: fileFor(url)
+            if (!file.exists() && (url.startsWith("file://") || !download(url, file))) return@withContext null
             val bmp = decodeDownsampled(file, px) ?: return@withContext null
             // Re-check: another coroutine may have won the race. Always hand back
             // the instance that is already in the cache.
@@ -66,9 +81,13 @@ class ImageStore(context: Context) {
      */
     suspend fun cachedFile(url: String): File? = withContext(Dispatchers.IO) {
         if (url.isBlank()) return@withContext null
+        localFile(url)?.let { return@withContext it.takeIf { f -> f.exists() } }
         val file = fileFor(url)
         if (file.exists() || download(url, file)) file else null
     }
+
+    private fun localFile(url: String): File? =
+        if (url.startsWith("file://")) File(url.removePrefix("file://")) else null
 
     private fun fileFor(url: String): File {
         val md = MessageDigest.getInstance("SHA-1").digest(url.toByteArray())

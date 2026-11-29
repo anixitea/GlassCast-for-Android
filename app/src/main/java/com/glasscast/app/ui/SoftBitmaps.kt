@@ -13,7 +13,7 @@ import android.graphics.Rect
  * the renderer recomputes whenever the screen redraws. The screens those
  * backdrops sit on redraw constantly (the wave animates while anything plays,
  * lists scroll), so a full-screen blur was being paid for on every frame. It's
- * why the player felt heavier than Cider's.
+ * why the player felt heavy.
  *
  * Here the cover is shrunk to a few dozen pixels and box-blurred once, off the
  * main thread. Drawn back at full size with bilinear filtering, a 32px image

@@ -428,7 +428,7 @@ fun Color.luminance(): Float = 0.2126f * red + 0.7152f * green + 0.0722f * blue
 /*
  * Chrome colors — the mini player, tab bar and player panel.
  *
- * Dark, as Cider's are: they're the player's surfaces, and the player is
+ * Dark: they're the player's surfaces, and the player is
  * dark. Over a dark page the mini player and tab bar turn to their pale
  * versions ([chromeButton], [chromeBarPale]) so they still stand out (see
  * GlassCastRoot, chromeMix). What changes with the episode is the hue. Each is the
@@ -444,7 +444,7 @@ val ArtworkColors.chromeSurface: Color
 val ArtworkColors.chromeBar: Color
     get() = meshBase.withHsl({ it.coerceAtMost(0.32f) }, { 0.14f })
 
-/** A pale tone of the accent for filled buttons on the chrome — Cider's pink pill. */
+/** A pale tone of the accent for filled buttons on the chrome. */
 val ArtworkColors.chromeButton: Color
     get() = meshAccent.withHsl({ it.coerceIn(0.22f, 0.62f) }, { 0.82f })
 
@@ -459,9 +459,56 @@ val ArtworkColors.chromeBarPale: Color
 /** What reads on the pale chrome. */
 val ChromeInk = Color(0xFF16141A)
 
+/** The chrome's colors for a cover whose color is [color], by the rules above. */
+internal class ChromeColors(val surface: Color, val bar: Color, val button: Color)
+
+/** For the welcome tour's made-up covers, which have a color rather than a picture to read one from. */
+internal fun chromeColorsFor(color: Color) = ChromeColors(
+    surface = color.withHsl({ it.coerceAtMost(0.36f) }, { 0.22f }),
+    bar = color.withHsl({ it.coerceAtMost(0.32f) }, { 0.14f }),
+    button = color.withHsl({ it.coerceIn(0.22f, 0.62f) }, { 0.82f })
+)
+
 /** The player's pull-up panel: darker again, and opaque enough to read on. */
 val ArtworkColors.panelSurface: Color
     get() = meshBase.withHsl({ it.coerceAtMost(0.30f) }, { 0.12f })
+
+/*
+ * The ⋯ menu's tray in the cover's colors (2.3, with dynamic color on): at
+ * night the cover's hue deep and quiet, between the panel and the mini
+ * player; by day a pale wash of it, the tiles and buttons
+ * a step and two deeper. A gray cover gives a gray tray either way (withHsl
+ * keeps a near-gray from turning into a hue).
+ */
+val ArtworkColors.menuTray: Color
+    get() = meshBase.withHsl({ it.coerceAtMost(0.34f) }, { 0.165f })
+
+/** The tray's accent at night: the cover's accent, light enough to read on [menuTray]. */
+val ArtworkColors.menuAccentDark: Color
+    get() = meshAccent.withHsl({ it.coerceIn(0.30f, 0.70f) }, { 0.76f })
+
+// By day (2.3's last round): a step more of the cover than the first
+// round's, which read as white on most covers, about as much color as
+// Glass's pale pane carries.
+val ArtworkColors.menuTrayLight: Color
+    get() = meshBase.withHsl({ it.coerceAtMost(0.55f) }, { 0.945f })
+
+val ArtworkColors.menuTileLight: Color
+    get() = meshBase.withHsl({ it.coerceAtMost(0.50f) }, { 0.90f })
+
+val ArtworkColors.menuButtonLight: Color
+    get() = meshBase.withHsl({ it.coerceAtMost(0.48f) }, { 0.85f })
+
+val ArtworkColors.menuButtonOnLight: Color
+    get() = meshAccent.withHsl({ it.coerceIn(0.25f, 0.55f) }, { 0.78f })
+
+/** Type on the pale tray: near-black with a little of the cover in it. */
+val ArtworkColors.menuInkLight: Color
+    get() = meshBase.withHsl({ it.coerceAtMost(0.30f) }, { 0.10f })
+
+/** The tray's accent by day: the cover's accent, dark enough to read on [menuTrayLight]. */
+val ArtworkColors.menuAccentLight: Color
+    get() = meshAccent.withHsl({ it.coerceIn(0.35f, 0.80f) }, { 0.36f })
 
 /**
  * Ad breaks on the progress line: a second color from the cover, as far in

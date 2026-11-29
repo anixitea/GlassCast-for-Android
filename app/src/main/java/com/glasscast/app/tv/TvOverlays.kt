@@ -26,6 +26,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.PlayArrow
@@ -146,9 +148,18 @@ fun TvEpisodeMenu(
     onPlay: () -> Unit,
     onPlayNext: () -> Unit,
     onAddToQueue: () -> Unit,
-    onTogglePlayed: () -> Unit
+    onTogglePlayed: () -> Unit,
+    /** Unplayed episodes Mark this and older would mark, this one included (2.1). */
+    olderCount: Int = 0,
+    onMarkOlder: () -> Unit = {},
+    /** Tagged Heard before (2.1): offers to take the tag off. */
+    heardBefore: Boolean = false,
+    onNotHeardBefore: () -> Unit = {}
 ) {
     val first = remember { FocusRequester() }
+    val markOlder = olderCount >= 2 || (episode.effectivelyPlayed && olderCount >= 1)
+    // The panel has to fit a 540dp screen: each extra row costs the notes lines.
+    val extras = (if (markOlder) 1 else 0) + (if (heardBefore) 1 else 0)
     LaunchedEffect(Unit) { first.requestWhenReady() }
     BackHandler { onDismiss() }
     val accent = colors.chromeButton
@@ -184,9 +195,9 @@ fun TvEpisodeMenu(
                     Spacer(Modifier.height(4.dp))
                     Text(detail, style = MaterialTheme.typography.labelLarge, color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                if (notes.isNotBlank()) {
+                if (notes.isNotBlank() && extras < 2) {
                     Spacer(Modifier.height(12.dp))
-                    Text(notes, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.75f), maxLines = 4, overflow = TextOverflow.Ellipsis)
+                    Text(notes, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.75f), maxLines = if (extras == 0) 4 else 2, overflow = TextOverflow.Ellipsis)
                 }
                 Spacer(Modifier.height(22.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -198,6 +209,12 @@ fun TvEpisodeMenu(
                         if (played) tr("Mark as unplayed") else tr("Mark as played"),
                         accent
                     ) { onTogglePlayed(); onDismiss() }
+                    if (markOlder) {
+                        TvMenuItem(Icons.Filled.DoneAll, tr("Mark this and older as played"), accent) { onMarkOlder(); onDismiss() }
+                    }
+                    if (heardBefore) {
+                        TvMenuItem(Icons.Filled.Close, tr("Not heard before"), accent) { onNotHeardBefore(); onDismiss() }
+                    }
                 }
             }
         }

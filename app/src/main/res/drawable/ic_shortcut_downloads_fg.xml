@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Launcher shortcut glyph: Material's download_for_offline (outlined), white, at 36 of the 108dp
-     layer (half the 72dp a launcher shows, as Material sizes shortcut glyphs). -->
+<!-- Launcher shortcut glyph: the app's own Downloads tab glyph (LiquidIcons), white, at 36 of the
+     108dp layer (half the 72dp a launcher shows, as Material sizes shortcut glyphs), so the
+     shortcut wears the icon the tab bar does. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
@@ -13,6 +14,7 @@
         android:translateY="36">
         <path
             android:fillColor="#FFFFFFFF"
-            android:pathData="M12,2C6.49,2,2,6.49,2,12s4.49,10,10,10s10-4.49,10-10S17.51,2,12,2z M12,20c-4.41,0-8-3.59-8-8s3.59-8,8-8s8,3.59,8,8 S16.41,20,12,20z M14.59,8.59L16,10l-4,4l-4-4l1.41-1.41L11,10.17V6h2v4.17L14.59,8.59z M17,17H7v-2h10V17z" />
+            android:fillType="evenOdd"
+            android:pathData="M12,2.1C17.47,2.1 21.9,6.53 21.9,12C21.9,17.47 17.47,21.9 12,21.9C6.53,21.9 2.1,17.47 2.1,12C2.1,6.53 6.53,2.1 12,2.1ZM11.05,7.05Q11.05,6.6 11.5,6.6L12.5,6.6Q12.95,6.6 12.95,7.05L12.95,12.75Q12.95,13.2 13.27,12.88L15.03,11.12Q15.35,10.8 15.67,11.12L16.38,11.83Q16.7,12.15 16.38,12.47L12.32,16.53Q12,16.85 11.68,16.53L7.62,12.47Q7.3,12.15 7.62,11.83L8.33,11.12Q8.65,10.8 8.97,11.12L10.73,12.88Q11.05,13.2 11.05,12.75Z" />
     </group>
 </vector>

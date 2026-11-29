@@ -2,7 +2,6 @@ package com.glasscast.app.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -66,7 +65,6 @@ fun LatestScreen(
     refreshing: Boolean,
     onRefresh: () -> Unit,
     onPlay: (Episode) -> Unit,
-    onEpisodeActions: (Episode) -> Unit,
     onPlayNext: (Episode) -> Unit = {},
     onAddToQueue: (Episode) -> Unit = {},
     onTogglePlayed: (Episode) -> Unit = {},
@@ -197,8 +195,7 @@ fun LatestScreen(
                         playing = episode.guid == playingGuid,
                         isPlaying = isPlaying,
                         download = downloads[episode.guid],
-                        onClick = { onPlay(episode) },
-                        onLongClick = { onEpisodeActions(episode) }
+                        onClick = { onPlay(episode) }
                     )
                 }
             }
@@ -215,9 +212,14 @@ private fun LatestRow(
     playing: Boolean,
     isPlaying: Boolean,
     download: com.glasscast.app.data.DownloadEntry? = null,
-    onClick: () -> Unit,
-    onLongClick: () -> Unit
+    onClick: () -> Unit
 ) {
+    // The ⋯ menu, opened from its button or by holding the row (2.3). Held,
+    // the row swells and lifts and the menu grows out of it (holdForMenu).
+    var menuOpen by remember { mutableStateOf(false) }
+    var held by remember { mutableStateOf(false) }
+    val row = rememberMenuAnchor()
+    val hasMenu = episodeMenuAvailable()
     // A light wash of the show's own color, so shows tell apart at a glance.
     val (showColors, _) = rememberArtworkColors(feed?.imageUrl.orEmpty().ifBlank { episode.imageUrl.orEmpty() })
     // Sea Glass: a paper card, its show's glass color washed in from the
@@ -233,9 +235,13 @@ private fun LatestRow(
     Row(
         Modifier
             .fillMaxWidth()
+            .menuAnchor(row, 20.dp)
             .rowCard(if (tokens != null) showColors.meshAccent else wash)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .holdForMenu(row, onClick = onClick, onHold = if (hasMenu) ({
+                held = true
+                menuOpen = true
+            }) else null)
+            .padding(start = 14.dp, end = 8.dp, top = 12.dp, bottom = 9.dp),
         horizontalArrangement = Arrangement.spacedBy(13.dp)
     ) {
     Row(
@@ -286,6 +292,7 @@ private fun LatestRow(
                         formatCompact(episode.durationMs)
                     }
                 )
+                HeardBeforeChip(episode)
                 if (download != null) {
                     Spacer(Modifier.width(8.dp))
                     DownloadBadge(download)
@@ -302,7 +309,22 @@ private fun LatestRow(
                         gapSize = 0.dp,
                         drawStopIndicator = {}
                     )
-                    Spacer(Modifier.padding(horizontal = 6.dp))
+                } else {
+                    Spacer(Modifier.weight(1f))
+                }
+                if (hasMenu) {
+                    Spacer(Modifier.width(8.dp))
+                    EpisodeMoreButton(
+                        episode = episode,
+                        expanded = menuOpen,
+                        onExpandedChange = {
+                            if (it) held = false
+                            menuOpen = it
+                        },
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        size = 32.dp,
+                        anchor = if (held) PressedAnchor else null
+                    )
                 }
             }
         }

@@ -35,7 +35,8 @@ data class AppRelease(
 sealed interface UpdateState {
     data object Idle : UpdateState
     data object Checking : UpdateState
-    data class UpToDate(val version: String) : UpdateState
+    /** [release]: the latest one, the version this is, for its notes (View changelog). */
+    data class UpToDate(val version: String, val release: AppRelease? = null) : UpdateState
     data class Available(val release: AppRelease) : UpdateState
     data class Downloading(val release: AppRelease, val progress: Float) : UpdateState
     data class ReadyToInstall(val release: AppRelease, val file: File) : UpdateState
@@ -114,7 +115,7 @@ class AppUpdater(private val context: Context) {
                     }
                     UpdateState.Available(release)
                 }
-                else -> UpdateState.UpToDate(currentVersion)
+                else -> UpdateState.UpToDate(currentVersion, release)
             }
         }
     }
