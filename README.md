@@ -60,14 +60,22 @@ that turns up in more than one episode or show gets skipped, with an Undo in
 case it got one wrong. It all happens on your phone, with no AI and no account.
 On a foldable, the player puts the cover beside the controls when it's open.
 
-You can queue episodes by swiping them, read show notes, jump between chapters,
-follow along with transcripts, change the speed, skip silences, boost quiet
-voices, and set a sleep timer. Shaking the phone restarts the timer. You can
+Transcripts follow along line by line as you listen. When a show doesn't publish
+one, GlassCast can make it with your own Groq or Deepgram key, and every
+transcript made that way is shared to GlassCast cloud so other listeners get it
+without making their own. GlassCast only talks to the cloud when you open or
+make a transcript. Shows without chapters get them made from the transcript,
+and a rail down the side of the transcript lets you drag from one chapter to
+the next. The theme a show plays at the start and end of its episodes can skip
+itself in downloaded episodes, the same way ads do.
+
+You can queue episodes by swiping them, read an episode's notes, change the
+speed, skip silences, boost quiet voices, and set a sleep timer. Shaking the phone restarts the timer. You can
 bookmark a moment in an episode and write a note on it.
 
-Discover suggests shows based on the ones you already follow. That's worked out
-on your phone. You don't need an account, and nothing about what you listen to
-is sent to me. The [privacy policy](https://anixitea.github.io/glasscast/privacy/)
+Discover suggests shows based on the ones you already follow, with charts from
+the country you're in or any country you pick. That's worked out on your phone.
+You don't need an account, and nothing about what you listen to is sent to me. The [privacy policy](https://anixitea.github.io/glasscast/privacy/)
 has the details.
 
 It can also tell you when new episodes come out, download episodes for offline
@@ -134,8 +142,12 @@ license with its source available. The full text is in [LICENSE](LICENSE).
 
 ## Credits
 
-The typeface is [Figtree](https://github.com/erikdkennedy/figtree) by Erik
-Kennedy, used under the SIL Open Font License (see FIGTREE-OFL.txt).
+The typeface is [Google Sans Flex](https://github.com/googlefonts/googlesans-flex)
+by Google, used under the SIL Open Font License (see GOOGLE-SANS-FLEX-OFL.txt).
+Google Sans is a trademark of Google; GlassCast isn't affiliated with Google.
+
+The Sea Glass look sets its text in [Figtree](https://github.com/erikdkennedy/figtree)
+by Erik Kennedy, also under the SIL Open Font License (see FIGTREE-OFL.txt).
 
 The Glass look is set in [Inter](https://github.com/rsms/inter) by Rasmus
 Andersson, also under the SIL Open Font License (see INTER-OFL.txt). The way

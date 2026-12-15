@@ -81,9 +81,10 @@ object ITunesDirectory : PodcastDirectory {
     override suspend fun search(term: String): List<DirectoryResult> = withContext(Dispatchers.IO) {
         if (term.isBlank()) return@withContext emptyList()
 
-        // Results are region-scoped, so ask in the user's own store rather than
-        // defaulting to the US — otherwise local shows are missing entirely.
-        val country = Locale.getDefault().country.ifBlank { "US" }
+        // Results are region-scoped, so ask in the listener's own store rather
+        // than defaulting to the US, or local shows are missing entirely: the
+        // store picked in Discover, or where the device is (StoreRegion).
+        val country = StoreRegion.code
         val encoded = URLEncoder.encode(term.trim(), "UTF-8")
         val url = "https://itunes.apple.com/search" +
             "?media=podcast&entity=podcast&limit=25&country=$country&term=$encoded"
@@ -135,7 +136,7 @@ object ITunesDirectory : PodcastDirectory {
      */
     suspend fun searchEpisodes(term: String, limit: Int = 40): List<EpisodeResult> = withContext(Dispatchers.IO) {
         if (term.isBlank()) return@withContext emptyList()
-        val country = Locale.getDefault().country.ifBlank { "US" }
+        val country = StoreRegion.code
         val encoded = URLEncoder.encode(term.trim(), "UTF-8")
         val body = get(
             "https://itunes.apple.com/search" +
@@ -181,40 +182,48 @@ object ITunesDirectory : PodcastDirectory {
      */
     override suspend fun top(genreId: Int, limit: Int): List<DirectoryResult> =
         withContext(Dispatchers.IO) {
-            val country = Locale.getDefault().country.ifBlank { "US" }.lowercase(Locale.ROOT)
             val genrePath = if (genreId > 0) "genre=$genreId/" else ""
-            val chartUrl =
-                "https://itunes.apple.com/$country/rss/toppodcasts/limit=$limit/${genrePath}json"
 
             // Built explicitly rather than with buildList. An early
             // return@withContext inside a buildList block leaves the compiler
             // with nothing to infer the element type from, and it fails on the
             // lambda rather than on the return.
-            val ids = mutableListOf<String>()
-            try {
-                val body = get(chartUrl)
-                val entries = if (body == null) null
-                else JSONObject(body).optJSONObject("feed")?.optJSONArray("entry")
+            fun chart(country: String): List<String> {
+                val ids = mutableListOf<String>()
+                try {
+                    val body = get("https://itunes.apple.com/$country/rss/toppodcasts/limit=$limit/${genrePath}json")
+                    val entries = if (body == null) null
+                    else JSONObject(body).optJSONObject("feed")?.optJSONArray("entry")
 
-                if (entries != null) {
-                    for (i in 0 until entries.length()) {
-                        val id = entries.optJSONObject(i)
-                            ?.optJSONObject("id")
-                            ?.optJSONObject("attributes")
-                            ?.optString("im:id")
-                            .orEmpty()
-                        if (id.isNotBlank()) ids.add(id)
+                    if (entries != null) {
+                        for (i in 0 until entries.length()) {
+                            val id = entries.optJSONObject(i)
+                                ?.optJSONObject("id")
+                                ?.optJSONObject("attributes")
+                                ?.optString("im:id")
+                                .orEmpty()
+                            if (id.isNotBlank()) ids.add(id)
+                        }
                     }
+                } catch (_: Exception) {
+                    ids.clear()
                 }
-            } catch (_: Exception) {
-                ids.clear()
+                return ids
             }
 
-            if (ids.isEmpty()) emptyList() else lookup(ids)
+            // A country with no podcast store (or no chart for a genre) gets the US's.
+            var country = StoreRegion.code.lowercase(Locale.ROOT)
+            var ids = chart(country)
+            if (ids.isEmpty() && country != "us") {
+                country = "us"
+                ids = chart(country)
+            }
+            if (ids.isEmpty()) emptyList() else lookup(ids, country)
         }
 
-    private fun lookup(ids: List<String>): List<DirectoryResult> = try {
-        val body = get("https://itunes.apple.com/lookup?id=" + ids.joinToString(","))
+    private fun lookup(ids: List<String>, country: String): List<DirectoryResult> = try {
+        // In the chart's own store: a show only it carries isn't in the US's.
+        val body = get("https://itunes.apple.com/lookup?country=$country&id=" + ids.joinToString(","))
         val results = if (body == null) null else JSONObject(body).optJSONArray("results")
         if (results == null) {
             emptyList()

@@ -75,6 +75,12 @@ fun Pill(
     accent: Color = MaterialTheme.colorScheme.primary,
     contentPadding: PaddingValues = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
     modifier: Modifier = Modifier,
+    /**
+     * Tabs (2.5): the lit pill filled with the ink color and its label in the
+     * ground's, so which one is chosen reads at a glance whatever the accent
+     * (a grey cover's accent barely differs from the unlit fill).
+     */
+    solid: Boolean = false,
     onClick: (() -> Unit)? = null
 ) {
     // Sea Glass: the lit pill is a capsule of glass in the accent's color, the
@@ -115,8 +121,12 @@ fun Pill(
         }
         return
     }
-    val bg = if (active) accent.copy(alpha = 0.20f)
-    else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.10f)
+    val ink = MaterialTheme.colorScheme.onSurface
+    val bg = when {
+        active && solid -> ink.copy(alpha = 0.92f)
+        active -> accent.copy(alpha = 0.20f)
+        else -> MaterialTheme.colorScheme.onBackground.copy(alpha = 0.10f)
+    }
 
     Box(
         modifier
@@ -129,7 +139,11 @@ fun Pill(
         Text(
             text = label,
             style = MaterialTheme.typography.titleSmall,
-            color = if (active) accent else MaterialTheme.colorScheme.onSurface,
+            color = when {
+                active && solid -> if (ink.luminance() > 0.5f) Color(0xFF111114) else Color.White
+                active -> accent
+                else -> ink.copy(alpha = if (solid) 0.78f else 1f)
+            },
             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis

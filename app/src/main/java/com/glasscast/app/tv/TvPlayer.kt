@@ -44,7 +44,6 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -146,7 +145,7 @@ import com.glasscast.app.ui.seaglass.seaPigment
 import com.glasscast.app.ui.seaglass.seaWash
 
 private enum class TvPanel(val label: String) {
-    UP_NEXT(tr("Up Next")), INFO(tr("Info")), BOOKMARKS(tr("Bookmarks")), SOUND(tr("Speed & sound")), TIMER(tr("Timer"))
+    UP_NEXT(tr("Up Next")), INFO(tr("Notes")), BOOKMARKS(tr("Bookmarks")), SOUND(tr("Speed & sound")), TIMER(tr("Timer"))
 }
 
 private val Speeds = listOf(0.8f, 1f, 1.2f, 1.5f, 1.8f, 2f)
@@ -193,6 +192,8 @@ fun TvPlayerScreen(
     onVoiceBoostChange: (Boolean) -> Unit = {},
     skipAds: Boolean = false,
     onSkipAdsChange: (Boolean) -> Unit = {},
+    skipIntros: Boolean = false,
+    onSkipIntrosChange: (Boolean) -> Unit = {},
     /** This episode's bookmarks, in order. */
     bookmarks: List<Bookmark> = emptyList(),
     onAddBookmark: () -> Unit = {},
@@ -208,6 +209,8 @@ fun TvPlayerScreen(
     val groupGap = if (LocalSea.current != null || tvLiquid()) 12.dp else 4.dp
     var panel by remember { mutableStateOf<TvPanel?>(null) }
     var shownPanel by remember { mutableStateOf(TvPanel.UP_NEXT) }
+    // Read along, full screen (2.6).
+    var transcriptOpen by remember { mutableStateOf(false) }
     val progress = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
     // Ad breaks, colored on the progress line while Skip ads is on.
     val adBreaks by AdSkipper.breaks.collectAsStateWithLifecycle()
@@ -241,7 +244,7 @@ fun TvPlayerScreen(
         else -> null
     }
 
-    LaunchedEffect(panel) { if (panel == null) playFocus.requestWhenReady() }
+    LaunchedEffect(panel, transcriptOpen) { if (panel == null && !transcriptOpen) playFocus.requestWhenReady() }
     BackHandler { if (panel != null) panel = null else onClose() }
 
     fun open(p: TvPanel) {
@@ -349,9 +352,10 @@ fun TvPlayerScreen(
                     }
                     TvGroupButton(
                         corners = TvCorners.all(10.dp), height = 60.dp,
-                        accent = accent, glyph = glyph, modifier = Modifier.weight(1f), seed = 12, onClick = { open(TvPanel.INFO) }
+                        accent = accent, glyph = glyph, modifier = Modifier.weight(1f), seed = 12, onClick = { transcriptOpen = true }
                     ) {
-                        TvBarContent(Icons.Outlined.Info, tr("Info"), null, it)
+                        // The transcript, where Info was, as on the phone (2.5); Info is a tab of the side panel.
+                        com.glasscast.app.ui.TranscriptGlyph(tint = it, size = 26.dp, contentDescription = tr("Transcript"))
                     }
                     TvGroupButton(
                         corners = TvCorners.all(10.dp), height = 60.dp,
@@ -403,12 +407,35 @@ fun TvPlayerScreen(
                 onVoiceBoostChange = onVoiceBoostChange,
                 skipAds = skipAds,
                 onSkipAdsChange = onSkipAdsChange,
+                skipIntros = skipIntros,
+                onSkipIntrosChange = onSkipIntrosChange,
                 positionMs = positionMs,
                 bookmarks = bookmarks,
                 onAddBookmark = onAddBookmark,
                 onRemoveBookmark = onRemoveBookmark,
                 onSeekTo = onSeekTo,
                 onMoveInUpNext = onMoveInUpNext
+            )
+        }
+
+        AnimatedVisibility(
+            visible = transcriptOpen,
+            enter = fadeIn(tween(260)),
+            exit = fadeOut(tween(200))
+        ) {
+            TvTranscriptScreen(
+                episode = episode,
+                feed = feed,
+                colors = colors,
+                accent = accent,
+                glyph = glyph,
+                positionMs = positionMs,
+                isPlaying = isPlaying,
+                speed = speed,
+                onSeekTo = onSeekTo,
+                onSeekBy = onSeekBy,
+                onPlayPause = onPlayPause,
+                onClose = { transcriptOpen = false }
             )
         }
     }
@@ -747,6 +774,8 @@ private fun TvSidePanel(
     onVoiceBoostChange: (Boolean) -> Unit,
     skipAds: Boolean,
     onSkipAdsChange: (Boolean) -> Unit,
+    skipIntros: Boolean,
+    onSkipIntrosChange: (Boolean) -> Unit,
     positionMs: Long,
     bookmarks: List<Bookmark>,
     onAddBookmark: () -> Unit,
@@ -853,9 +882,10 @@ private fun TvSidePanel(
                 }
                 Spacer(Modifier.height(26.dp))
                 TvPanelLabel(tr("SOUND"))
-                TvToggleRow(tr("Skip silence"), skipSilence, accent) { onSkipSilenceChange(!skipSilence) }
-                TvToggleRow(tr("Boost voices"), voiceBoost, accent) { onVoiceBoostChange(!voiceBoost) }
-                TvToggleRow(tr("Skip ads"), skipAds, accent) { onSkipAdsChange(!skipAds) }
+                TvToggleRow(tr("Skip Silence"), skipSilence, accent) { onSkipSilenceChange(!skipSilence) }
+                TvToggleRow(tr("Boost Voices"), voiceBoost, accent) { onVoiceBoostChange(!voiceBoost) }
+                TvToggleRow(tr("Skip Ads"), skipAds, accent) { onSkipAdsChange(!skipAds) }
+                TvToggleRow(tr("Skip Intros & Outros"), skipIntros, accent) { onSkipIntrosChange(!skipIntros) }
             }
 
             TvPanel.TIMER -> {
@@ -1125,7 +1155,7 @@ private fun TvPanelLabel(text: String) {
 
 /** A small pill: selected fills with the accent; focus rings it. */
 @Composable
-private fun TvChip(
+internal fun TvChip(
     label: String,
     selected: Boolean,
     accent: Color,

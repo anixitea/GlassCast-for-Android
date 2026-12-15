@@ -18,3 +18,9 @@ release/
 
 # macOS
 .DS_Store
+
+# Kept on my Mac, not in the public repo
+docs/HANDOFF.md
+docs/promo-frame/
+server/
+site/

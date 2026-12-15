@@ -74,6 +74,16 @@ private val DarkScheme = darkScheme(
     lowest = Color(0xFF101013)
 )
 
+/**
+ * AMOLED Black (2.5): the page on pure black, so an OLED screen switches those
+ * pixels off, with each raised surface a step above it so cards, sheets and
+ * menus still read as layers.
+ */
+private val BlackScheme = darkScheme(
+    Color(0xFF000000), Color(0xFF0D0D10), Color(0xFF141417), Color(0xFF1C1C20), Color(0xFF26262B), Color(0xFF3A3A42),
+    lowest = Color(0xFF000000)
+)
+
 private val LightScheme = lightColorScheme(
     primary = AccentPurpleLight,
     onPrimary = Color(0xFFFFFFFF),
@@ -221,6 +231,8 @@ fun GlassCastTheme(
     showAccent: Color? = null,
     /** Original, Sea Glass or Glass (Settings > Appearance, on the phone and the TV). */
     look: com.glasscast.app.data.Look = com.glasscast.app.data.Look.ORIGINAL,
+    /** Dark mode on pure black (Settings > Appearance > AMOLED Black). Glass is black already. */
+    black: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val dark = when (themeMode) {
@@ -229,7 +241,11 @@ fun GlassCastTheme(
         com.glasscast.app.data.ThemeMode.DARK -> true
     }
 
-    val base = if (dark) DarkScheme else LightScheme
+    val base = when {
+        !dark -> LightScheme
+        black -> BlackScheme
+        else -> DarkScheme
+    }
 
     /*
      * The player's accent is clamped for the player's ground, which is dark
@@ -257,8 +273,8 @@ fun GlassCastTheme(
     // (GlassCast's purple, the cover's, or the one picked).
     val seaGlass = look == com.glasscast.app.data.Look.SEA_GLASS
     val seaTokens = if (seaGlass) {
-        androidx.compose.runtime.remember(dark, showAccent) {
-            com.glasscast.app.ui.seaglass.seaTokens(dark, showAccent ?: if (dark) AccentPurple else AccentPurpleLight)
+        androidx.compose.runtime.remember(dark, showAccent, black) {
+            com.glasscast.app.ui.seaglass.seaTokens(dark, showAccent ?: if (dark) AccentPurple else AccentPurpleLight, black)
         }
     } else {
         null
@@ -273,7 +289,9 @@ fun GlassCastTheme(
     }
     val finalScheme = when {
         // The accent is the brand glass's ink, so a button in it sits with the glass.
-        seaTokens != null -> seaScheme(seaTokens, accent = if (dark) seaTokens.brand.edge else seaTokens.brand.ink)
+        seaTokens != null -> seaScheme(seaTokens, accent = if (dark) seaTokens.brand.edge else seaTokens.brand.ink).let { s ->
+            if (dark && black) s.copy(surfaceContainerLowest = Color.Black, surfaceContainerLow = Color(0xFF080D0C)) else s
+        }
         liquidTokens != null -> androidx.compose.runtime.remember(liquidTokens) { com.glasscast.app.ui.liquid.liquidScheme(liquidTokens) }
         else -> scheme
     }

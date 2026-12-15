@@ -5,13 +5,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.Font
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
-import com.glasscast.app.R
 
 /**
  * Ten-foot typography and spacing.
@@ -23,25 +20,22 @@ import com.glasscast.app.R
  * genuinely unreadable from a sofa, and that floor is what drives every other
  * number on this page.
  */
-private val Sans = FontFamily(
-    Font(R.font.figtree_regular, FontWeight.Normal),
-    Font(R.font.figtree_medium, FontWeight.Medium),
-    Font(R.font.figtree_semibold, FontWeight.SemiBold),
-    Font(R.font.figtree_bold, FontWeight.Bold)
-)
+// Google Sans Flex, as on the phone (2.5): the display cut for the large titles.
+private val Sans = com.glasscast.app.ui.theme.TvSans
+private val Display = com.glasscast.app.ui.theme.TvSansDisplay
 
 val TvType = Typography(
     displayLarge = TextStyle(
-        fontFamily = Sans, fontWeight = FontWeight.Bold,
-        fontSize = 54.sp, lineHeight = 60.sp, letterSpacing = (-1.2 / 54).em
+        fontFamily = Display, fontWeight = FontWeight.Bold,
+        fontSize = 54.sp, lineHeight = 60.sp, letterSpacing = (-0.6 / 54).em
     ),
     displaySmall = TextStyle(
-        fontFamily = Sans, fontWeight = FontWeight.Bold,
-        fontSize = 38.sp, lineHeight = 44.sp, letterSpacing = (-0.8 / 38).em
+        fontFamily = Display, fontWeight = FontWeight.Bold,
+        fontSize = 38.sp, lineHeight = 44.sp, letterSpacing = (-0.4 / 38).em
     ),
     headlineMedium = TextStyle(
-        fontFamily = Sans, fontWeight = FontWeight.SemiBold,
-        fontSize = 28.sp, lineHeight = 34.sp, letterSpacing = (-0.4 / 28).em
+        fontFamily = Display, fontWeight = FontWeight.SemiBold,
+        fontSize = 28.sp, lineHeight = 34.sp, letterSpacing = (-0.2 / 28).em
     ),
     titleMedium = TextStyle(
         fontFamily = Sans, fontWeight = FontWeight.SemiBold,

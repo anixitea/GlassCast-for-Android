@@ -97,6 +97,7 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -194,7 +195,22 @@ class MenuPage(
     val title: String,
     val groups: List<List<MenuItem>> = emptyList(),
     val quick: List<List<MenuItem>> = emptyList(),
-    val wide: MenuItem? = null
+    val wide: MenuItem? = null,
+    /** Notes to read instead of choices (2.6.5). */
+    val notes: MenuNotes? = null
+)
+
+/**
+ * An episode's notes, read in the tray (2.6.5): the page keeps the size the
+ * menu had and the notes scroll inside it.
+ */
+@Immutable
+class MenuNotes(
+    val html: String,
+    /** Over the notes: when it came out and how long it is. */
+    val eyebrow: String = "",
+    /** A time in the notes, tapped: play from there. */
+    val onTime: (Long) -> Unit = {}
 )
 
 /**
@@ -374,6 +390,8 @@ fun GlassMenu(
         var stack by remember { mutableStateOf(emptyList<MenuPage>()) }
         LaunchedEffect(expanded) { if (expanded) stack = emptyList() }
         val haptics = rememberHaptics()
+        // The first page's height, for a page of notes to keep.
+        var firstHeight by remember { mutableIntStateOf(0) }
 
         AnimatedContent(
             targetState = stack,
@@ -418,7 +436,47 @@ fun GlassMenu(
             var hovered by remember(pages) { mutableIntStateOf(-1) }
             val here = remember(pages) { arrayOfNulls<LayoutCoordinates>(1) }
 
-            Column {
+            val notes = page?.notes
+            if (page != null && notes != null) {
+                Column(
+                    if (firstHeight > 0) Modifier.height(with(LocalDensity.current) { firstHeight.toDp() })
+                    else Modifier.heightIn(max = 520.dp)
+                ) {
+                    BackTile(page.title, ink) {
+                        haptics.play(Haptic.Tap)
+                        stack = stack.dropLast(1)
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Column(
+                        Modifier
+                            .weight(1f, fill = false)
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 10.dp)
+                    ) {
+                        if (notes.eyebrow.isNotBlank()) {
+                            Text(
+                                text = notes.eyebrow,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = ink.muted
+                            )
+                            Spacer(Modifier.height(12.dp))
+                        }
+                        ShowNotes(
+                            html = notes.html,
+                            accent = ink.accent,
+                            color = ink.ink.copy(alpha = 0.88f),
+                            onSeekTo = { ms ->
+                                onDismiss()
+                                notes.onTime(ms)
+                            }
+                        )
+                        Spacer(Modifier.height(12.dp))
+                    }
+                }
+            }
+            if (notes == null) Column(
+                if (page == null) Modifier.onSizeChanged { firstHeight = it.height } else Modifier
+            ) {
                 if (page == null && content.header != null) {
                     TrayHeader(content.header, ink, pull, onAction = ::choose)
                     Spacer(Modifier.height(14.dp))

@@ -38,7 +38,7 @@ object NewEpisodeNotifier {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val channel = NotificationChannel(
             CHANNEL,
-            tr("New episodes"),
+            tr("New Episodes"),
             NotificationManager.IMPORTANCE_DEFAULT
         ).apply {
             description = tr("When a show you follow publishes a new episode")

@@ -148,7 +148,8 @@ val sea: SeaTokens?
 val SeaPaper = Color(0xFFF4F5F0)
 val SeaTide = Color(0xFF0E1716)
 
-fun seaTokens(dark: Boolean, accent: Color): SeaTokens = if (!dark) {
+/** [black]: dark mode on pure black (Settings > Appearance > AMOLED Black), the cards a shade above it. */
+fun seaTokens(dark: Boolean, accent: Color, black: Boolean = false): SeaTokens = if (!dark) {
     SeaTokens(
         dark = false,
         ground = SeaPaper,
@@ -163,9 +164,9 @@ fun seaTokens(dark: Boolean, accent: Color): SeaTokens = if (!dark) {
 } else {
     SeaTokens(
         dark = true,
-        ground = SeaTide,
-        card = Color(0xFF16211F),
-        raised = Color(0xFF1C2826),
+        ground = if (black) Color.Black else SeaTide,
+        card = if (black) Color(0xFF0C1312) else Color(0xFF16211F),
+        raised = if (black) Color(0xFF131C1A) else Color(0xFF1C2826),
         ink = Color(0xFFE8EEEA),
         muted = Color(0xFF9AA8A1),
         hairline = Color(0xFF27332F),

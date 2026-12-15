@@ -22,7 +22,15 @@ data class Feed(
      */
     val folder: String = "",
     /** When [folder] was last set here, so the newest choice wins in a sync. */
-    val folderAt: Long = 0L
+    val folderAt: Long = 0L,
+    /**
+     * Podcasting 2.0 <podcast:guid>, when the feed declares one: the show's
+     * identity that survives a move to a new feed address. Transcripts shared
+     * between listeners are filed under it as well as under the address.
+     */
+    val podcastGuid: String = "",
+    /** The channel's <language> ("en-us"), lowercased. A hint for transcription. */
+    val language: String = ""
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("url", url)
@@ -37,6 +45,8 @@ data class Feed(
         put("categories", org.json.JSONArray(categories))
         put("folder", folder)
         put("folderAt", folderAt)
+        put("podcastGuid", podcastGuid)
+        put("language", language)
     }
 
     companion object {
@@ -54,7 +64,9 @@ data class Feed(
                 List(arr.length()) { arr.optString(it) }.filter { it.isNotBlank() }
             }.orEmpty(),
             folder = o.optString("folder"),
-            folderAt = o.optLong("folderAt")
+            folderAt = o.optLong("folderAt"),
+            podcastGuid = o.optString("podcastGuid"),
+            language = o.optString("language")
         )
     }
 }

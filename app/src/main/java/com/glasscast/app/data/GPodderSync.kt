@@ -33,8 +33,8 @@ import javax.crypto.spec.GCMParameterSpec
 
 /**
  * gPodder sync: subscriptions and listening progress, shared through a
- * gPodder-compatible server with other devices and apps (AntennaPod, gPodder
- * desktop, Kasts, another GlassCast — including the TV).
+ * gPodder-compatible server with other devices and apps (gPodder desktop,
+ * other podcast apps, another GlassCast — including the TV).
  *
  * Two kinds of server speak the same data with different addresses:
  *  - **gPodder** — gpodder.net, or a self-hosted server with the same API
@@ -357,7 +357,7 @@ class GPodderSync(private val context: Context, private val store: FeedStore) {
                     // gpodder.net keeps one subscription list per device; two
                     // devices share theirs only once they're in a sync group.
                     // Join every device on the account into one, so the phone
-                    // and the TV (and AntennaPod) see each other's follows.
+                    // and the TV (and other apps) see each other's follows.
                     // Servers without this endpoint just skip it.
                     runCatching {
                         val devices = JSONArray(request("GET", "$server/api/2/devices/$u.json", null))

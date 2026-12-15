@@ -104,7 +104,7 @@ fun SeaSwitch(
 fun quietFill(tokens: SeaTokens): Color = tokens.ink.copy(alpha = if (tokens.dark) 0.07f else 0.045f)
 
 /**
- * A title in a list row: Figtree in the Original look, Newsreader's text cut in
+ * A title in a list row: Google Sans Flex in the Original look, Newsreader's text cut in
  * Sea Glass, a size up so the serif carries the same weight on the line.
  */
 @Composable

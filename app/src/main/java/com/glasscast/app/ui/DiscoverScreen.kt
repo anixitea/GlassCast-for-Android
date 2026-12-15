@@ -7,6 +7,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.Podcasts
+import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.MyLocation
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.glasscast.app.data.StoreRegion
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -112,7 +116,14 @@ fun DiscoverScreen(
 ) {
     var round by rememberSaveable { mutableIntStateOf(0) }
     val genreKey = feeds.joinToString { it.categories.joinToString() + it.lastPlayedAt / 86_400_000 }
-    val cacheKey = "$genreKey#$round"
+    // Which country's charts (2.6.5): the globe's pick, or where the device is.
+    val settings = (androidx.compose.ui.platform.LocalContext.current.applicationContext as com.glasscast.app.GlassCastApp).settings
+    val picked by settings.storeRegion.collectAsStateWithLifecycle()
+    val region = picked ?: StoreRegion.automatic
+    val cacheKey = "$genreKey#$round#$region"
+    var regionsOpen by remember { mutableStateOf(false) }
+    val globe = rememberMenuAnchor()
+    val countries = remember { StoreRegion.choices() }
     var shelves by remember { mutableStateOf(DiscoverCache.shelvesFor(cacheKey)) }
     var backfilled by rememberSaveable { mutableStateOf(false) }
     val listState = rememberLazyListState()
@@ -191,6 +202,27 @@ fun DiscoverScreen(
                     color = MaterialTheme.colorScheme.onBackground,
                     modifier = Modifier.weight(1f)
                 )
+                // The globe (2.6.5): which country's podcasts.
+                Box(
+                    Modifier
+                        .size(44.dp)
+                        .menuAnchor(globe)
+                        .chromePill(MaterialTheme.colorScheme.surfaceContainerHigh, seed = 15)
+                        .clip(CircleShape)
+                        .clickable {
+                            haptics.play(Haptic.Select)
+                            regionsOpen = true
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Outlined.Public,
+                        contentDescription = tr("Podcasts from"),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
                 Box(
                     Modifier
                         .size(44.dp)
@@ -271,6 +303,41 @@ fun DiscoverScreen(
         }
     }
     }
+
+    // The globe's menu: where the device is, or a country of its own.
+    GlassMenu(
+        expanded = regionsOpen,
+        onDismiss = { regionsOpen = false },
+        anchor = globe,
+        content = MenuContent(
+            header = MenuHeader(
+                title = tr("Podcasts from"),
+                subtitle = StoreRegion.flag(region) + "  " + StoreRegion.name(region)
+            ),
+            groups = listOf(
+                listOf(
+                    MenuItem(
+                        tr("Automatic"),
+                        Icons.Outlined.MyLocation,
+                        detail = StoreRegion.flag(StoreRegion.automatic) + "  " + StoreRegion.name(StoreRegion.automatic),
+                        checked = picked == null
+                    ) {
+                        settings.setStoreRegion(null)
+                        scope.launch { listState.scrollToItem(0) }
+                    }
+                ),
+                countries.map { code ->
+                    MenuItem(
+                        StoreRegion.flag(code) + "  " + StoreRegion.name(code),
+                        checked = picked == code
+                    ) {
+                        settings.setStoreRegion(code)
+                        scope.launch { listState.scrollToItem(0) }
+                    }
+                }
+            )
+        )
+    )
 
     // A held cover's menu (2.3): the same tray as every ⋯, growing out of the cover.
     var lastHeld by remember { mutableStateOf<DirectoryResult?>(null) }

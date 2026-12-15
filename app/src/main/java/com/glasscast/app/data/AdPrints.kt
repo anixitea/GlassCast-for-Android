@@ -52,7 +52,9 @@ class AdPrints(private val app: GlassCastApp) {
         /** Size of its print on disk; 0 once the print has been let go. */
         val printBytes: Long,
         val repeats: List<AdRules.Repeat>,
-        val ads: List<LongRange>
+        val ads: List<LongRange>,
+        /** Its intro and outro (2.6), at most one of each. */
+        val edges: List<LongRange> = emptyList()
     )
 
     /** An ad in the library: [id] in the packed times, its length, and when it last matched. */
@@ -92,6 +94,12 @@ class AdPrints(private val app: GlassCastApp) {
         return r.ads.map { AdBreak(it.first, it.last, onlyIfLengthMs = r.durationMs) }
     }
 
+    /** The intro and outro found in [guid]'s downloaded file (2.6), as breaks of that length. */
+    fun edgesFor(guid: String): List<AdBreak> {
+        val r = _records.value[guid] ?: return emptyList()
+        return r.edges.map { AdBreak(it.first, it.last, onlyIfLengthMs = r.durationMs) }
+    }
+
     fun analyzed(guid: String): Boolean = guid in _records.value
 
     /**
@@ -106,7 +114,7 @@ class AdPrints(private val app: GlassCastApp) {
                 .sortedWith(compareBy<DownloadEntry> { it.guid != first }.thenBy { it.addedAt })
             for (entry in done) {
                 currentCoroutineContext().ensureActive()
-                if (!app.settings.skipAds.value) break
+                if (!app.settings.fingerprinting) break
                 val file = app.downloads.fileFor(entry.guid) ?: continue
                 runCatching { analyze(entry.guid, entry.feedUrl, file) }
                     .onFailure { android.util.Log.w(TAG, "Couldn't fingerprint '${entry.title}'", it) }
@@ -189,7 +197,8 @@ class AdPrints(private val app: GlassCastApp) {
     private fun recompute(guid: String) {
         val r = _records.value[guid] ?: return
         val showEpisodes = _records.value.values.count { it.show == r.show && it.printBytes > 0 }
-        putRecord(r.copy(ads = AdRules.ads(r.show, r.durationMs, r.repeats, showEpisodes)))
+        val ads = AdRules.ads(r.show, r.durationMs, r.repeats, showEpisodes)
+        putRecord(r.copy(ads = ads, edges = AdRules.edges(r.show, r.durationMs, r.repeats, showEpisodes, ads)))
     }
 
     /** This episode's ads that the library doesn't already hold, added to it. */
@@ -388,6 +397,7 @@ class AdPrints(private val app: GlassCastApp) {
                 val o = eps.optJSONObject(i) ?: continue
                 val reps = o.optJSONArray("repeats") ?: JSONArray()
                 val ads = o.optJSONArray("ads") ?: JSONArray()
+                val edges = o.optJSONArray("edges") ?: JSONArray()
                 val r = Record(
                     guid = o.optString("guid"),
                     show = o.optString("show"),
@@ -400,6 +410,10 @@ class AdPrints(private val app: GlassCastApp) {
                     },
                     ads = (0 until ads.length()).mapNotNull { k ->
                         val x = ads.optJSONArray(k) ?: return@mapNotNull null
+                        x.optLong(0)..x.optLong(1)
+                    },
+                    edges = (0 until edges.length()).mapNotNull { k ->
+                        val x = edges.optJSONArray(k) ?: return@mapNotNull null
                         x.optLong(0)..x.optLong(1)
                     }
                 )
@@ -435,6 +449,7 @@ class AdPrints(private val app: GlassCastApp) {
                             }
                         })
                         put("ads", JSONArray().apply { r.ads.forEach { put(JSONArray().put(it.first).put(it.last)) } })
+                        put("edges", JSONArray().apply { r.edges.forEach { put(JSONArray().put(it.first).put(it.last)) } })
                     })
                 }
             })

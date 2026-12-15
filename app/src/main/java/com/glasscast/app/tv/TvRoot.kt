@@ -140,6 +140,7 @@ fun TvRoot(
     val skipSilence by settings.skipSilence.collectAsStateWithLifecycle()
     val voiceBoost by settings.voiceBoost.collectAsStateWithLifecycle()
     val skipAds by settings.skipAds.collectAsStateWithLifecycle()
+    val skipIntros by settings.skipIntros.collectAsStateWithLifecycle()
     fun orderFor(url: String) = episodeOrder[url] ?: sort
     fun flipOrder(url: String): EpisodeSort {
         val next = if (orderFor(url) == EpisodeSort.NEWEST_FIRST) EpisodeSort.OLDEST_FIRST else EpisodeSort.NEWEST_FIRST
@@ -163,7 +164,14 @@ fun TvRoot(
             com.glasscast.app.player.AdSkipper.skipped.collect { skip ->
                 val ep = feedStore.episodeByGuid(skip.guid)
                 val art = ep?.let { it.imageUrl.ifBlank { feedStore.feedFor(it)?.imageUrl.orEmpty() } }.orEmpty()
-                toast.show(tr("Ad skipped"), art)
+                toast.show(
+                    when (skip.kind) {
+                        com.glasscast.app.player.AdSkipper.Kind.AD -> tr("Ad skipped")
+                        com.glasscast.app.player.AdSkipper.Kind.INTRO -> tr("Intro skipped")
+                        com.glasscast.app.player.AdSkipper.Kind.OUTRO -> tr("Outro skipped")
+                    },
+                    art
+                )
             }
         }
     }
@@ -654,6 +662,8 @@ fun TvRoot(
                         onVoiceBoostChange = settings::setVoiceBoost,
                         skipAds = skipAds,
                         onSkipAdsChange = settings::setSkipAds,
+                        skipIntros = skipIntros,
+                        onSkipIntrosChange = settings::setSkipIntros,
                         bookmarks = remember(allBookmarks, episode.guid) {
                             allBookmarks.filter { it.guid == episode.guid }.sortedBy { it.positionMs }
                         },

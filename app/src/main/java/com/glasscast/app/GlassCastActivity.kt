@@ -55,6 +55,7 @@ class GlassCastActivity : ComponentActivity() {
             val dynamicColor by app.settings.dynamicColor.collectAsStateWithLifecycle()
             val customColorOn by app.settings.customColorOn.collectAsStateWithLifecycle()
             val customColor by app.settings.customColor.collectAsStateWithLifecycle()
+            val amoledBlack by app.settings.amoledBlack.collectAsStateWithLifecycle()
             val pendingOpml by app.pendingOpml.collectAsStateWithLifecycle()
             val pendingOpenFeed by app.pendingOpenFeed.collectAsStateWithLifecycle()
             val pendingShortcut by app.pendingShortcut.collectAsStateWithLifecycle()
@@ -88,7 +89,7 @@ class GlassCastActivity : ComponentActivity() {
                 val showAccent = playingColors.accent.takeIf { dynamicColor && artUrl.isNotBlank() }
                     ?: androidx.compose.ui.graphics.Color(customColor).takeIf { customColorOn }
 
-            GlassCastTheme(themeMode, showAccent, look) {
+            GlassCastTheme(themeMode, showAccent, look, black = amoledBlack) {
               // Menus about a show take its colors while dynamic color is on (2.3).
               androidx.compose.runtime.CompositionLocalProvider(com.glasscast.app.ui.LocalDynamicColor provides dynamicColor) {
                 GlassCastRoot(
@@ -117,7 +118,7 @@ class GlassCastActivity : ComponentActivity() {
 
     /**
      * An OPML arriving from another app's share sheet, or from a file manager.
-     * AntennaPod's OPML export shares as text/xml, so the filter is broad and
+     * Some apps share their OPML export as text/xml, so the filter is broad and
      * the parser is what decides whether the file is really OPML.
      */
     private fun handleIncoming(intent: Intent?) {

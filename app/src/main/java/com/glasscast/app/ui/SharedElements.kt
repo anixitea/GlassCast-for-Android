@@ -64,7 +64,66 @@ const val NowPlayingArtKey = "now-playing-art"
  * flight between them.
  */
 const val MiniArtKey = "now-playing-art-card"
-fun coverKey(feedUrl: String) = "cover:${feedUrl.lowercase()}"
+
+/** Which tab a page belongs to: part of every show cover's key (see [slotKey]). */
+val LocalTabKey = compositionLocalOf { 0 }
+
+/**
+ * How deep the page is in its tab: 0 for the tab's own page, 1 for a show or
+ * a folder opened from it, 2 for a show inside a folder. Part of every show
+ * cover's key, so a key belongs to exactly one page.
+ */
+val LocalPageDepth = compositionLocalOf { 0 }
+
+/** A show's cover on the current tab and page. Tiles add a slot to it (see [slotKey]). */
+@Composable
+fun coverKey(feedUrl: String) = "cover:${feedUrl.lowercase()}@${LocalTabKey.current}.${LocalPageDepth.current}"
+
+/** One particular tile's cover: the show, the tab, the page, and which part of the page. */
+@Composable
+fun slotKey(feedUrl: String, slot: String) = "${coverKey(feedUrl)}#$slot"
+
+/**
+ * How show covers fly into a show's page and back (2.6), as GlassBook's do.
+ *
+ * 1.2 took page-to-page flights out: every cover was keyed by its show alone,
+ * so any show on both pages flew, not just the one tapped, and a flight could
+ * hang when the list scrolled during it. GlassBook brought them back with a
+ * key that can't match twice, and this is that.
+ *
+ * A flight needs two shared elements with the same key, one on the page
+ * leaving and one on the page arriving, and the leaving one has to have been
+ * laid out once so its starting bounds are known. So every tile is a shared
+ * element all the time (attaching it only on tap makes the cover jump: it
+ * has no bounds yet in that frame), but its key includes the page's tab and
+ * depth, so no two pages share a tile key. The only pair is a show page's
+ * header and the tile it was opened from: the tile writes its key here as
+ * it's tapped, the root keeps it with the page it opens (Dest.Show), and the
+ * header uses it ([flightTarget]). Going back, the same pair flies home.
+ */
+object CoverFlight {
+    /** The key of the tile tapped last. Read by the root when it opens a show; not state. */
+    @JvmField var key: String? = null
+
+    /** The tapped tile's key, if the tile was [feedUrl]'s. Read once. */
+    fun take(feedUrl: String): String? =
+        key?.takeIf { it.startsWith("cover:${feedUrl.lowercase()}@") }.also { key = null }
+}
+
+/** The flight key the page being shown was opened with: its header cover is the other end. */
+val LocalPageFlight = compositionLocalOf<String?> { null }
+
+/** A tile's cover, always ready to fly. */
+@Composable
+fun Modifier.flightSource(key: String, clip: Shape): Modifier =
+    sharedArtwork(key, LocalNavScope.current, clip = clip)
+
+/** A show page's header cover, landing place for the flight that opened the page. */
+@Composable
+fun Modifier.flightTarget(clip: Shape): Modifier {
+    val key = LocalPageFlight.current ?: return this
+    return sharedArtwork(key, LocalNavScope.current, clip = clip)
+}
 
 /**
  * Slightly underdamped: the cover should *arrive*, overshooting a hair and

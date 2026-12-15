@@ -37,7 +37,7 @@ import androidx.compose.material3.MaterialTheme
  *
  * Right-swipe came back with a clear job. It was once "play next", behind an
  * icon nobody could read, and went; marking played is the thing people reach
- * for most after queueing (a Pocket Casts user asked for exactly this), and a
+ * for most after queueing (a listener asked for exactly this), and a
  * check mark says what it does.
  *
  * Neither swipe commits: `confirmValueChange` runs the action and returns
@@ -119,6 +119,10 @@ fun SwipeToQueue(
  * Swipe left to delete — the Downloads list's version of swipe-to-queue: the
  * same deliberate pull, the same tile growing in from the edge, in the
  * error color with a bin. The row snaps back and is then removed.
+ *
+ * [onDownload] adds a right swipe that downloads (Up Next, 2.6): the same
+ * pull, the tile in the accent with the Downloads tab's glyph. Null leaves
+ * the right swipe off, as it is once a download has started.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -128,16 +132,27 @@ fun SwipeToDelete(
     enabled: Boolean = true,
     /** What the tile says to a screen reader. */
     description: String? = null,
+    onDownload: (() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
     val haptics = rememberHaptics()
     val latestDelete by rememberUpdatedState(onDelete)
+    val latestDownload by rememberUpdatedState(onDownload)
     val pull = rememberDeliberatePull()
     val state = rememberSwipeToDismissBoxState(
         confirmValueChange = { value ->
-            if (value == SwipeToDismissBoxValue.EndToStart && pull.far()) {
-                haptics.play(Haptic.ToggleOn)
-                latestDelete()
+            if (pull.far()) {
+                when (value) {
+                    SwipeToDismissBoxValue.EndToStart -> {
+                        haptics.play(Haptic.ToggleOn)
+                        latestDelete()
+                    }
+                    SwipeToDismissBoxValue.StartToEnd -> latestDownload?.let {
+                        haptics.play(Haptic.ToggleOn)
+                        it()
+                    }
+                    else -> Unit
+                }
             }
             false
         },
@@ -147,17 +162,25 @@ fun SwipeToDelete(
     SwipeToDismissBox(
         state = state,
         modifier = modifier.onSizeChanged { pull.width = it.width.toFloat() },
-        enableDismissFromStartToEnd = false,
+        enableDismissFromStartToEnd = enabled && onDownload != null,
         enableDismissFromEndToStart = enabled,
         backgroundContent = {
-            if (state.dismissDirection == SwipeToDismissBoxValue.EndToStart) {
-                RevealTile(
+            when (state.dismissDirection) {
+                SwipeToDismissBoxValue.EndToStart -> RevealTile(
                     pull = pull,
                     alignment = Alignment.CenterEnd,
                     accent = MaterialTheme.colorScheme.error,
                     icon = Icons.Outlined.DeleteOutline,
                     description = description ?: tr("Delete download")
                 )
+                SwipeToDismissBoxValue.StartToEnd -> RevealTile(
+                    pull = pull,
+                    alignment = Alignment.CenterStart,
+                    accent = MaterialTheme.colorScheme.primary,
+                    icon = com.glasscast.app.ui.liquid.LiquidIcons.Downloads,
+                    description = tr("Download")
+                )
+                else -> Unit
             }
         },
         content = { content() }

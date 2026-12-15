@@ -1,5 +1,212 @@
 # GlassCast — developer notes
 
+## 2.6.5
+
+Version 2.6.5 (versionCode 30).
+
+- *The transcript after a chapter* (`EpisodeInfoContent`,
+  `TranscriptReader`): picking a chapter and going back to Transcript left
+  the transcript where it was before the jump until the player was closed
+  and opened again. The info page now reads the position, playing and speed
+  straight from `PlayerConnection` while its episode is the one playing,
+  instead of only what the player screen hands down through the panel. And
+  a jump of more than three seconds (`READER_JUMP_MS`), from anywhere, ends
+  reading on your own, so the reader goes to the new spot even if you had
+  just scrolled it.
+- *Notes from an episode's menu* (`MenuHeader.actions`, `MenuPage.notes`,
+  `MenuNotes`): a listener asked to read an episode's notes before playing
+  it; until now they were only in the player. The (i) at the top right of
+  an episode's ⋯ menu opens them as a page of the tray, the size the menu
+  already was, scrolling inside it. A time in the notes plays the episode
+  from there. No (i) when the episode has no notes.
+- *One name, Notes*: what the feed calls a description is Notes wherever
+  an episode's is shown (the player's tab, the menu, the TV panel, which
+  said Info).
+- *Chapters in the transcript* (`ReaderChapters`, `ReaderHeading`,
+  `ReaderRail`): each chapter's time and title head the line nearest its
+  start (lit while it plays, tap to play from it), so a line's row in the
+  list is its index plus the headings above it; lines keep their index as
+  their key, so headings arriving later don't move what's on screen. While
+  you read on your own a rail shows down the right edge (`ReaderRail`,
+  `ReaderRailDot`, `ReaderRailPill`, drawn from the design canvas
+  "Transcript chapter rail"): a thin line with each chapter a dot, the one
+  you're in lit. Hold and slide to go through the whole episode; the dots
+  pull the thumb onto them, and crossing one swells it, pops its title out
+  of it toward the transcript, ripples a ring and ticks. Let go and the
+  thumb springs onto the nearest chapter (rails enforced); the title tucks
+  back in after a moment. With no chapters it's a plain scrubber with the
+  time by the finger. The thumb is driven from a snapshotFlow, not
+  composition, so a scrolling list doesn't recompose the rail every frame.
+  The TV passes no chapters and gets neither.
+- *Haptics, off or stronger* (`Settings.haptics`, `HapticStrength`,
+  `Haptics.play`): Settings › Appearance › Haptics turns them off, or sets
+  Soft, Medium (as tuned) or Strong. Strong strikes 2.4 times as hard and
+  plays every beat as a click, since even a full-strength tick is faint on
+  some motors (an OPPO's, after its own 1.8 times). Effects are compiled
+  per haptic and strength.
+- *Promo frames* (`docs/promo-frame/`): the Xiaomi's silver and dark frames,
+  cut out of its own framed screenshots (pixels that never change across
+  them are the frame; the camera dot kept), and `frame_shot.py`, which puts
+  any screenshot in one. The OPPO can't frame its screenshots.
+- *Keys reach every device* (`SecretStore.syncedJson`,
+  `GoogleAccount.syncForKeys`, `GoogleAccount.merge`): a key pasted in a
+  2.5 test build had no time and was never sent; it now goes as the
+  oldest (time 1), so a device with none takes it and one with its own
+  keeps it. The chosen service had the same gap (time 0 never beat 0): a
+  device that never chose now takes the account's choice, and with no
+  choice and one service's key, that service. A key set or removed goes to
+  the account at once, past syncSoon's two-minute wait, and a device that
+  opens a transcript with no key asks the account first (at most every 20
+  seconds), so pasting a key on the phone and opening the tablet's
+  transcript is enough.
+- *Podcasts from where you are* (`StoreRegion`, `Settings.storeRegion`):
+  Apple's charts and search were asked in the phone's region setting, so a
+  phone set to Hong Kong in Korea got Hong Kong's. Now it's the mobile
+  network's country, then the SIM's, then the time zone's (a Wi-Fi tablet
+  or the TV), and only then the region setting; no permission. Discover's
+  globe picks a country instead (Automatic, or one of the larger stores),
+  and the TV has the same row in Settings. A country with no chart gets the
+  US's, and lookups ask the chart's own store.
+- *TV Settings, reordered* (`TvSettingsScreen`, `TvToggle`,
+  `TvTranscriptSettings`): skip buttons, sound, ads and intros, the
+  library, the country, the look, transcripts, accounts, then updates. An
+  on/off setting is one pill, lit with a check. Skip Ads and Skip Intros
+  & Outros are here as well as in the player. Transcripts says whether the
+  account's key has arrived, with Check Again.
+
+## 2.6
+
+Version 2.6 (versionCode 29).
+
+- *Show covers fly again* (`CoverFlight`, `flightSource`, `flightTarget`,
+  `LocalTabKey`, `LocalPageDepth`, `LocalPageFlight`), ported from
+  GlassBook: a Library or folder tile's cover flies up into the show page's
+  header and back down on the way out, under the bar and mini player (drawn
+  in the flight's overlay while `pageTransition` runs, which is now an
+  explicit `updateTransition`). 1.2 removed page flights because every
+  cover was keyed by its show, so any show on both pages flew and flights
+  could hang mid-scroll. Now a tile's key includes its tab and page depth
+  and only the tapped tile's key travels with `Dest.Show`, so the only
+  pair is that tile and that page's header. Discover and Search previews
+  don't fly yet.
+
+- *Up Next, swipe right to download* (`SwipeToDelete(onDownload)`,
+  `PanelQueue`): the stream-ahead cache only holds the start of the next
+  episode, and a listener asked for whole ones offline. Queued rows and keep
+  playing's line take it; the row's detail line leads with `DownloadBadge`,
+  and once a download has started the right swipe rests (a failed one can be
+  swiped again). The toast is the episode menu's "Downloading".
+- *Skip Ads stays off GlassCast cloud* (`Transcripts.load(askCloud = false)`
+  from `PlaybackService.loadAdBreaks`): it reads only a transcript on the
+  phone or the show's own. Someone who never opens or makes a transcript
+  never has their phone contact the cloud, as was said on GitHub. A shared
+  transcript found by opening one now signals `made`, so Skip Ads reads the
+  playing episode again.
+- *Automatic chapters* (`ChapterMaker`): for an episode whose show gives
+  none (no chapters file, fewer than two times in its notes), made from the
+  transcript by Groq's `llama-3.3-70b-versatile` (then `openai/gpt-oss-120b`
+  if Groq has retired it) with the listener's Groq key, whichever service
+  they transcribe with. The transcript goes as 10 to 90 even stretches,
+  each from a line's start with its first words, about 3,600 words in all
+  (an hour whole is ~13k tokens, over the free plan's minute); the model
+  names the stretches where subjects change, so chapters start on lines.
+  JSON mode; titles tidied; chapters under a minute apart folded; two at
+  least. Episodes under 10 minutes get none. Chapters live in the
+  transcript's NOTE block (`chapter: 00:07:41.250 Title`), so they're
+  shared with it through GlassCast cloud with no server change. Made right
+  after transcribing (the transcript shows first, then they're added before
+  it's shared), or from the Info panel for a transcript that came without
+  them (kept on the phone). Groq saying no waits 10 minutes (rate, network)
+  or 6 hours (anything else) before trying that episode again.
+- *Skip Intros & Outros* (`AdRules.edges`, `Settings.skipIntros`): the
+  repeats the ad rules leave alone, named. Only this show, in at least one
+  other of its episodes and half of them once there are four, starting in
+  the first 3 minutes or ending in the last 3, 4 s to 2½ minutes once
+  joined, not overlapping an ad; at most one of each. Saved with the
+  fingerprint (`Record.edges`) and skipped by the same check as ads (into
+  it from before its start, never when sought into; Undo hears it). Like
+  fingerprint ads, downloaded episodes only. Either switch turns
+  fingerprinting on (`Settings.fingerprinting`). In the player's sound list,
+  Settings › Playback and on the TV.
+- *Ads in transcripts, found better* (`AdFinder.fromTranscript`): checked
+  against two real transcripts from the cloud (Call Her Daddy, The Bald and
+  the Beautiful), whose audio turned out to have no ads at all (same length
+  as the feed says, from Korea and from a US server). What they showed:
+  Whisper's lines run 9 to 13 s and a third end mid-sentence. So sponsor
+  phrases and ad talk are now found across a line break, a read that fits
+  in its opener's own line counts (it used to be taken for a mention), and
+  a break starts on the opener's first word ("And this episode is…"), not
+  the start of its line, which could be 10 seconds of the show.
+- *Read along on the TV* (`TvTranscriptScreen`): the bar's second button
+  opens it where Info was (Info stays a side-panel tab). The phone's
+  `TranscriptReader`, full screen, 1.3× text and no blur. Up and down pick a
+  line (shown as a search match), OK plays from it or plays and pauses,
+  left and right skip 10 s, Back lets go of the line and then closes.
+  Transcribe uses the key synced from the phone; without one it says to add
+  one there.
+
+## 2.5: transcripts and GlassCast cloud, rails, notifications by show
+
+Version 2.5 (versionCode 28). Everything after 2.4.
+
+**Transcripts.** `Transcripts.load` looks in the phone's cache, then the
+show's own (Podcasting 2.0), then GlassCast cloud (`TranscriptPool`; a miss
+is remembered for 10 minutes). Made ones come from `Transcriber` (Groq
+`whisper-large-v3-turbo` or Deepgram `nova-3`, the listener's own key) via
+`TranscribeWorker`, and are kept as WebVTT with word times inside each cue
+(`TranscriptFile`), a NOTE header carrying source, model, language, created,
+audio length and pool version.
+- *Groq's 25 MB cap* (the "too long" on a 19-minute episode that was simply
+  a big file): over 24 MB, or on Groq's too-large or unreachable answers,
+  `AudioShrinker` decodes on the phone (MediaExtractor/MediaCodec), mixes to
+  mono, resamples to 16 kHz (`Resampler`, windowed sinc) and writes AAC-LC
+  24 kbps m4a in 2-hour parts cut at quiet blocks. Not yet run on a device.
+- *Keys* (`SecretStore`) ride along in the Google account's library
+  document under "transcription", newest write wins, `transcribe_` names
+  only. The TV gets them; a TV transcript screen is still to come.
+- *Reading* (`TranscriptReader`, `TranscriptUi`): the cue being said lights
+  word by word, the page follows with its anchor at 24% of the height,
+  tapping a line seeks, search finds across the episode. Empty and working
+  states are centred under the glyph; Report sits under a shared one.
+
+**GlassCast cloud** (`server/`, a Cloudflare Worker over R2 at
+`glasscast-cloud.jmdeforrest.workers.dev`, written into `PoolAddress.kt` by
+`server/deploy.sh`). Sharing has no switch. An episode's key is
+sha256("podcastGuid:episodeGuid"), trying the declared podcast:guid first,
+then the one derived from the feed URL. The Worker checks a share is a
+GlassCast VTT from groq, deepgram or on-device, keeps up to 3 spares, and
+hides one after three different listeners report it (daily-salted hashes),
+promoting the oldest spare. `ShareTranscriptWorker` uploads on any network,
+retrying with backoff; the backlog goes up at start. 10 requests a minute
+per address. `server/README.md` has the takedown call (the token is in
+`server/.secrets.json`, which stays off GitHub).
+- *Ads* (`AdFinder.fromTranscript`): sponsor reads found in a transcript
+  are skipped; from another listener's transcript only when the episode's
+  length matches theirs (`onlyIfLengthMs`), since dynamic ads differ.
+
+**The rest.**
+- *Rails* (`Rail`): speed (0.5 to 3×, 51 steps) and the timer (5 to 180
+  minutes) on a ruler with a haptic tick per step; presets kept.
+- *Notifications by show* (`Settings.quietFeeds`, `RefreshWorker`):
+  Settings > Notifications lists shows under All Shows; a show's ⋯ has
+  Notify New Episodes.
+- *AMOLED Black* (`BlackScheme`, `seaTokens(black)`) for Original and Sea
+  Glass. Appearance order: app icon, Dynamic Color, Adaptive Tab Bar,
+  AMOLED Black, Custom Color.
+- *Google Sans Flex* (OFL) for Original: static 400 to 700 text cuts and
+  600/700 display cuts (opsz 36), Latin subset. Figtree stays for Sea Glass.
+- *Title Case* for setting names, translations included.
+- *Stream ahead* (`StreamCache`, `StreamAhead`): a 400 MB SimpleCache; 8
+  seconds into playing, the next item's first 32 MB (6 MB on a metered
+  network) are fetched. Video tracks are off, and feeds that only carry
+  video (PeerTube, Odysee) take an audio alternate or the smallest video.
+- *Show notes* (`NotesMarkup`, `ShowNotes`): plain text gets paragraphs,
+  lists become bullets, links are shortened, timestamps seek.
+- *Chapters*: a measured time column, the current one filling as it plays.
+- *Haptics*: 1.8× on OPPO, OnePlus and realme. *Welcome tour*: a Read
+  along page with Add a Key.
+- Not in 2.5: automatic chapters and intro/outro skipping.
+
 ## 2.4: holds, the player closing into the mini player, battery
 
 Version 2.4 (versionCode 27). 2.3 shipped on November 24 (tag v2.3.0, from
@@ -181,7 +388,7 @@ signed into one Google account.
 (global, HyperOS 4) shows no music card on the back for GlassCast. The card
 is drawn by Xiaomi's own `com.xiaomi.subscreencenter`, which only shows
 media from apps on a list it carries (the global 18 Pro launched with
-Spotify, YouTube Music and Google Maps named). There's no public API or SDK
+a few big music and map apps named). There's no public API or SDK
 for it; root modules (LSPosed: Janus, SubWhitelist, REAREye) work by adding
 packages to that list. HyperOS's focus notifications need Xiaomi's approval
 and are China-platform only. Nothing in GlassCast's media session can
@@ -1733,7 +1940,7 @@ Google (code 8)"; code 10 says the setup is missing outright.
    access lapses after 7 days.
 4. Clients > Create client > **Android**: package `com.glasscast.app`, and
    the SHA-1 of the key that signed the installed build. Release:
-   `keytool -list -v -keystore "<the .jks in ~/Documents/App Key>" -alias <alias>`.
+   `keytool -list -v -keystore <your release .jks> -alias <alias>`.
    A second Android client with the debug key's SHA-1 for debug and fast
    builds: `keytool -list -v -keystore ~/.android/debug.keystore -alias androiddebugkey -storepass android`.
 5. Nothing goes in the app: Google matches the package and signing key.
@@ -2633,7 +2840,7 @@ during it — back in 1.1, forward in a new recording. The player flight stays.
 - Transcripts: Podcasting 2.0 JSON accepted (SRT/VTT still preferred); word-
   level segments joined into lines at sentence ends, speaker changes or ~12s.
   Apple's own transcripts aren't reachable: they're generated by Apple and
-  served only to Apple Podcasts through a private API.
+  served only to Apple's own app through a private API.
 - **Downloads** (`data/Downloads.kt`): Android's DownloadManager into the app's
   own folder (no permission; removed with the app), polled only while active,
   verified on launch. Playback uses the file when present; items carry their
@@ -2912,7 +3119,7 @@ but not API drift. Treat the first sync as the real test.
   its collapsed self in the top bar once you scroll, and a pull past the top of
   the grid
 - Two tabs — Library and Search — with the mini player welded to the top of the
-  bar, Apple Podcasts' shape drawn in Material
+  bar, drawn in Material
 - Up Next as a sheet off the player: play next, add to queue, swipe left to
   remove, tap to play. Backed by ExoPlayer's own playlist and mirrored to disk
   so it survives the process
@@ -3546,10 +3753,10 @@ Settings → Subscriptions → Import / export OPML, or share the file straight 
 GlassCast from the other app's share sheet — the manifest accepts `ACTION_SEND`
 and `ACTION_VIEW`, and a shared file opens the import sheet directly.
 
-For AntennaPod specifically: Settings → Import/Export → OPML export.
+Most podcast apps have an OPML export in their settings.
 
 **Subscriptions transfer; play positions don't.** OPML has no field for them and
-nobody has agreed on an extension. The alternative is reading AntennaPod's
+nobody has agreed on an extension. The alternative is reading another app's
 SQLite database out of its own backup, which does carry positions but means
 depending on the private schema of an app that's free to change it in any
 release. Not a trade worth making for a one-time migration.
@@ -3783,7 +3990,7 @@ Three things that make it read as glass rather than as a smudge:
 Below API 31 there is no `RenderEffect` and Haze falls back to a translucent
 scrim. That's expected — the layout is identical either way.
 
-The BitChord source that inspired this is GPL-3.0. Nothing was copied from it;
+The open-source player that inspired this is GPL-3.0. Nothing was copied from it;
 what's here is the design language and the choice of blur library, both of which
 are free to take. Keep it that way unless GlassCast goes GPL.
 

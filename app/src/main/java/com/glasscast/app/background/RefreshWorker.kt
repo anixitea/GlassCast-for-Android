@@ -65,8 +65,11 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
 
         store.flushNow()
 
-        if (notify && fresh.isNotEmpty()) {
-            NewEpisodeNotifier.post(applicationContext, fresh, app.imageStore)
+        // Only the shows left on in Settings › Notifications (2.5).
+        val quiet = app.settings.quietFeeds.value
+        val heard = fresh.filter { (feed, _) -> feed.url !in quiet }
+        if (notify && heard.isNotEmpty()) {
+            NewEpisodeNotifier.post(applicationContext, heard, app.imageStore)
         }
         runCatching { app.account.syncIfDue() }
         return Result.success()

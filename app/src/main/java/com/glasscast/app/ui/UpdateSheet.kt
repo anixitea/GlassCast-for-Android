@@ -199,7 +199,7 @@ fun UpdateTray(updater: AppUpdater, expanded: Boolean, anchor: MenuAnchor?, onDi
             changelog -> null
             else -> MenuItem(tr("View changelog"), Icons.AutoMirrored.Outlined.Notes, keepOpen = true) { changelog = true }
         }
-        UpdateState.Idle -> MenuItem(tr("Check for updates"), keepOpen = true) { updater.check(manual = true) }
+        UpdateState.Idle -> MenuItem(tr("Check for Updates"), keepOpen = true) { updater.check(manual = true) }
         else -> null
     }
     val github = if (release != null && release.pageUrl.isNotBlank()) {

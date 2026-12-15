@@ -1,6 +1,7 @@
 package com.glasscast.app.ui
 
 import android.content.Context
+import com.glasscast.app.data.HapticStrength
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -54,7 +55,12 @@ enum class Haptic {
 
 class Haptics internal constructor(context: Context) {
     private val app = context.applicationContext
-    fun play(haptic: Haptic) = HapticMotor.of(app)?.play(haptic)
+    /** Off, or at the strength chosen in Settings › Appearance (2.6.5). */
+    fun play(haptic: Haptic) {
+        val settings = runCatching { (app as com.glasscast.app.GlassCastApp).settings }.getOrNull()
+        if (settings != null && !settings.haptics.value) return
+        HapticMotor.of(app)?.play(haptic, settings?.hapticStrength?.value ?: HapticStrength.MEDIUM)
+    }
 }
 
 @Composable
@@ -140,36 +146,60 @@ private class HapticMotor private constructor(
     private val canCompose: Boolean,
     private val canScaleAmplitude: Boolean
 ) {
-    private val compiled = HashMap<Haptic, VibrationEffect>()
+    private val compiled = HashMap<Pair<Haptic, HapticStrength>, VibrationEffect>()
 
-    fun play(haptic: Haptic) {
+    /**
+     * How much harder to strike than the nominal strengths (2.5). OPPO, OnePlus
+     * and realme phones (ColorOS) play the same primitives far more softly than
+     * a Xiaomi or a Pixel does, so taps barely registered there; they get the
+     * same feel at nearly twice the strength. Everyone else plays as tuned.
+     */
+    private val gain: Float = when (Build.MANUFACTURER.lowercase(java.util.Locale.ROOT)) {
+        "oppo", "oneplus", "realme" -> 1.8f
+        else -> 1f
+    }
+
+    fun play(haptic: Haptic, strength: HapticStrength) {
         val effect = synchronized(compiled) {
-            compiled.getOrPut(haptic) { compile(rhythmOf(haptic)) }
+            compiled.getOrPut(haptic to strength) { compile(rhythmOf(haptic), strength) }
         }
         runCatching { vibrator.vibrate(effect) }
     }
 
-    private fun compile(beats: List<Beat>): VibrationEffect = when {
-        canCompose && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> composed(beats)
-        canScaleAmplitude -> waveform(beats, coarse = false)
-        else -> waveform(beats, coarse = true)
+    /** How much harder than as tuned each strength strikes. */
+    private fun factorOf(strength: HapticStrength): Float = when (strength) {
+        HapticStrength.SOFT -> 0.55f
+        HapticStrength.MEDIUM -> 1f
+        HapticStrength.STRONG -> 2.4f
+    }
+
+    private fun compile(beats: List<Beat>, strength: HapticStrength): VibrationEffect = when {
+        canCompose && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> composed(beats, strength)
+        canScaleAmplitude -> waveform(beats, coarse = false, strength = strength)
+        else -> waveform(beats, coarse = true, strength = strength)
     }
 
     @androidx.annotation.RequiresApi(Build.VERSION_CODES.R)
-    private fun composed(beats: List<Beat>): VibrationEffect {
+    private fun composed(beats: List<Beat>, strength: HapticStrength): VibrationEffect {
         val builder = VibrationEffect.startComposition()
+        val factor = factorOf(strength)
         beats.forEach { beat ->
-            val primitive = when (beat.kind) {
-                Beat.Kind.Tick -> VibrationEffect.Composition.PRIMITIVE_TICK
-                Beat.Kind.LowTick -> VibrationEffect.Composition.PRIMITIVE_LOW_TICK
-                Beat.Kind.Click -> VibrationEffect.Composition.PRIMITIVE_CLICK
+            // Strong: every beat a click, the firmest short primitive. A tick
+            // at full strength is still a tick, and on some motors that's
+            // hardly there at all.
+            val primitive = when {
+                strength == HapticStrength.STRONG -> VibrationEffect.Composition.PRIMITIVE_CLICK
+                beat.kind == Beat.Kind.Tick -> VibrationEffect.Composition.PRIMITIVE_TICK
+                beat.kind == Beat.Kind.LowTick -> VibrationEffect.Composition.PRIMITIVE_LOW_TICK
+                else -> VibrationEffect.Composition.PRIMITIVE_CLICK
             }
-            builder.addPrimitive(primitive, beat.scale, beat.gapMs.toInt())
+            builder.addPrimitive(primitive, (beat.scale * gain * factor).coerceIn(0.05f, 1f), beat.gapMs.toInt())
         }
         return builder.compose()
     }
 
-    private fun waveform(beats: List<Beat>, coarse: Boolean): VibrationEffect {
+    private fun waveform(beats: List<Beat>, coarse: Boolean, strength: HapticStrength): VibrationEffect {
+        val factor = factorOf(strength)
         // On a single-volume motor an 8ms pulse is below the threshold of
         // feeling, so pulses are stretched — and a three-beat pattern loses its
         // middle beat rather than becoming a long rumble.
@@ -182,10 +212,11 @@ private class HapticMotor private constructor(
                 timings.add(beat.gapMs.coerceAtLeast(if (index == 0) 0 else 1))
                 amplitudes.add(0)
             }
-            timings.add(if (coarse) beat.kind.pulseMs * 2 else beat.kind.pulseMs)
+            // One volume: only the length can say how hard.
+            timings.add(if (coarse) (beat.kind.pulseMs * 2 * factor.coerceIn(0.75f, 1.5f)).toLong() else beat.kind.pulseMs)
             amplitudes.add(
                 if (coarse) 255
-                else (beat.kind.amplitude * beat.scale).toInt().coerceIn(1, 255)
+                else (beat.kind.amplitude * beat.scale * gain * factor).toInt().coerceIn(1, 255)
             )
         }
 

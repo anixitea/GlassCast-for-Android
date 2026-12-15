@@ -12,7 +12,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import dev.chrisbanes.haze.hazeSource
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.WindowInsets
@@ -106,19 +105,19 @@ fun HistorySheet(
     val statDays = stats?.days?.collectAsStateWithLifecycle()?.value
     val anyListening = remember(statDays) { statDays?.values?.any { it.listenedMs > 0 } == true }
 
-    // In the menus' colors and shape (2.3), the list running under the
-    // gesture bar into a blur, as the Library's pages do, instead of
-    // stopping at a hard edge above it.
+    // In the menus' colors (2.3), across the whole width (2.5), the list
+    // running under the gesture bar and dissolving into the sheet there
+    // instead of stopping at a hard edge above it.
     val liquid = com.glasscast.app.ui.liquid.LocalLiquid.current
     val tray = trayColors()
     val ground = if (liquid != null) MaterialTheme.colorScheme.surfaceContainer else tray.tray
     val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val listHaze = remember { dev.chrisbanes.haze.HazeState() }
     GlassSheet(
         onDismiss = onDismiss,
         containerColor = ground,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        tray = true
+        tray = true,
+        edgeToEdge = true
     ) {
         Column(
             Modifier
@@ -169,32 +168,30 @@ fun HistorySheet(
             } else {
                 Box(Modifier.weight(1f, fill = false)) {
                 LazyColumn(
-                    modifier = if (liquid != null) {
-                        // Glass: the sheet floats above the foot of the screen,
-                        // see-through, so the list just fades out into its
-                        // round foot. The blur under the gesture bar drew its
-                        // ground solid there, a hard band across the glass.
-                        Modifier
-                            .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
-                            .drawWithContent {
-                                drawContent()
-                                val fade = 44.dp.toPx()
-                                drawRect(
-                                    brush = androidx.compose.ui.graphics.Brush.verticalGradient(
-                                        0f to Color.Black,
-                                        1f to Color.Transparent,
-                                        startY = size.height - fade,
-                                        endY = size.height
-                                    ),
-                                    topLeft = androidx.compose.ui.geometry.Offset(0f, size.height - fade),
-                                    size = androidx.compose.ui.geometry.Size(size.width, fade),
-                                    blendMode = androidx.compose.ui.graphics.BlendMode.DstIn
-                                )
-                            }
-                    } else {
-                        Modifier.hazeSource(listHaze)
-                    },
-                    contentPadding = PaddingValues(bottom = if (liquid != null) 28.dp else navInset + 60.dp)
+                    // The list dissolves into the sheet over its last stretch,
+                    // eased so it thins gently before it's gone. (It ran into
+                    // a blur here: in a sheet that blur rose steeply enough to
+                    // smear the last row rather than fade it.)
+                    modifier = Modifier
+                        .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+                        .drawWithContent {
+                            drawContent()
+                            val fade = navInset.toPx() + 56.dp.toPx()
+                            drawRect(
+                                brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                                    0f to Color.Black,
+                                    0.35f to Color.Black.copy(alpha = 0.82f),
+                                    0.7f to Color.Black.copy(alpha = 0.32f),
+                                    1f to Color.Transparent,
+                                    startY = size.height - fade,
+                                    endY = size.height
+                                ),
+                                topLeft = androidx.compose.ui.geometry.Offset(0f, size.height - fade),
+                                size = androidx.compose.ui.geometry.Size(size.width, fade),
+                                blendMode = androidx.compose.ui.graphics.BlendMode.DstIn
+                            )
+                        },
+                    contentPadding = PaddingValues(bottom = navInset + 44.dp)
                 ) {
                     // The week, folded away while searching: the results
                     // are what you're looking for then.
@@ -296,14 +293,6 @@ fun HistorySheet(
                             }
                         }
                     }
-                }
-                if (liquid == null) {
-                    BottomGlassFade(
-                        hazeState = listHaze,
-                        pageColor = ground,
-                        height = { navInset + 56.dp },
-                        modifier = Modifier.align(Alignment.BottomCenter)
-                    )
                 }
                 }
             }

@@ -12,7 +12,7 @@ import com.glasscast.app.GlassCastApp
 
 /**
  * Skip ads (2.2): fingerprints downloaded episodes in the background
- * (data/AdPrints). Runs when Skip ads is turned on, when a download
+ * (data/AdPrints). Runs when Skip ads (or, 2.6, Skip intros) is turned on, when a download
  * finishes, and when a downloaded episode that hasn't been done yet starts
  * playing (that one first). Not while the battery is low. A worker, so an
  * episode being read when the app is swiped away still finishes.
@@ -21,7 +21,7 @@ class AdPrintWorker(context: Context, params: WorkerParameters) : CoroutineWorke
 
     override suspend fun doWork(): Result {
         val app = applicationContext as GlassCastApp
-        if (!app.settings.skipAds.value) return Result.success()
+        if (!app.settings.fingerprinting) return Result.success()
         app.adPrints.analyzePending(first = inputData.getString(KEY_FIRST))
         return Result.success()
     }

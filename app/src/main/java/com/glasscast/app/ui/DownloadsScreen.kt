@@ -201,12 +201,12 @@ fun DownloadsScreen(
                                     groups = listOf(
                                         listOf(
                                             MenuItem(
-                                                tr("Delete played downloads"),
+                                                tr("Delete Played Downloads"),
                                                 Icons.Outlined.DeleteSweep,
                                                 detail = played.firstOrNull { it.first == keepPlayed }?.second,
                                                 page = {
                                                     MenuPage(
-                                                        tr("Delete played downloads"),
+                                                        tr("Delete Played Downloads"),
                                                         listOf(played.map { (keep, label) ->
                                                             MenuItem(label, checked = keep == keepPlayed) { onKeepPlayed(keep) }
                                                         })
@@ -214,12 +214,12 @@ fun DownloadsScreen(
                                                 }
                                             ),
                                             MenuItem(
-                                                tr("Delete old downloads"),
+                                                tr("Delete Old Downloads"),
                                                 Icons.Outlined.AutoDelete,
                                                 detail = old.firstOrNull { it.first == keepDownloads }?.second,
                                                 page = {
                                                     MenuPage(
-                                                        tr("Delete old downloads"),
+                                                        tr("Delete Old Downloads"),
                                                         listOf(old.map { (keep, label) ->
                                                             MenuItem(label, checked = keep == keepDownloads) { onKeepDownloads(keep) }
                                                         })

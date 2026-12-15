@@ -328,10 +328,19 @@ internal fun LibraryShowTile(
     val corner = if (small) 14.dp else 18.dp
     // Held, its menu grows out of the cover (2.3).
     val cover = rememberMenuAnchor()
+    // Tapped, the cover flies up into the show's page (2.6).
+    val flight = slotKey(feed.url, "tile")
     Column(
         modifier
             .fillMaxWidth()
-            .holdForMenu(cover, onClick = onClick, onHold = onLongClick)
+            .holdForMenu(
+                cover,
+                onClick = {
+                    CoverFlight.key = flight
+                    onClick()
+                },
+                onHold = onLongClick
+            )
     ) {
         Box(Modifier.menuAnchor(cover, corner)) {
             // Sea Glass: rounder covers, each lying in a pool of its own color,
@@ -342,7 +351,9 @@ internal fun LibraryShowTile(
                 sizeDp = if (small) 110.dp else 180.dp,
                 corner = corner,
                 fill = true,
-                modifier = Modifier.seaCoverPool(feed.imageUrl, corner, strength = 0.9f)
+                modifier = Modifier
+                    .seaCoverPool(feed.imageUrl, corner, strength = 0.9f)
+                    .flightSource(flight, RoundedCornerShape(corner))
             )
             UnplayedBadge(
                 count = unplayed,

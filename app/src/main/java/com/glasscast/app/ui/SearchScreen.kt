@@ -1,5 +1,6 @@
 package com.glasscast.app.ui
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -115,7 +116,10 @@ fun SearchScreen(
     // Charts load per genre and are what fills the screen before anyone types —
     // an empty search page is a dead end, and most people arrive without a show
     // in mind.
-    LaunchedEffect(genre.id) {
+    // And again when Discover's globe picks another country (2.6.5).
+    val region by (androidx.compose.ui.platform.LocalContext.current.applicationContext as com.glasscast.app.GlassCastApp)
+        .settings.storeRegion.collectAsStateWithLifecycle()
+    LaunchedEffect(genre.id, region) {
         loadingCharts = true
         charts = runCatching { ITunesDirectory.top(genre.id) }.getOrDefault(emptyList())
         loadingCharts = false

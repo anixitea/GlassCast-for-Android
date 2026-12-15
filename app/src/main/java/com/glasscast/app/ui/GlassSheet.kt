@@ -66,6 +66,12 @@ fun GlassSheet(
      * sheet blurs it there itself) rather than stopping short of it.
      */
     tray: Boolean = false,
+    /**
+     * A tray across the whole width (2.5, History): its colors and its
+     * content under the gesture bar, but no air at the sides, and in Glass
+     * not floating either. Tall as other sheets.
+     */
+    edgeToEdge: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -75,12 +81,12 @@ fun GlassSheet(
     val liquid = com.glasscast.app.ui.liquid.LocalLiquid.current
     // A tray in Glass floats: in from the foot of the screen as well as the
     // sides, round at the foot as at the top, as the ⋯ trays are.
-    val floating = tray && liquid != null
+    val floating = tray && liquid != null && !edgeToEdge
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val footGap = if (floating) navBottom + 10.dp else 0.dp
     // A tray stops well short of the top: it opened tall enough to meet the
     // buttons at the top of the page (Library's), and read as crowding them.
-    val tallest = (LocalConfiguration.current.screenHeightDp.dp - statusTop - (if (tray) 136.dp else 96.dp) - footGap).coerceAtLeast(240.dp)
+    val tallest = (LocalConfiguration.current.screenHeightDp.dp - statusTop - (if (tray && !edgeToEdge) 136.dp else 96.dp) - footGap).coerceAtLeast(240.dp)
     // Frosted Glass: the sheet is frosted glass over the app. Its window
     // blurs what's behind it (Android 12+, where the phone allows blurring
     // across windows), and the sheet itself is translucent over that blur.
@@ -91,7 +97,7 @@ fun GlassSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        modifier = if (tray) Modifier.padding(start = 12.dp, end = 12.dp, bottom = footGap) else Modifier,
+        modifier = if (tray && !edgeToEdge) Modifier.padding(start = 12.dp, end = 12.dp, bottom = footGap) else Modifier,
         contentWindowInsets = if (tray) ({ androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0) }) else ({ BottomSheetDefaults.windowInsets }),
         shape = when {
             floating -> RoundedCornerShape(32.dp)

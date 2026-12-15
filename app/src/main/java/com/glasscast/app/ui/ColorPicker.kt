@@ -82,7 +82,7 @@ internal fun ColorPickerSheet(
                 Spacer(Modifier.width(16.dp))
                 Column {
                     Text(
-                        text = tr("Custom color"),
+                        text = tr("Custom Color"),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface

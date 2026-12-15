@@ -17,14 +17,13 @@ data class OpmlEntry(
 /**
  * OPML in and out — the only interchange format podcast apps actually agree on.
  *
- * This is the AntennaPod migration path, and it's their supported one:
- * Settings → Import/Export → OPML export produces a file GlassCast can read
- * directly. Pocket Casts, Overcast and Apple Podcasts all export the same
+ * This is the migration path most podcast apps support: their OPML export
+ * produces a file GlassCast can read directly, and they all export the same
  * shape.
  *
  * What crosses over is subscriptions. Play positions and played flags don't —
  * OPML has no field for them, and nobody has agreed on an extension. The other
- * option is reading AntennaPod's SQLite database out of its backup, which does
+ * option is reading another app's database out of its backup, which does
  * carry positions but means depending on the private schema of an app that is
  * free to change it in any release. Not worth the breakage for a one-time
  * migration.

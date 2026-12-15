@@ -50,6 +50,7 @@ internal object EpisodeItems {
             path.endsWith(".ogg") || path.endsWith(".oga") -> "audio/ogg"
             path.endsWith(".opus") -> "audio/ogg"
             path.endsWith(".wav") -> "audio/wav"
+            path.endsWith(".webm") -> "audio/webm"
             else -> "audio/mpeg"
         }
     }

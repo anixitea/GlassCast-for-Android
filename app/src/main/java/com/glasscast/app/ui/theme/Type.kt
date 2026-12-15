@@ -10,13 +10,20 @@ import androidx.compose.ui.unit.sp
 import com.glasscast.app.R
 
 /**
- * Figtree, bundled.
+ * Google Sans Flex, bundled (2.5).
  *
- * Google Sans is what this is reaching for and it can't be shipped — it's
- * proprietary to Google, not on Google Fonts, and not licensed for third-party
- * apps. Figtree is the closest open face: the same geometric-humanist
- * construction, single-storey g, tall x-height, open apertures. It reads as
- * that family without being it, and the OFL lets it ship.
+ * Google Sans is what the Original look always reached for, and for a long
+ * time it couldn't ship: proprietary to Google and not licensed for other
+ * apps, so Figtree stood in. In late 2025 Google released Google Sans Flex
+ * under the SIL Open Font License (see GOOGLE-SANS-FLEX-OFL.txt), and that is
+ * the real thing. The plain Google Sans files that float around still say
+ * they aren't open source, so this is the one to use.
+ *
+ * Static files, one per weight, cut from the variable font at width 100 and
+ * subset to Latin (about 115 KB each): the same reason as Inter below, since
+ * variation settings came out Regular on some phones. Two optical sizes, as
+ * Google's own apps use it: opsz 18 for text, and a tighter opsz 36 cut for
+ * titles and headlines.
  *
  * Bundled rather than fetched through downloadable fonts, which would mean a
  * Play Services dependency, a certificate array, and a frame of fallback text
@@ -26,6 +33,22 @@ import com.glasscast.app.R
  * expressed relative to size so it scales with the user's font setting.
  */
 private val Sans = FontFamily(
+    Font(R.font.google_sans_400, FontWeight.Normal),
+    Font(R.font.google_sans_500, FontWeight.Medium),
+    Font(R.font.google_sans_600, FontWeight.SemiBold),
+    Font(R.font.google_sans_700, FontWeight.Bold)
+)
+
+/** The display cut for the heavier weights; lighter ones use the text cut. */
+private val SansDisplay = FontFamily(
+    Font(R.font.google_sans_400, FontWeight.Normal),
+    Font(R.font.google_sans_500, FontWeight.Medium),
+    Font(R.font.google_sans_display_600, FontWeight.SemiBold),
+    Font(R.font.google_sans_display_700, FontWeight.Bold)
+)
+
+/** Figtree (OFL; see FIGTREE-OFL.txt): Sea Glass's text face, under its Newsreader titles. */
+private val Figtree = FontFamily(
     Font(R.font.figtree_regular, FontWeight.Normal),
     Font(R.font.figtree_medium, FontWeight.Medium),
     Font(R.font.figtree_semibold, FontWeight.SemiBold),
@@ -35,19 +58,19 @@ private val Sans = FontFamily(
 private val TunedType = Typography(
     displaySmall = TextStyle(
         fontFamily = Sans, fontWeight = FontWeight.Bold,
-        fontSize = 34.sp, lineHeight = 40.sp, letterSpacing = (-0.8 / 34).em
+        fontSize = 34.sp, lineHeight = 40.sp, letterSpacing = (-0.4 / 34).em
     ),
     headlineMedium = TextStyle(
         fontFamily = Sans, fontWeight = FontWeight.SemiBold,
-        fontSize = 24.sp, lineHeight = 29.sp, letterSpacing = (-0.4 / 24).em
+        fontSize = 24.sp, lineHeight = 29.sp, letterSpacing = (-0.2 / 24).em
     ),
     titleMedium = TextStyle(
         fontFamily = Sans, fontWeight = FontWeight.SemiBold,
-        fontSize = 17.sp, lineHeight = 22.sp, letterSpacing = (-0.2 / 17).em
+        fontSize = 17.sp, lineHeight = 22.sp, letterSpacing = (-0.1 / 17).em
     ),
     titleSmall = TextStyle(
         fontFamily = Sans, fontWeight = FontWeight.SemiBold,
-        fontSize = 15.sp, lineHeight = 20.sp, letterSpacing = (-0.2 / 15).em
+        fontSize = 15.sp, lineHeight = 20.sp, letterSpacing = (-0.1 / 15).em
     ),
     bodyMedium = TextStyle(
         fontFamily = Sans, fontWeight = FontWeight.Normal,
@@ -64,35 +87,41 @@ private val TunedType = Typography(
 )
 
 /**
- * The app's type: every Material style in Figtree.
+ * The app's type: every Material style in Google Sans Flex, the display and
+ * headline styles in its display cut.
  *
  * Only the styles above are tuned; the rest keep Material's sizes. They used
  * to keep Material's font too — the system sans — so anything set in, say,
  * titleLarge or bodyLarge (the show info sheet) came out in the wrong face.
  */
-val GlassType: Typography = TunedType.allFigtree()
+val GlassType: Typography = TunedType.inFamily(Sans, SansDisplay)
 
-/** This typography with Figtree on all fifteen styles. The TV's type goes through it too. */
-fun Typography.allFigtree(): Typography = Typography(
-    displayLarge = displayLarge.copy(fontFamily = Sans),
-    displayMedium = displayMedium.copy(fontFamily = Sans),
-    displaySmall = displaySmall.copy(fontFamily = Sans),
-    headlineLarge = headlineLarge.copy(fontFamily = Sans),
-    headlineMedium = headlineMedium.copy(fontFamily = Sans),
-    headlineSmall = headlineSmall.copy(fontFamily = Sans),
-    titleLarge = titleLarge.copy(fontFamily = Sans),
-    titleMedium = titleMedium.copy(fontFamily = Sans),
-    titleSmall = titleSmall.copy(fontFamily = Sans),
-    bodyLarge = bodyLarge.copy(fontFamily = Sans),
-    bodyMedium = bodyMedium.copy(fontFamily = Sans),
-    bodySmall = bodySmall.copy(fontFamily = Sans),
-    labelLarge = labelLarge.copy(fontFamily = Sans),
-    labelMedium = labelMedium.copy(fontFamily = Sans),
-    labelSmall = labelSmall.copy(fontFamily = Sans)
+/** This typography with [text] on all fifteen styles, [display] on the display and headline ones. */
+private fun Typography.inFamily(text: FontFamily, display: FontFamily = text): Typography = Typography(
+    displayLarge = displayLarge.copy(fontFamily = display),
+    displayMedium = displayMedium.copy(fontFamily = display),
+    displaySmall = displaySmall.copy(fontFamily = display),
+    headlineLarge = headlineLarge.copy(fontFamily = display),
+    headlineMedium = headlineMedium.copy(fontFamily = display),
+    headlineSmall = headlineSmall.copy(fontFamily = display),
+    titleLarge = titleLarge.copy(fontFamily = text),
+    titleMedium = titleMedium.copy(fontFamily = text),
+    titleSmall = titleSmall.copy(fontFamily = text),
+    bodyLarge = bodyLarge.copy(fontFamily = text),
+    bodyMedium = bodyMedium.copy(fontFamily = text),
+    bodySmall = bodySmall.copy(fontFamily = text),
+    labelLarge = labelLarge.copy(fontFamily = text),
+    labelMedium = labelMedium.copy(fontFamily = text),
+    labelSmall = labelSmall.copy(fontFamily = text)
 )
 
+/** The TV's faces: the same Google Sans Flex cuts. */
+val TvSans: FontFamily get() = Sans
+val TvSansDisplay: FontFamily get() = SansDisplay
+
 /*
- * Sea Glass's type: Newsreader for titles, Figtree for everything else.
+ * Sea Glass's type: Newsreader for titles, Figtree for everything else
+ * (the Original look moved to Google Sans Flex in 2.5; Sea Glass kept its pair).
  *
  * Newsreader is Production Type's editorial serif (OFL; see
  * NEWSREADER-OFL.txt), bundled as two fixed cuts of its variable font: a
@@ -102,7 +131,7 @@ fun Typography.allFigtree(): Typography = Typography(
  * read as odd on a phone. One weight each, so nothing may ask for bold: synthesis
  * is off, and a bold request draws the regular cut rather than a smeared one.
  * Hangul has no Newsreader glyphs and falls back to the system's, as it does
- * for Figtree.
+ * for Figtree and Google Sans Flex.
  */
 private val SeaDisplay = FontFamily(Font(R.font.newsreader_display, FontWeight.Normal))
 private val SeaText = FontFamily(Font(R.font.newsreader_text, FontWeight.Normal))
@@ -117,8 +146,8 @@ private fun TextStyle.serif(family: FontFamily, tracking: Float = 0f) = copy(
     letterSpacing = tracking.em
 )
 
-/** GlassType with the titles in Newsreader. */
-val SeaType: Typography = GlassType.let { t ->
+/** The tuned type in Figtree, with the titles in Newsreader. */
+val SeaType: Typography = TunedType.inFamily(Figtree).let { t ->
     t.copy(
         displayLarge = t.displayLarge.serif(SeaDisplay, -0.02f),
         displayMedium = t.displayMedium.serif(SeaDisplay, -0.02f),

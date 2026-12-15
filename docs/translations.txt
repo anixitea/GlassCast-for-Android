@@ -21,6 +21,7 @@ Chapters || 챕터 || Kapitel || Capítulos || Hoofdstukken
 Transcript || 대본 || Transkript || Transcripción || Transcript
 Notes, chapters and transcript || 노트, 챕터, 대본 || Notizen, Kapitel und Transkript || Notas, capítulos y transcripción || Notities, hoofdstukken en transcript
 Loading transcript… || 대본 불러오는 중… || Transkript wird geladen … || Cargando transcripción… || Transcript laden…
+Add a transcription key in GlassCast on your phone. || 휴대폰의 GlassCast에서 대본 키를 추가하세요. || Füge in GlassCast auf deinem Handy einen Transkriptionsschlüssel hinzu. || Añade una clave de transcripción en GlassCast en tu teléfono. || Voeg in GlassCast op je telefoon een transcriptiesleutel toe.
 This episode's transcript couldn't be read. || 이 에피소드의 대본을 읽을 수 없습니다. || Das Transkript dieser Folge konnte nicht gelesen werden. || No se pudo leer la transcripción de este episodio. || Het transcript van deze aflevering kon niet worden gelezen.
 Speed & sound || 속도 및 사운드 || Tempo & Ton || Velocidad y sonido || Snelheid en geluid
 Timer || 타이머 || Timer || Temporizador || Timer
@@ -29,13 +30,13 @@ Sleep timer || 취침 타이머 || Schlaftimer || Temporizador de apagado || Sla
 SPEED || 속도 || TEMPO || VELOCIDAD || SNELHEID
 SOUND || 사운드 || TON || SONIDO || GELUID
 TIMER || 타이머 || TIMER || TEMPORIZADOR || TIMER
-Skip silence || 무음 건너뛰기 || Stille überspringen || Omitir silencios || Stiltes overslaan
+Skip Silence || 무음 건너뛰기 || Stille überspringen || Omitir silencios || Stiltes overslaan
 Skip silence: on || 무음 건너뛰기: 켬 || Stille überspringen: an || Omitir silencios: sí || Stiltes overslaan: aan
 Skip silence: off || 무음 건너뛰기: 끔 || Stille überspringen: aus || Omitir silencios: no || Stiltes overslaan: uit
-Boost voices || 음성 강조 || Stimmen verstärken || Realzar voces || Stemmen versterken
+Boost Voices || 음성 강조 || Stimmen verstärken || Realzar voces || Stemmen versterken
 Boost voices: on || 음성 강조: 켬 || Stimmen verstärken: an || Realzar voces: sí || Stemmen versterken: aan
 Boost voices: off || 음성 강조: 끔 || Stimmen verstärken: aus || Realzar voces: no || Stemmen versterken: uit
-Shake to restart || 흔들어서 다시 시작 || Schütteln zum Neustarten || Agitar para reiniciar || Schudden om te herstarten
+Shake to Restart || 흔들어서 다시 시작 || Schütteln zum Neustarten || Agitar para reiniciar || Schudden om te herstarten
 Off || 끔 || Aus || Desactivado || Uit
 End || 끝 || Ende || Fin || Einde
 End of episode || 에피소드 끝 || Ende der Folge || Final del episodio || Einde van aflevering
@@ -163,12 +164,12 @@ GPODDER SYNC || GPODDER 동기화 || GPODDER-SYNC || SINCRONIZACIÓN GPODDER || 
 System || 시스템 || System || Sistema || Systeem
 Light || 라이트 || Hell || Claro || Licht
 Dark || 다크 || Dunkel || Oscuro || Donker
-Dynamic color || 다이내믹 컬러 || Dynamische Farben || Color dinámico || Dynamische kleuren
-New episodes || 새 에피소드 || Neue Folgen || Nuevos episodios || Nieuwe afleveringen
+Dynamic Color || 다이내믹 컬러 || Dynamische Farben || Color dinámico || Dynamische kleuren
+New Episodes || 새 에피소드 || Neue Folgen || Nuevos episodios || Nieuwe afleveringen
 {0} new episodes || 새 에피소드 {0}개 || {0} neue Folgen || {0} episodios nuevos || {0} nieuwe afleveringen
 When a show you follow publishes a new episode || 팔로우 중인 프로그램에 새 에피소드가 올라오면 || Wenn eine Sendung eine neue Folge veröffentlicht || Cuando un programa que sigues publica un episodio || Als een programma dat je volgt een nieuwe aflevering publiceert
 Notifications are blocked — tap to allow || 알림이 차단됨 — 탭하여 허용 || Mitteilungen blockiert – zum Erlauben tippen || Notificaciones bloqueadas: toca para permitir || Meldingen geblokkeerd — tik om toe te staan
-Import / export OPML || OPML 가져오기 / 내보내기 || OPML importieren / exportieren || Importar / exportar OPML || OPML importeren / exporteren
+Import / Export OPML || OPML 가져오기 / 내보내기 || OPML importieren / exportieren || Importar / exportar OPML || OPML importeren / exporteren
 Import or export OPML || OPML 가져오기 또는 내보내기 || OPML importieren oder exportieren || Importar o exportar OPML || OPML importeren of exporteren
 Import file || 파일 가져오기 || Datei importieren || Importar archivo || Bestand importeren
 Export mine || 내 보관함 내보내기 || Meine exportieren || Exportar la mía || Mijn bibliotheek exporteren
@@ -178,7 +179,7 @@ No subscriptions found in that file. || 파일에서 구독을 찾을 수 없습
 {0} subscriptions in that file. || 파일에 구독 {0}개가 있습니다. || {0} Abos in dieser Datei. || {0} suscripciones en el archivo. || {0} abonnementen in dit bestand.
 Adding {0} of {1}… || {1}개 중 {0}개 추가 중… || {0} von {1} wird hinzugefügt … || Añadiendo {0} de {1}… || {0} van {1} toevoegen…
 Saved. || 저장했습니다. || Gespeichert. || Guardado. || Opgeslagen.
-gPodder sync || gPodder 동기화 || gPodder-Sync || Sincronización gPodder || gPodder-sync
+gPodder Sync || gPodder 동기화 || gPodder-Sync || Sincronización gPodder || gPodder-sync
 Server || 서버 || Server || Servidor || Server
 Server (gpodder.net) || 서버 (gpodder.net) || Server (gpodder.net) || Servidor (gpodder.net) || Server (gpodder.net)
 Username || 사용자 이름 || Benutzername || Usuario || Gebruikersnaam
@@ -228,8 +229,8 @@ Cancel || 취소 || Abbrechen || Cancelar || Annuleren
 Try again || 다시 시도 || Erneut versuchen || Reintentar || Opnieuw proberen
 Allow || 허용 || Erlauben || Permitir || Toestaan
 Not now || 나중에 || Nicht jetzt || Ahora no || Niet nu
-Check for updates || 업데이트 확인 || Nach Updates suchen || Buscar actualizaciones || Controleren op updates
-Crash report || 충돌 보고서 || Absturzbericht || Informe de fallos || Crashrapport
+Check for Updates || 업데이트 확인 || Nach Updates suchen || Buscar actualizaciones || Controleren op updates
+Crash Report || 충돌 보고서 || Absturzbericht || Informe de fallos || Crashrapport
 Send || 보내기 || Senden || Enviar || Versturen
 Checking… || 확인 중… || Wird geprüft … || Comprobando… || Controleren…
 Checking GitHub… || GitHub 확인 중… || GitHub wird geprüft … || Comprobando GitHub… || GitHub controleren…
@@ -253,8 +254,11 @@ Add shows from the Search tab, or import an OPML file from the phone app. || 검
 Paste an RSS feed URL to add your first show. Directory search arrives in the next build. || RSS 피드 URL을 붙여 넣어 첫 프로그램을 추가하세요. || Füge eine RSS-Feed-URL ein, um deine erste Sendung hinzuzufügen. || Pega la URL de un feed RSS para añadir tu primer programa. || Plak een RSS-feed-URL om je eerste programma toe te voegen.
 NOW PLAYING || 지금 재생 중 || LÄUFT GERADE || REPRODUCIENDO || SPEELT NU AF
 Removed from recommendations || 추천에서 제외됨 || Aus den Empfehlungen entfernt || Quitado de las recomendaciones || Uit aanbevelingen verwijderd
-Skip ads || 광고 건너뛰기 || Werbung überspringen || Saltar anuncios || Advertenties overslaan
+Skip Ads || 광고 건너뛰기 || Werbung überspringen || Saltar anuncios || Advertenties overslaan
+Skip Intros & Outros || 인트로·아웃트로 건너뛰기 || Intros & Outros überspringen || Omitir intros y outros || Intro's en outro's overslaan
 Ad skipped || 광고 건너뜀 || Werbung übersprungen || Anuncio omitido || Advertentie overgeslagen
+Intro skipped || 인트로 건너뜀 || Intro übersprungen || Intro omitida || Intro overgeslagen
+Outro skipped || 아웃트로 건너뜀 || Outro übersprungen || Outro omitido || Outro overgeslagen
 Show all again || 모두 다시 표시 || Alle wieder anzeigen || Volver a mostrar todo || Alles weer tonen
 Running || 실행 중 || Läuft || Activo || Actief
 Select || 선택 || Auswählen || Seleccionar || Selecteren
@@ -276,12 +280,12 @@ Bookmark {0} || {0} 북마크 || Lesezeichen bei {0} || Marcar {0} || Bladwijzer
 Memo || 메모 || Notiz || Nota || Notitie
 Done || 완료 || Fertig || Listo || Klaar
 PLAYBACK || 재생 || WIEDERGABE || REPRODUCCIÓN || AFSPELEN
-Skip buttons || 건너뛰기 버튼 || Sprungtasten || Botones de salto || Spoelknoppen
+Skip Buttons || 건너뛰기 버튼 || Sprungtasten || Botones de salto || Spoelknoppen
 {0}s || {0}초 || {0} s || {0} s || {0} s
-Headphone buttons || 헤드폰 버튼 || Kopfhörertasten || Botones de auriculares || Koptelefoonknoppen
+Headphone Buttons || 헤드폰 버튼 || Kopfhörertasten || Botones de auriculares || Koptelefoonknoppen
 Skip || 건너뛰기 || Springen || Saltar || Spoelen
 LIBRARY || 보관함 || MEDIATHEK || BIBLIOTECA || BIBLIOTHEEK
-Show order || 프로그램 순서 || Reihenfolge der Sendungen || Orden de los programas || Volgorde van programma's
+Show Order || 프로그램 순서 || Reihenfolge der Sendungen || Orden de los programas || Volgorde van programma's
 On || 켬 || An || Activado || Aan
 Pause || 일시정지 || Pause || Pausa || Pauzeren
 Saving backup… || 백업 저장 중… || Backup wird gespeichert … || Guardando copia de seguridad… || Back-up opslaan…
@@ -293,15 +297,15 @@ Backup restored · {0} shows couldn't be reached || 백업을 복원했습니다
 Couldn't restore that backup || 이 백업을 복원할 수 없습니다 || Dieses Backup konnte nicht wiederhergestellt werden || No se pudo restaurar esa copia de seguridad || Deze back-up kon niet worden hersteld
 Canceled || 취소됨 || Abgebrochen || Cancelado || Geannuleerd
 No connection || 연결 없음 || Keine Verbindung || Sin conexión || Geen verbinding
-Save a backup file || 백업 파일 저장 || Backup-Datei speichern || Guardar archivo de copia || Back-upbestand opslaan
-Restore a backup file || 백업 파일 복원 || Backup-Datei wiederherstellen || Restaurar archivo de copia || Back-upbestand herstellen
+Save a Backup File || 백업 파일 저장 || Backup-Datei speichern || Guardar archivo de copia || Back-upbestand opslaan
+Restore a Backup File || 백업 파일 복원 || Backup-Datei wiederherstellen || Restaurar archivo de copia || Back-upbestand herstellen
 Restore this backup? || 이 백업을 복원할까요? || Dieses Backup wiederherstellen? || ¿Restaurar esta copia de seguridad? || Deze back-up herstellen?
 {0} SHOWS · {1} BOOKMARKS || 프로그램 {0}개 · 북마크 {1}개 || {0} SENDUNGEN · {1} LESEZEICHEN || {0} PROGRAMAS · {1} MARCADORES || {0} PROGRAMMA'S · {1} BLADWIJZERS
 Restore || 복원 || Wiederherstellen || Restaurar || Herstellen
 {0} of {1} || {0}/{1} || {0} von {1} || {0} de {1} || {0} van {1}
 That file isn't a GlassCast backup || GlassCast 백업 파일이 아닙니다 || Diese Datei ist kein GlassCast-Backup || Ese archivo no es una copia de GlassCast || Dat bestand is geen GlassCast-back-up
 BACKUP || 백업 || BACKUP || COPIA DE SEGURIDAD || BACK-UP
-Buy me a coffee || 커피 한 잔 사 주기 || Spendier mir einen Kaffee || Invítame a un café || Trakteer me op koffie
+Buy Me a Coffee || 커피 한 잔 사 주기 || Spendier mir einen Kaffee || Invítame a un café || Trakteer me op koffie
 Google sign-in isn't set up for this build (code 10) || 이 빌드에는 Google 로그인이 설정되지 않았습니다 (코드 10) || Google-Anmeldung ist für diesen Build nicht eingerichtet (Code 10) || El inicio de sesión con Google no está configurado en esta versión (código 10) || Inloggen met Google is niet ingesteld voor deze build (code 10)
 Couldn't sign in with Google (code {0}) || Google로 로그인할 수 없습니다 (코드 {0}) || Anmeldung mit Google fehlgeschlagen (Code {0}) || No se pudo iniciar sesión con Google (código {0}) || Inloggen met Google mislukt (code {0})
 Couldn't sign in with Google || Google로 로그인할 수 없습니다 || Anmeldung mit Google fehlgeschlagen || No se pudo iniciar sesión con Google || Inloggen met Google mislukt
@@ -309,8 +313,9 @@ Couldn't sync || 동기화할 수 없습니다 || Synchronisierung fehlgeschlage
 Sign in with Google || Google로 로그인 || Mit Google anmelden || Iniciar sesión con Google || Inloggen met Google
 Sign in again to keep syncing || 계속 동기화하려면 다시 로그인하세요 || Erneut anmelden, um weiter zu synchronisieren || Vuelve a iniciar sesión para seguir sincronizando || Log opnieuw in om te blijven synchroniseren
 Use this color || 이 색상 사용 || Diese Farbe verwenden || Usar este color || Deze kleur gebruiken
-Custom color || 사용자 지정 색상 || Eigene Farbe || Color personalizado || Eigen kleur
-Adaptive tab bar || 적응형 탭 막대 || Adaptive Tab-Leiste || Barra de pestañas adaptable || Adaptieve tabbalk
+Custom Color || 사용자 지정 색상 || Eigene Farbe || Color personalizado || Eigen kleur
+Adaptive Tab Bar || 적응형 탭 막대 || Adaptive Tab-Leiste || Barra de pestañas adaptable || Adaptieve tabbalk
+AMOLED Black || AMOLED 블랙 || AMOLED-Schwarz || Negro AMOLED || AMOLED-zwart
 Original || 오리지널 || Original || Original || Origineel
 Sea Glass || 씨글라스 || Meerglas || Vidrio marino || Zeeglas
 {0} hr || {0}시간 || {0} Std. || {0} h || {0} u
@@ -359,7 +364,7 @@ Rename folder || 폴더 이름 변경 || Ordner umbenennen || Cambiar nombre de 
 Save || 저장 || Sichern || Guardar || Bewaren
 Ungroup || 폴더 해제 || Auflösen || Desagrupar || Groepering opheffen
 Ungrouped {0} || {0} 폴더를 해제했습니다 || {0} aufgelöst || {0} desagrupada || {0} opgeheven
-Grid size || 격자 크기 || Rastergröße || Tamaño de la cuadrícula || Rastergrootte
+Grid Size || 격자 크기 || Rastergröße || Tamaño de la cuadrícula || Rastergrootte
 Large || 크게 || Groß || Grande || Groot
 Small || 작게 || Klein || Pequeño || Klein
 Mark this and older as played || 이 에피소드와 이전 에피소드 재생됨으로 표시 || Diese und ältere als gespielt markieren || Marcar este y anteriores como reproducidos || Deze en oudere als afgespeeld markeren
@@ -381,7 +386,7 @@ Remove cover || 커버 제거 || Cover entfernen || Quitar portada || Omslag ver
 Cover set || 커버를 설정했습니다 || Cover festgelegt || Portada lista || Omslag ingesteld
 Couldn't use that picture || 이 사진은 사용할 수 없습니다 || Dieses Bild geht nicht || No se pudo usar esa imagen || Die afbeelding werkt niet
 Undo || 실행 취소 || Rückgängig || Deshacer || Ongedaan maken
-Unplayed counts || 안 들은 에피소드 수 || Anzahl ungehörter Folgen || Episodios sin escuchar || Aantal niet beluisterd
+Unplayed Counts || 안 들은 에피소드 수 || Anzahl ungehörter Folgen || Episodios sin escuchar || Aantal niet beluisterd
 UNPLAYED COUNTS || 안 들은 에피소드 수 || ANZAHL UNGEHÖRTER FOLGEN || EPISODIOS SIN ESCUCHAR || AANTAL NIET BELUISTERD
 No downloaded episodes || 다운로드한 에피소드 없음 || Keine geladenen Folgen || No hay episodios descargados || Geen gedownloade afleveringen
 1 episode checked || 에피소드 1개 확인함 || 1 Folge geprüft || 1 episodio revisado || 1 aflevering gecontroleerd
@@ -393,11 +398,11 @@ No downloaded episodes || 다운로드한 에피소드 없음 || Keine geladenen
 Go to show || 프로그램으로 이동 || Zur Sendung || Ir al programa || Naar programma
 Downloaded only || 다운로드한 항목만 || Nur geladene || Solo descargados || Alleen gedownload
 PLAYER || 플레이어 || PLAYER || REPRODUCTOR || SPELER
-Wave line || 물결 진행선 || Wellenlinie || Línea ondulada || Golflijn
-Full-screen cover || 전체 화면 커버 || Cover im Vollbild || Portada a pantalla completa || Omslag op volledig scherm
+Wave Line || 물결 진행선 || Wellenlinie || Línea ondulada || Golflijn
+Full-Screen Cover || 전체 화면 커버 || Cover im Vollbild || Portada a pantalla completa || Omslag op volledig scherm
 DOWNLOADS || 다운로드 || DOWNLOADS || DESCARGAS || DOWNLOADS
-Delete played downloads || 재생한 다운로드 삭제 || Gehörte Downloads löschen || Eliminar descargas reproducidas || Afgespeelde downloads verwijderen
-Delete old downloads || 오래된 다운로드 삭제 || Alte Downloads löschen || Eliminar descargas antiguas || Oude downloads verwijderen
+Delete Played Downloads || 재생한 다운로드 삭제 || Gehörte Downloads löschen || Eliminar descargas reproducidas || Afgespeelde downloads verwijderen
+Delete Old Downloads || 오래된 다운로드 삭제 || Alte Downloads löschen || Eliminar descargas antiguas || Oude downloads verwijderen
 Never || 안 함 || Nie || Nunca || Nooit
 Right away || 바로 || Sofort || Enseguida || Meteen
 After a day || 하루 후 || Nach einem Tag || Después de un día || Na een dag
@@ -418,7 +423,7 @@ THIS YEAR || 올해 || DIESES JAHR || ESTE AÑO || DIT JAAR
 {0} a day, on average || 하루 평균 {0} || Im Schnitt {0} am Tag || {0} al día de media || Gemiddeld {0} per dag
 Later || 이후 || Später || Después || Later
 MOST PLAYED || 가장 많이 들음 || AM MEISTEN GEHÖRT || LO MÁS ESCUCHADO || MEEST BELUISTERD
-Welcome tour || 시작 안내 || Einführung || Recorrido de bienvenida || Rondleiding
+Welcome Tour || 시작 안내 || Einführung || Recorrido de bienvenida || Rondleiding
 Skip tour || 건너뛰기 || Überspringen || Omitir || Overslaan
 Continue || 계속 || Weiter || Continuar || Doorgaan
 Get started || 시작하기 || Los geht's || Empezar || Aan de slag
@@ -450,3 +455,75 @@ The Tide Hour || 물때의 시간 || Die Gezeitenstunde || La hora de la marea |
 Three looks for the whole app. Change it any time in Settings. || 앱 전체에 적용되는 세 가지 룩이에요. 설정에서 언제든지 바꿀 수 있어요. || Drei Looks für die ganze App. Du kannst ihn jederzeit in den Einstellungen ändern. || Tres estilos para toda la app. Cámbialo cuando quieras en Ajustes. || Drie stijlen voor de hele app. Je kunt hem altijd wijzigen in Instellingen.
 The app takes on the colors of what's playing. Try a cover. || 앱이 재생 중인 콘텐츠의 색을 입어요. 커버를 눌러 보세요. || Die App nimmt die Farben dessen an, was gerade läuft. Probier ein Cover aus. || La app toma los colores de lo que suena. Prueba una portada. || De app neemt de kleuren aan van wat er speelt. Probeer een cover.
 View changelog || 변경 사항 보기 || Änderungen ansehen || Ver novedades || Wijzigingen bekijken
+
+# Transcripts (2.5)
+Transcribe || 대본 만들기 || Transkribieren || Transcribir || Transcriberen
+Transcribing… || 대본 만드는 중… || Wird transkribiert … || Transcribiendo… || Transcriberen…
+Transcribing with {0}… || {0}에서 대본 만드는 중… || Wird mit {0} transkribiert … || Transcribiendo con {0}… || Transcriberen met {0}…
+Transcript ready || 대본 준비 완료 || Transkript fertig || Transcripción lista || Transcript klaar
+Change key || 키 변경 || Schlüssel ändern || Cambiar clave || Sleutel wijzigen
+Add a key to transcribe. || 대본을 만들려면 키를 추가해 주세요. || Füge einen Schlüssel hinzu, um zu transkribieren. || Añade una clave para transcribir. || Voeg een sleutel toe om te transcriberen.
+{0} didn't accept your key. || {0}에서 키를 받아들이지 않았어요. || {0} hat deinen Schlüssel nicht akzeptiert. || {0} no aceptó tu clave. || {0} heeft je sleutel niet geaccepteerd.
+You've reached {0}'s limit for now. Try again later. || 지금은 {0} 사용 한도에 도달했어요. 나중에 다시 시도해 주세요. || Du hast das Limit von {0} vorerst erreicht. Versuch es später noch mal. || Has alcanzado el límite de {0} por ahora. Inténtalo más tarde. || Je hebt de limiet van {0} voorlopig bereikt. Probeer het later opnieuw.
+This episode is too long for {0}. || 이 에피소드는 {0}에서 처리하기에 너무 길어요. || Diese Folge ist zu lang für {0}. || Este episodio es demasiado largo para {0}. || Deze aflevering is te lang voor {0}.
+{0} couldn't fetch this episode. || {0}에서 이 에피소드를 가져오지 못했어요. || {0} konnte diese Folge nicht abrufen. || {0} no pudo obtener este episodio. || {0} kon deze aflevering niet ophalen.
+No speech was found in this episode. || 이 에피소드에서 말소리를 찾지 못했어요. || In dieser Folge wurde keine Sprache gefunden. || No se encontró voz en este episodio. || Er is geen spraak gevonden in deze aflevering.
+Couldn't reach {0}. Check your connection. || {0}에 연결할 수 없어요. 인터넷 연결을 확인해 주세요. || {0} ist nicht erreichbar. Prüf deine Verbindung. || No se pudo conectar con {0}. Revisa tu conexión. || Kan {0} niet bereiken. Controleer je verbinding.
+{0} couldn't transcribe this episode. || {0}에서 이 에피소드의 대본을 만들지 못했어요. || {0} konnte diese Folge nicht transkribieren. || {0} no pudo transcribir este episodio. || {0} kon deze aflevering niet transcriberen.
+From the show || 프로그램 제공 대본 || Von der Sendung || Del programa || Van het programma
+Shared by a listener || 다른 청취자가 공유한 대본 || Von anderen Hörenden geteilt || Compartida por un oyente || Gedeeld door een luisteraar
+Report || 신고 || Melden || Reportar || Melden
+Report as wrong? || 잘못된 대본으로 신고할까요? || Als falsch melden? || ¿Reportar como incorrecta? || Als fout melden?
+Transcribed with {0} || {0}에서 만든 대본 || Mit {0} transkribiert || Transcrito con {0} || Getranscribeerd met {0}
+Transcribed on this phone || 이 휴대전화에서 만든 대본 || Auf diesem Telefon transkribiert || Transcrito en este teléfono || Getranscribeerd op deze telefoon
+Speaker {0} || 화자 {0} || Sprecher {0} || Hablante {0} || Spreker {0}
+TRANSCRIPTS || 대본 || TRANSKRIPTE || TRANSCRIPCIONES || TRANSCRIPTEN
+Bring your own key || 내 키 사용하기 || Eigenen Schlüssel verwenden || Usa tu propia clave || Gebruik je eigen sleutel
+Transcripts you make are shared with other listeners. || 내가 만든 대본은 다른 청취자와 공유돼요. || Deine Transkripte werden mit anderen Hörenden geteilt. || Las transcripciones que hagas se comparten con otros oyentes. || Transcripten die je maakt, worden gedeeld met andere luisteraars.
+Fast and inexpensive, with a free tier. || 빠르고 저렴하며, 무료 요금제도 있어요. || Schnell und günstig, mit kostenlosem Kontingent. || Rápido y económico, con un nivel gratuito. || Snel en voordelig, met een gratis variant.
+Tells speakers apart. || 화자를 구분해요. || Unterscheidet die Sprecher. || Distingue a los hablantes. || Onderscheidt sprekers.
+API key || API 키 || API-Schlüssel || Clave de API || API-sleutel
+{0} didn't accept that key. || {0}에서 이 키를 받아들이지 않았어요. || {0} hat diesen Schlüssel nicht akzeptiert. || {0} no aceptó esa clave. || {0} heeft die sleutel niet geaccepteerd.
+Get a key || 키 받기 || Schlüssel holen || Obtener clave || Sleutel aanvragen
+Transcription || 대본 생성 || Transkription || Transcripción || Transcriptie
+Saved Transcripts || 저장된 대본 || Gespeicherte Transkripte || Transcripciones guardadas || Opgeslagen transcripten
+Delete all? || 모두 삭제할까요? || Alle löschen? || ¿Eliminar todo? || Alles verwijderen?
+
+# Transcript reader, Settings pages (2.5)
+Chapters and notes || 챕터와 노트 || Kapitel und Notizen || Capítulos y notas || Hoofdstukken en notities
+Search transcript || 대본 검색 || Transkript durchsuchen || Buscar en la transcripción || Transcript doorzoeken
+Previous match || 이전 결과 || Vorheriger Treffer || Resultado anterior || Vorige resultaat
+Next match || 다음 결과 || Nächster Treffer || Resultado siguiente || Volgende resultaat
+Appearance || 모양 || Darstellung || Apariencia || Weergave
+Playback || 재생 || Wiedergabe || Reproducción || Afspelen
+Transcripts || 대본 || Transkripte || Transcripciones || Transcripten
+Notifications || 알림 || Mitteilungen || Notificaciones || Meldingen
+Sync & Backup || 동기화 및 백업 || Sync & Backup || Sincronización y copia || Synchronisatie en back-up
+About || 정보 || Info || Acerca de || Over
+This episode has no notes. || 이 에피소드에는 노트가 없어요. || Diese Folge hat keine Notizen. || Este episodio no tiene notas. || Deze aflevering heeft geen notities.
+Add a Key || 키 추가 || Schlüssel hinzufügen || Añadir una clave || Sleutel toevoegen
+Read along || 따라 읽기 || Mitlesen || Lee a la vez || Meelezen
+Every word lights up as it's said, and a tap on any line plays from there. Make a transcript with your own key and it's shared, so the next listener gets it free. || 말하는 단어마다 불이 켜지고, 아무 줄이나 누르면 거기서부터 재생돼요. 내 키로 대본을 만들면 공유되어 다음 청취자는 무료로 받아요. || Jedes Wort leuchtet auf, während es gesprochen wird, und ein Tipp auf eine Zeile spielt ab dort. Erstelle ein Transkript mit deinem eigenen Schlüssel und es wird geteilt, sodass die nächste Person es kostenlos bekommt. || Cada palabra se ilumina al decirse y, al tocar cualquier línea, se reproduce desde ahí. Haz una transcripción con tu propia clave y se comparte, así el siguiente oyente la recibe gratis. || Elk woord licht op terwijl het wordt gezegd, en een tik op een regel speelt vanaf daar. Maak een transcript met je eigen sleutel en het wordt gedeeld, zodat de volgende luisteraar het gratis krijgt.
+Welcome back to the show. || 다시 오신 걸 환영해요. || Willkommen zurück in der Show. || Bienvenidos de nuevo al programa. || Welkom terug bij de show.
+Today we're talking about || 오늘 이야기할 주제는 || Heute sprechen wir über || Hoy hablamos de || Vandaag hebben we het over
+the best podcast app on Android. || 안드로이드 최고의 팟캐스트 앱이에요. || die beste Podcast-App für Android. || la mejor app de pódcasts para Android. || de beste podcastapp voor Android.
+Let's get into it. || 바로 시작해 볼게요. || Legen wir los. || Vamos allá. || Laten we beginnen.
+Speed || 속도 || Geschwindigkeit || Velocidad || Snelheid
+Start || 시작 || Starten || Iniciar || Starten
+End of Episode || 에피소드 끝 || Ende der Folge || Final del episodio || Einde van aflevering
+All Shows || 모든 프로그램 || Alle Sendungen || Todos los programas || Alle shows
+Notify New Episodes || 새 에피소드 알림 || Bei neuen Folgen benachrichtigen || Avisar de nuevos episodios || Melden bij nieuwe afleveringen
+Your key is only sent to the service you choose, and to your Google Drive with your library if you're signed in. || 키는 선택한 서비스에만 전송되며, 로그인한 경우 보관함과 함께 내 Google 드라이브에 저장돼요. || Dein Schlüssel wird nur an den gewählten Dienst gesendet und, wenn du angemeldet bist, mit deiner Mediathek in dein Google Drive. || Tu clave solo se envía al servicio que elijas y, si has iniciado sesión, a tu Google Drive junto con tu biblioteca. || Je sleutel wordt alleen naar de gekozen dienst gestuurd, en naar je Google Drive met je bibliotheek als je bent ingelogd.
+Podcasts from || 팟캐스트 지역 || Podcasts aus || Pódcasts de || Podcasts uit
+PODCASTS FROM || 팟캐스트 지역 || PODCASTS AUS || PÓDCASTS DE || PODCASTS UIT
+Automatic || 자동 || Automatisch || Automático || Automatisch
+ADS & INTROS || 광고·인트로 || WERBUNG & INTROS || ANUNCIOS E INTROS || ADVERTENTIES & INTRO'S
+Check Again || 다시 확인 || Erneut prüfen || Volver a comprobar || Opnieuw controleren
+The key from your Google account. || Google 계정의 키를 쓰고 있어요. || Der Schlüssel aus deinem Google-Konto. || La clave de tu cuenta de Google. || De sleutel uit je Google-account.
+Sign in with Google to use the key from your phone. || 휴대폰의 키를 쓰려면 Google로 로그인하세요. || Melde dich mit Google an, um den Schlüssel von deinem Handy zu nutzen. || Inicia sesión con Google para usar la clave de tu teléfono. || Log in met Google om de sleutel van je telefoon te gebruiken.
+HAPTICS || 햅틱 || HAPTIK || RESPUESTA HÁPTICA || HAPTISCHE FEEDBACK
+Haptics || 햅틱 || Haptik || Respuesta háptica || Haptische feedback
+Strength || 세기 || Stärke || Intensidad || Sterkte
+Soft || 약하게 || Sanft || Suave || Zacht
+Medium || 보통 || Mittel || Media || Gemiddeld
+Strong || 강하게 || Stark || Fuerte || Sterk

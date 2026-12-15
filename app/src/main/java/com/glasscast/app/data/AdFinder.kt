@@ -2,6 +2,7 @@ package com.glasscast.app.data
 
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import java.util.Locale
 
 /**
  * An ad break, in episode time.
@@ -21,8 +22,9 @@ data class AdBreak(val startMs: Long, val endMs: Long, val onlyIfLengthMs: Long?
     }
 }
 
-/** The breaks that apply to a file this long, joined where they overlap. */
-fun List<AdBreak>.usable(lengthMs: Long): List<AdBreak> = AdFinder.merge(filter { it.fits(lengthMs) })
+/** The breaks that apply to a file this long, joined where they overlap (they all hold for it now). */
+fun List<AdBreak>.usable(lengthMs: Long): List<AdBreak> =
+    AdFinder.merge(filter { it.fits(lengthMs) }.map { if (it.onlyIfLengthMs == null) it else it.copy(onlyIfLengthMs = null) })
 
 /**
  * Finds ad breaks from what a feed publishes about an episode — its chapters
@@ -36,7 +38,9 @@ fun List<AdBreak>.usable(lengthMs: Long): List<AdBreak> = AdFinder.merge(filter 
  * the show ("back to the show"), or else to the last ad-sounding line after it
  * (promo codes, "dot com", free trials). An opener with nothing ad-like after
  * it is a mention, not a read, and is left alone. Breaks shorter than 10 s or
- * longer than 3 minutes are dropped as misreads.
+ * longer than 3 minutes are dropped as misreads. (2.6: phrases are found
+ * across a line break, a read that fits in its opener's line counts, and a
+ * break starts on the opener's word.)
  *
  * (SponsorBlock was tried in 1.4 and parked — docs/parked/. [AdBreak.onlyIfLengthMs]
  * is its length check, kept for when it returns.)
@@ -48,16 +52,41 @@ fun List<AdBreak>.usable(lengthMs: Long): List<AdBreak> = AdFinder.merge(filter 
  */
 object AdFinder {
 
-    suspend fun find(episode: Episode): List<AdBreak> = coroutineScope {
+    /**
+     * [transcript] is where the episode's transcript comes from (2.5:
+     * Transcripts, so one a listener made counts as much as the show's own);
+     * without it, the feed's.
+     */
+    suspend fun find(
+        episode: Episode,
+        transcript: (suspend (Episode) -> Transcript?)? = null
+    ): List<AdBreak> = coroutineScope {
         val chapters = async {
             if (episode.chaptersUrl.isBlank()) emptyList()
             else runCatching { EpisodeExtras.fetchChapters(episode.chaptersUrl) }.getOrDefault(emptyList())
         }
-        val cues = async {
-            if (episode.transcriptUrl.isBlank()) emptyList()
-            else runCatching { EpisodeExtras.fetchTranscript(episode.transcriptUrl) }.getOrDefault(emptyList())
+        val spoken = async {
+            if (transcript != null) {
+                runCatching { transcript(episode) }.getOrNull()?.let(::fromTranscript).orEmpty()
+            } else if (episode.transcriptUrl.isBlank()) {
+                emptyList()
+            } else {
+                fromTranscript(runCatching { EpisodeExtras.fetchTranscript(episode.transcriptUrl) }.getOrDefault(emptyList()))
+            }
         }
-        merge(fromChapters(chapters.await(), episode.durationMs) + fromTranscript(cues.await()))
+        merge(fromChapters(chapters.await(), episode.durationMs) + spoken.await())
+    }
+
+    /**
+     * The breaks in a kept transcript. One shared by another listener was
+     * timed against their copy of the episode, which can have other ads
+     * stitched in; its breaks only count for audio the same length as theirs,
+     * and not at all when that length isn't known.
+     */
+    fun fromTranscript(transcript: Transcript): List<AdBreak> {
+        if (transcript.source != TranscriptSource.COMMUNITY) return fromTranscript(transcript.cues)
+        if (transcript.audioMs <= 0) return emptyList()
+        return fromTranscript(transcript.cues).map { it.copy(onlyIfLengthMs = transcript.audioMs) }
     }
 
     private val chapterWords = Regex(
@@ -95,27 +124,34 @@ object AdFinder {
         val breaks = mutableListOf<AdBreak>()
         var i = 0
         while (i < cues.size) {
-            val text = cues[i].text.lowercase()
-            if (openers.none { it in text }) {
+            val opensAt = phraseAt(cues, i, openers)
+            if (opensAt == null) {
                 i++
                 continue
             }
-            val start = cues[i].startMs
+            // From the opener's first word (2.6), not the start of its line: a
+            // transcribed line runs 10 seconds or more, and can start on the show.
+            val start = timeAt(cues[i], opensAt)
+            // A whole read can fit in the opener's own line.
+            val readHere = talksAd(cues, i, from = opensAt)
             var closer = -1
+            var closesAt = 0
             var lastAdTalk = i
             var j = i + 1
             while (j < cues.size && cues[j].startMs - start <= 180_000L) {
-                val t = cues[j].text.lowercase()
-                if (closers.any { it in t }) {
+                val c = phraseAt(cues, j, closers)
+                if (c != null) {
                     closer = j
+                    closesAt = c
                     break
                 }
-                if (adTalk.containsMatchIn(t) || openers.any { it in t }) lastAdTalk = j
+                if (talksAd(cues, j) || phraseAt(cues, j, openers) != null) lastAdTalk = j
                 j++
             }
             val end = when {
-                closer >= 0 -> cues[closer].startMs
-                lastAdTalk > i -> cues.getOrNull(lastAdTalk + 1)?.startMs ?: (cues[lastAdTalk].startMs + 5_000L)
+                closer >= 0 -> timeAt(cues[closer], closesAt)
+                lastAdTalk > i -> endOf(cues, lastAdTalk)
+                readHere -> endOf(cues, i)
                 else -> {
                     i++
                     continue
@@ -127,13 +163,56 @@ object AdFinder {
         return breaks
     }
 
-    /** Sorted, with overlapping or touching breaks joined. */
+    /**
+     * Where in line [i] one of [phrases] starts, letting it run on into the
+     * next line (2.6): a transcribed line often ends mid-sentence, so "this
+     * episode is brought" and "to you by…" can be two lines. Null for none.
+     */
+    private fun phraseAt(cues: List<TranscriptCue>, i: Int, phrases: List<String>): Int? {
+        val here = cues[i].text.lowercase(Locale.ROOT)
+        val next = cues.getOrNull(i + 1)?.text?.lowercase(Locale.ROOT).orEmpty().take(80)
+        val joined = if (next.isEmpty()) here else "$here $next"
+        val at = phrases.mapNotNull { p -> joined.indexOf(p).takeIf { it in here.indices } }.minOrNull() ?: return null
+        // "And this episode is" before "brought to you by" belongs to the read.
+        return leadIn.find(here.substring(0, at))?.range?.first ?: at
+    }
+
+    private val leadIn = Regex("""(?:(?:and|but|so|now) )?(?:this|today's|todays) (?:episode|podcast|show)(?: is| was)?(?: actually| also| again)? $""")
+
+    /** Line [i] sounds like an ad from character [from] on, its run into the next line counted. */
+    private fun talksAd(cues: List<TranscriptCue>, i: Int, from: Int = 0): Boolean {
+        val here = cues[i].text.lowercase(Locale.ROOT)
+        val next = cues.getOrNull(i + 1)?.text?.lowercase(Locale.ROOT).orEmpty().take(80)
+        val joined = if (next.isEmpty()) here else "$here $next"
+        return adTalk.findAll(joined).any { it.range.first in from until here.length }
+    }
+
+    /** When the word at character [char] of [cue] is said, where word times are known; else the line's start. */
+    private fun timeAt(cue: TranscriptCue, char: Int): Long {
+        if (char <= 0 || cue.words.isEmpty()) return cue.startMs
+        val before = cue.text.take(char).split(SPACE).count { it.isNotBlank() }
+        return cue.words.getOrNull(before)?.startMs?.coerceAtLeast(cue.startMs) ?: cue.startMs
+    }
+
+    private fun endOf(cues: List<TranscriptCue>, i: Int): Long {
+        val cue = cues[i]
+        return if (cue.endMs > cue.startMs) cue.endMs else cues.getOrNull(i + 1)?.startMs ?: (cue.startMs + 5_000L)
+    }
+
+    private val SPACE = Regex("\\s+")
+
+    /**
+     * Sorted, with overlapping or touching breaks joined, as long as they hold
+     * for the same lengths of file (a break that only holds for one length
+     * isn't stretched over one that holds for any).
+     */
     fun merge(breaks: List<AdBreak>): List<AdBreak> {
         val out = mutableListOf<AdBreak>()
         breaks.sortedBy { it.startMs }.forEach { b ->
-            val last = out.lastOrNull()
+            val at = out.indexOfLast { it.onlyIfLengthMs == b.onlyIfLengthMs }
+            val last = out.getOrNull(at)
             if (last != null && b.startMs <= last.endMs + 1_000L) {
-                out[out.lastIndex] = AdBreak(last.startMs, maxOf(last.endMs, b.endMs))
+                out[at] = last.copy(endMs = maxOf(last.endMs, b.endMs))
             } else {
                 out += b
             }

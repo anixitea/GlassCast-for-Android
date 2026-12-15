@@ -35,8 +35,6 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -59,12 +57,9 @@ import androidx.compose.material.icons.filled.AllInclusive
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
@@ -88,6 +83,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.glasscast.app.data.DownloadEntry
+import com.glasscast.app.data.DownloadState
 import com.glasscast.app.data.Episode
 import com.glasscast.app.data.Feed
 import com.glasscast.app.player.SleepTimer
@@ -104,6 +101,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.lazy.items
@@ -123,6 +122,10 @@ val PanelHeaderHeight: Dp = 80.dp
  * on Sea Glass's paper. Provided by PlayerPanel to everything inside it.
  */
 private val LocalPanelInk = androidx.compose.runtime.staticCompositionLocalOf { Color.White }
+
+/** The panel's ink, for pages drawn inside it (the transcript reader). */
+internal val panelInk: Color
+    @Composable @androidx.compose.runtime.ReadOnlyComposable get() = LocalPanelInk.current
 private val Ink: Color
     @Composable @androidx.compose.runtime.ReadOnlyComposable get() = LocalPanelInk.current
 private val InkDim: Color
@@ -179,7 +182,7 @@ fun PlayerPanel(
 /** The panel's title for a tab, and the line under it. */
 @Composable
 private fun panelTitle(shown: PanelTab?): String = when (shown) {
-    PanelTab.INFO -> tr("Episode info")
+    PanelTab.INFO -> tr("Transcript")
     PanelTab.BOOKMARKS -> tr("Bookmarks")
     PanelTab.SPEED -> tr("Speed & sound")
     PanelTab.TIMER -> tr("Sleep timer")
@@ -188,7 +191,7 @@ private fun panelTitle(shown: PanelTab?): String = when (shown) {
 
 @Composable
 private fun panelSubtitle(shown: PanelTab?, upNextCount: Int, bookmarkCount: Int, speed: Float, timerArmed: Boolean): String = when {
-    shown == PanelTab.INFO -> tr("Notes, chapters and transcript")
+    shown == PanelTab.INFO -> tr("Chapters and notes")
     shown == PanelTab.BOOKMARKS -> when (bookmarkCount) {
         0 -> tr("No bookmarks")
         1 -> tr("1 bookmark")
@@ -349,7 +352,7 @@ private fun LiquidPanelContent(
                                 Icon(Icons.AutoMirrored.Filled.QueueMusic, tr("Up Next"), Modifier.size(21.dp), tint = Ink)
                             }
                             PanelTabButton(open && tab == PanelTab.INFO, { onTab(PanelTab.INFO) }, backdrop) {
-                                Icon(Icons.Outlined.Info, tr("Episode info"), Modifier.size(21.dp), tint = Ink)
+                                TranscriptGlyph(tint = Ink, size = 21.dp, contentDescription = tr("Transcript"))
                             }
                             PanelTabButton(open && tab == PanelTab.BOOKMARKS, { onTab(PanelTab.BOOKMARKS) }, backdrop) {
                                 Icon(
@@ -551,7 +554,7 @@ private fun PanelContent(
                         Icon(Icons.AutoMirrored.Filled.QueueMusic, tr("Up Next"), Modifier.size(21.dp), tint = Ink)
                     }
                     PanelTabButton(open && tab == PanelTab.INFO, { onTab(PanelTab.INFO) }) {
-                        Icon(Icons.Outlined.Info, tr("Episode info"), Modifier.size(21.dp), tint = Ink)
+                        TranscriptGlyph(tint = Ink, size = 21.dp, contentDescription = tr("Transcript"))
                     }
                     PanelTabButton(open && tab == PanelTab.BOOKMARKS, { onTab(PanelTab.BOOKMARKS) }) {
                         Icon(
@@ -795,7 +798,11 @@ private object LineHead : NextRow { override val key: String = "then-head" }
  *
  * Swipe a row left to take it out, queued or not: out of keep playing's
  * line, it stays out (the show goes on without it). The tile that shows
- * under a swipe is the show page's, in red.
+ * under a swipe is the show page's, in red. Swipe it right to download it
+ * (2.6): the stream-ahead cache only holds the start of the next episode,
+ * and a listener asked for whole ones to take offline. Once it's
+ * downloading or downloaded, the row's badge says so and the right swipe
+ * rests.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -827,7 +834,11 @@ fun PanelQueue(
     heard: List<Episode> = emptyList(),
     /** What's playing, between what's been heard and what's next. */
     playing: Episode? = null,
-    isPlaying: Boolean = false
+    isPlaying: Boolean = false,
+    /** Every download by episode guid, for the rows' badges. */
+    downloads: Map<String, DownloadEntry> = emptyMap(),
+    /** Downloads an episode (a row swiped right). */
+    onDownload: (Episode) -> Unit = {}
 ) {
     // Up Next's head: keep playing (∞) and shuffle at the start, Clear at
     // the end once there's something to clear.
@@ -1090,7 +1101,8 @@ fun PanelQueue(
                         tile = quietTile,
                         shape = tileShape(index, heard.size + (if (playing != null) 1 else 0), false),
                         quiet = true,
-                        showShow = true
+                        showShow = true,
+                        download = downloads[episode.guid]
                     ) { onPlayThen(episode) }
                 }
             }
@@ -1103,6 +1115,7 @@ fun PanelQueue(
                         shape = tileShape(heard.size, heard.size + 1, false),
                         quiet = false,
                         showShow = true,
+                        download = downloads[playing.guid],
                         trailing = {
                             Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                                 Equalizer(color = Ink, playing = isPlaying, size = 18.dp)
@@ -1184,10 +1197,13 @@ fun PanelQueue(
                             CustomAccessibilityAction(tr("Move up")) { move(episode.guid, -1) },
                             CustomAccessibilityAction(tr("Move down")) { move(episode.guid, 1) }
                         ) else emptyList()
+                        val download = downloads[episode.guid]
+                        val canDownload = download == null || download.state == DownloadState.FAILED
                         SwipeToDelete(
                             onDelete = { if (row is QueuedRow) onRemove(episode) else onDropFromLine(episode) },
                             description = tr("Remove"),
                             enabled = !held,
+                            onDownload = if (canDownload) ({ onDownload(episode) }) else null,
                             modifier = Modifier
                                 .then(if (held || landingHere) Modifier.zIndex(1f) else Modifier.animateItem())
                                 .flowIn(index)
@@ -1214,7 +1230,8 @@ fun PanelQueue(
                                 },
                                 shape = shape,
                                 quiet = !inQueue,
-                                handle = handle
+                                handle = handle,
+                                download = download
                             ) {
                                 if (row is QueuedRow) onPlayAt(upNext.indexOfFirst { it.guid == episode.guid }.coerceAtLeast(0))
                                 else onPlayThen(episode)
@@ -1259,6 +1276,8 @@ private fun QueueRow(
     /** The show's name under the title even when [quiet] (what's been heard is from any show). */
     showShow: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
+    /** Its download, shown at the head of the detail line. */
+    download: DownloadEntry? = null,
     onClick: () -> Unit
 ) {
     Row(
@@ -1288,13 +1307,20 @@ private fun QueueRow(
             )
             val where = if (quiet && !showShow) formatDate(episode.pubDate) else feed?.title.orEmpty()
             val long = formatCompact(episode.durationMs)
-            Text(
-                text = listOf(where, long).filter { it.isNotBlank() }.joinToString(" · "),
-                style = MaterialTheme.typography.bodyMedium,
-                color = InkDim,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            // The badge leads, so a long show name can't push it out of sight.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (download != null) {
+                    DownloadBadge(download)
+                    Spacer(Modifier.width(6.dp))
+                }
+                Text(
+                    text = listOf(where, long).filter { it.isNotBlank() }.joinToString(" · "),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = InkDim,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
         when {
             trailing != null -> trailing()
@@ -1565,13 +1591,14 @@ private fun BookmarkRow(
 // ------------------------------------------------------------------ speed
 
 private val SpeedPresets = listOf(0.8f, 1f, 1.2f, 1.5f, 1.8f, 2f)
+/** 0.5× to 3× in steps of 0.05. */
+private const val SPEED_STEPS = 51
 
 /**
- * Speed as a panel rather than a sheet: the number large, a slider for fine
- * control, and the common speeds as one-tap chips. The chips are what people
- * actually use; the slider is for the 1.35× crowd.
+ * Speed as a panel rather than a sheet: the number large, a rail for fine
+ * control (2.5), and the common speeds as one-tap chips. The chips are what
+ * people actually use; the rail is for the 1.35× crowd.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SpeedPanel(
     speed: Float,
@@ -1583,7 +1610,9 @@ fun SpeedPanel(
     onSkipSilence: (Boolean) -> Unit = {},
     onVoiceBoost: (Boolean) -> Unit = {},
     skipAds: Boolean = false,
-    onSkipAds: (Boolean) -> Unit = {}
+    onSkipAds: (Boolean) -> Unit = {},
+    skipIntros: Boolean = false,
+    onSkipIntros: (Boolean) -> Unit = {}
 ) {
     Column(
         Modifier
@@ -1595,23 +1624,23 @@ fun SpeedPanel(
         Text(
             text = formatSpeed(speed),
             style = MaterialTheme.typography.displaySmall,
-            color = Ink
+            color = Ink,
+            modifier = Modifier.align(Alignment.CenterHorizontally)
+        )
+        Spacer(Modifier.height(6.dp))
+        // The rail (2.5): 0.5× to 3× in twentieths, slid under the marker,
+        // the speed changing as it goes. Whole and half speeds are labeled.
+        Rail(
+            count = SPEED_STEPS,
+            index = ((speed - 0.5f) * 20f).roundToInt().coerceIn(0, SPEED_STEPS - 1),
+            onIndexChange = { onSpeedChange(((50 + it * 5) / 100f).coerceIn(0.5f, 3f)) },
+            label = { i -> if (i % 10 == 0) formatSpeed((50 + i * 5) / 100f) else null },
+            medium = { i -> i % 2 == 0 },
+            ink = Ink,
+            accent = accent,
+            description = tr("Speed")
         )
         Spacer(Modifier.height(10.dp))
-        Slider(
-            value = speed,
-            onValueChange = { onSpeedChange(((it * 20).roundToInt() / 20f).coerceIn(0.5f, 3f)) },
-            valueRange = 0.5f..3f,
-            steps = 49,
-            colors = SliderDefaults.colors(
-                thumbColor = Ink,
-                activeTrackColor = accent,
-                inactiveTrackColor = Ink.copy(alpha = 0.18f),
-                activeTickColor = Color.Transparent,
-                inactiveTickColor = Color.Transparent
-            )
-        )
-        Spacer(Modifier.height(14.dp))
         // One row, six equal chips — a lone 2× wrapping onto a second line
         // looked like an afterthought. Equal widths fill the row exactly.
         Row(
@@ -1680,22 +1709,28 @@ fun SpeedPanel(
         )
         Spacer(Modifier.height(4.dp))
         PanelSwitchRow(
-            title = tr("Skip silence"),
+            title = tr("Skip Silence"),
             checked = skipSilence,
             accent = accent,
             onChange = onSkipSilence
         )
         PanelSwitchRow(
-            title = tr("Boost voices"),
+            title = tr("Boost Voices"),
             checked = voiceBoost,
             accent = accent,
             onChange = onVoiceBoost
         )
         PanelSwitchRow(
-            title = tr("Skip ads"),
+            title = tr("Skip Ads"),
             checked = skipAds,
             accent = accent,
             onChange = onSkipAds
+        )
+        PanelSwitchRow(
+            title = tr("Skip Intros & Outros"),
+            checked = skipIntros,
+            accent = accent,
+            onChange = onSkipIntros
         )
     }
 }
@@ -1738,9 +1773,14 @@ private fun PanelSwitchRow(
 
 // ------------------------------------------------------------------ timer
 
-private val TimerPresets = listOf(5, 10, 15, 30, 45, 60, 90)
+/** 5 minutes to 3 hours, in fives. */
+private const val TIMER_STEPS = 36
 
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * The sleep timer (2.5): a rail of minutes to slide to how long, Start, or
+ * End of Episode. While one runs, what's left counts down at the top with
+ * Cancel beside it, and the rail can set a new one.
+ */
 @Composable
 fun TimerPanel(
     armed: Boolean,
@@ -1750,6 +1790,11 @@ fun TimerPanel(
     onShakeToggle: (Boolean) -> Unit,
     bottomInset: Dp
 ) {
+    val haptics = rememberHaptics()
+    val last = SleepTimer.lastDurationMs.collectAsStateWithLifecycle().value
+    var minutes by rememberSaveable {
+        mutableIntStateOf(((last / 60_000L).toInt().takeIf { it in 5..180 } ?: 30).let { (it / 5) * 5 })
+    }
     // Scrolls, for a short open panel (a phone on its side): the chips and
     // the switch were cut off below the panel's edge with no way to reach them.
     Column(
@@ -1759,36 +1804,70 @@ fun TimerPanel(
             .padding(horizontal = 26.dp)
             .padding(top = 12.dp, bottom = bottomInset + 16.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = if (armed) remainingLabel else tr("Off"),
+                text = if (armed) remainingLabel else formatMinutes(minutes),
                 style = MaterialTheme.typography.displaySmall,
-                color = if (armed) accent else Ink
+                color = if (armed) accent else Ink,
+                modifier = Modifier.weight(1f)
             )
-            Spacer(Modifier.weight(1f))
             if (armed) {
                 Box(
                     Modifier
                         .panelQuiet(0.12f)
-                        .clickable { SleepTimer.cancel() }
+                        .clickable {
+                            haptics.play(Haptic.ToggleOff)
+                            SleepTimer.cancel()
+                        }
                         .padding(horizontal = 18.dp, vertical = 10.dp)
                 ) {
                     Text(tr("Cancel"), style = MaterialTheme.typography.titleSmall, color = Ink)
                 }
             }
         }
-        Spacer(Modifier.height(18.dp))
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            TimerPresets.forEach { minutes ->
-                PanelChip(label = tr("{0} min", minutes), active = false, accent = accent) {
-                    SleepTimer.armMinutes(minutes)
-                }
+        Spacer(Modifier.height(6.dp))
+        Rail(
+            count = TIMER_STEPS,
+            index = (minutes / 5 - 1).coerceIn(0, TIMER_STEPS - 1),
+            onIndexChange = { minutes = (it + 1) * 5 },
+            label = { i -> ((i + 1) * 5).takeIf { it % 30 == 0 }?.let { m -> if (m % 60 == 0) tr("{0} hr", m / 60) else formatMinutes(m, short = true) } },
+            medium = { i -> ((i + 1) * 5) % 15 == 0 },
+            ink = Ink,
+            accent = accent,
+            description = tr("Sleep timer")
+        )
+        Spacer(Modifier.height(12.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(
+                Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .clip(RoundedCornerShape(percent = 50))
+                    .background(accent)
+                    .clickable {
+                        haptics.play(Haptic.ToggleOn)
+                        SleepTimer.armMinutes(minutes)
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = if (armed) tr("Restart") else tr("Start"),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = if (accent.luminance() > 0.62f) Color(0xFF101014) else Color.White
+                )
             }
-            PanelChip(label = tr("End of episode"), active = false, accent = accent) {
-                SleepTimer.armEndOfEpisode()
+            Box(
+                Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .panelQuiet(0.10f)
+                    .clickable {
+                        haptics.play(Haptic.ToggleOn)
+                        SleepTimer.armEndOfEpisode()
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(tr("End of Episode"), style = MaterialTheme.typography.titleSmall, color = Ink, maxLines = 1)
             }
         }
         Spacer(Modifier.height(22.dp))
@@ -1801,7 +1880,7 @@ fun TimerPanel(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(Modifier.weight(1f)) {
-                Text(tr("Shake to restart"), style = MaterialTheme.typography.titleSmall, color = Ink)
+                Text(tr("Shake to Restart"), style = MaterialTheme.typography.titleSmall, color = Ink)
             }
             Spacer(Modifier.width(12.dp))
             AppSwitch(
@@ -1820,19 +1899,15 @@ fun TimerPanel(
     }
 }
 
-@Composable
-private fun PanelChip(label: String, active: Boolean, accent: Color, onClick: () -> Unit) {
-    Box(
-        Modifier
-            .then(if (active) Modifier.clip(RoundedCornerShape(percent = 50)).background(accent) else Modifier.panelQuiet(0.10f))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 10.dp)
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.titleSmall,
-            color = if (active) (if (accent.luminance() > 0.62f) Color(0xFF101014) else Color.White) else Ink
-        )
+/** "45 min", "1 hr 30 min"; [short] drops the unit for the rail's labels under an hour ("30"). */
+private fun formatMinutes(minutes: Int, short: Boolean = false): String {
+    val h = minutes / 60
+    val m = minutes % 60
+    return when {
+        h == 0 && short -> "$m"
+        h == 0 -> tr("{0} min", m)
+        m == 0 -> tr("{0} hr", h)
+        else -> tr("{0} hr {1} min", h, m)
     }
 }
 

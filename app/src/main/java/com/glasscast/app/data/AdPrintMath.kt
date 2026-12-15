@@ -515,4 +515,55 @@ object AdRules {
 
     private fun overlap(a: Repeat, b: Repeat): Long =
         (minOf(a.endMs, b.endMs) - maxOf(a.startMs, b.startMs)).coerceAtLeast(0L)
+
+    // ---------------------------------------------------------- intros and outros (2.6)
+
+    /** An intro starts within this much of the start; an outro ends within this much of the end. */
+    private const val EDGE_WINDOW_MS = 180_000L
+    /** Longer than this, a repeat at the edge isn't a theme (a rerun, a long recurring bit). */
+    const val MAX_EDGE_MS = 150_000L
+    const val MIN_EDGE_MS = 4_000L
+
+    /**
+     * The show's own intro and outro in this episode: what [ads] leaves
+     * alone, named. A stretch heard only in this show, in at least one other
+     * of its episodes and (with four or more to compare) in half of them,
+     * starting in the first three minutes or ending in the last three, not
+     * an ad, and between 4 seconds and 2½ minutes once joined. At most one
+     * of each: the first at the start, the last at the end. Same rule of
+     * doubt as ads: unsure means it plays.
+     */
+    fun edges(show: String, durationMs: Long, repeats: List<Repeat>, showEpisodes: Int, ads: List<LongRange>): List<LongRange> {
+        if (durationMs <= 0) return emptyList()
+        val found = ArrayList<LongRange>()
+        for (r in repeats) {
+            if (r.clip || r.otherShow != show) continue
+            val nearStart = r.startMs < EDGE_WINDOW_MS
+            val nearEnd = r.endMs > durationMs - EDGE_WINDOW_MS
+            if (!nearStart && !nearEnd) continue
+            val others = repeats.filter { o ->
+                !o.clip && o.otherShow == show && overlap(o, r) >= 0.5 * minOf(o.endMs - o.startMs, r.endMs - r.startMs)
+            }.map { it.other }.toSet()
+            val k = others.size + 1
+            val n = maxOf(showEpisodes, k)
+            if (k < 2 || (n >= 4 && k.toFloat() / n < 0.5f)) continue
+            if (ads.any { minOf(it.last, r.endMs) > maxOf(it.first, r.startMs) }) continue
+            found += r.startMs..r.endMs
+        }
+        if (found.isEmpty()) return emptyList()
+        found.sortBy { it.first }
+        val joined = ArrayList<LongRange>()
+        for (e in found) {
+            val last = joined.lastOrNull()
+            if (last != null && e.first <= last.last + JOIN_MS) {
+                joined[joined.lastIndex] = last.first..maxOf(last.last, e.last)
+            } else {
+                joined += e
+            }
+        }
+        val fit = joined.filter { it.last - it.first in MIN_EDGE_MS..MAX_EDGE_MS }
+        val intro = fit.firstOrNull { it.first < EDGE_WINDOW_MS }
+        val outro = fit.lastOrNull { it.last > durationMs - EDGE_WINDOW_MS && it != intro }
+        return listOfNotNull(intro, outro)
+    }
 }

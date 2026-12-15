@@ -1,6 +1,24 @@
 package com.glasscast.app.ui
 
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.outlined.Vibration
+import androidx.compose.material.icons.outlined.Podcasts
+import androidx.compose.material.icons.outlined.Subtitles
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.PlayCircle
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.AnimatedContent
+import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.outlined.ColorLens
+import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Opacity
 import androidx.compose.material.icons.outlined.ViewDay
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
@@ -44,6 +62,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.FastForward
+import androidx.compose.material.icons.outlined.MusicOff
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.ImportExport
@@ -125,10 +144,6 @@ fun SettingsScreen(
     /** Replays the welcome tour (2.3). */
     onShowTour: () -> Unit = {}
 ) {
-    val scroll = rememberScrollState()
-    val collapse = rememberTitleCollapse({ 0 }, { scroll.value })
-    val scrolled by remember { derivedStateOf { scroll.value > 0 } }
-
     val theme by settings.theme.collectAsStateWithLifecycle()
     val look by settings.look.collectAsStateWithLifecycle()
     val glassLiquid by settings.glassLiquid.collectAsStateWithLifecycle()
@@ -136,6 +151,9 @@ fun SettingsScreen(
     val customColorOn by settings.customColorOn.collectAsStateWithLifecycle()
     val customColor by settings.customColor.collectAsStateWithLifecycle()
     val adaptiveTabBar by settings.adaptiveTabBar.collectAsStateWithLifecycle()
+    val amoledBlack by settings.amoledBlack.collectAsStateWithLifecycle()
+    val hapticsOn by settings.haptics.collectAsStateWithLifecycle()
+    val hapticStrength by settings.hapticStrength.collectAsStateWithLifecycle()
     var pickerOpen by remember { mutableStateOf(false) }
     val haptics = rememberHaptics()
     val skipSeconds by settings.skipSeconds.collectAsStateWithLifecycle()
@@ -144,6 +162,7 @@ fun SettingsScreen(
     val gridSize by settings.gridSize.collectAsStateWithLifecycle()
     val unplayedCounts by settings.unplayedCounts.collectAsStateWithLifecycle()
     val skipAds by settings.skipAds.collectAsStateWithLifecycle()
+    val skipIntros by settings.skipIntros.collectAsStateWithLifecycle()
     val waveLine by settings.waveLine.collectAsStateWithLifecycle()
     val fullCover by settings.fullCover.collectAsStateWithLifecycle()
     val keepPlayed by settings.keepPlayed.collectAsStateWithLifecycle()
@@ -170,10 +189,696 @@ fun SettingsScreen(
     // Liquid Glass: Settings is a grouped page, gray by day with white cards.
     val liquid = com.glasscast.app.ui.liquid.LocalLiquid.current
     val pageGround = liquid?.grouped ?: MaterialTheme.colorScheme.background
+
+    // Pages (2.5): a short list of what there is to set, each opening a page
+    // of its own, the way iOS Settings does, instead of every setting on one
+    // long page. Back leaves a page for the list.
+    var page by rememberSaveable { mutableStateOf(SettingsPage.MAIN) }
+    val open: (SettingsPage) -> Unit = { page = it }
+    val back: () -> Unit = { page = page.parent ?: SettingsPage.MAIN }
+    BackHandler(enabled = page != SettingsPage.MAIN) { back() }
+    val app = context.applicationContext as com.glasscast.app.GlassCastApp
+    val transcriptService by settings.transcriptService.collectAsStateWithLifecycle()
+    val secretNames by app.secrets.names.collectAsStateWithLifecycle()
+
+    @Composable
+    fun Page(title: String, onBack: (() -> Unit)?, content: @Composable ColumnScope.() -> Unit) =
+        SettingsPageFrame(title, onBack, pageGround, liquid != null, hazeState, bottomInset, content)
+
+    AnimatedContent(
+        targetState = page,
+        transitionSpec = {
+            // GlassPlay's push and pop: a page arrives from the right over
+            // the list, which drifts a little left; Back reverses it.
+            val push = targetState.depth > initialState.depth
+            val enter = slideInHorizontally(settingsPageSpring()) { w -> if (push) w / 3 else -w / 6 } +
+                fadeIn(tween(240, delayMillis = 40))
+            val exit = slideOutHorizontally(settingsPageSpring()) { w -> if (push) -w / 6 else w / 3 } +
+                fadeOut(tween(180))
+            (enter togetherWith exit).apply { targetContentZIndex = if (push) 1f else -1f }
+        },
+        modifier = Modifier.fillMaxSize(),
+        label = "settingsPage"
+    ) { shown ->
+        when (shown) {
+            SettingsPage.MAIN -> Page(tr("Settings"), null) {
+                if (GOOGLE_SIGN_IN) AccountCard()
+                SettingsGroup(null) {
+                    SettingsNav(
+                        Icons.Outlined.Palette, Badge.Blue, tr("Appearance"),
+                        value = when (look) {
+                            Look.ORIGINAL -> tr("Original")
+                            Look.SEA_GLASS -> tr("Sea Glass")
+                            Look.LIQUID_GLASS -> tr("Glass")
+                        }
+                    ) { open(SettingsPage.APPEARANCE) }
+                    GroupDivider()
+                    SettingsNav(Icons.Outlined.PlayCircle, Badge.Orange, tr("Playback")) { open(SettingsPage.PLAYBACK) }
+                    GroupDivider()
+                    SettingsNav(
+                        Icons.Outlined.Subtitles, Badge.Teal, tr("Transcripts"),
+                        value = transcriptService?.takeIf { com.glasscast.app.data.SecretStore.keyFor(it) in secretNames }?.label ?: tr("Off")
+                    ) { open(SettingsPage.TRANSCRIPTS) }
+                    GroupDivider()
+                    SettingsNav(Icons.Outlined.Download, Badge.Green, tr("Downloads")) { open(SettingsPage.DOWNLOADS) }
+                }
+                SettingsGroup(null) {
+                    SettingsNav(Icons.Outlined.Podcasts, Badge.Purple, tr("Library")) { open(SettingsPage.LIBRARY) }
+                    GroupDivider()
+                    SettingsNav(
+                        Icons.Outlined.Notifications, Badge.Red, tr("Notifications"),
+                        value = if (newEpisodes) tr("On") else tr("Off")
+                    ) { open(SettingsPage.NOTIFICATIONS) }
+                    GroupDivider()
+                    SettingsNav(
+                        Icons.Outlined.Sync, Badge.Indigo, tr("Sync & Backup"),
+                        value = if (syncConnected) "gPodder" else null
+                    ) { open(SettingsPage.SYNC) }
+                }
+                SettingsGroup(null) {
+                    SettingsNav(Icons.Outlined.Info, Badge.Gray, tr("About"), value = appVersion) { open(SettingsPage.ABOUT) }
+                    GroupDivider()
+                        GroupRow(
+                            icon = Icons.Outlined.LocalCafe,
+                            color = Badge.Yellow,
+                            glyph = ChromeInk,
+                            label = tr("Buy Me a Coffee"),
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(
+                                        android.content.Intent(
+                                            android.content.Intent.ACTION_VIEW,
+                                            android.net.Uri.parse(BUY_ME_A_COFFEE)
+                                        ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    )
+                                }
+                            },
+                            trailing = {
+                                Icon(
+                                    Icons.AutoMirrored.Outlined.OpenInNew,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        )
+                        // Only there after a crash (or a hang the system ended), and
+                        // gone once sent. Sharing is the only way it leaves the device.
+                        crashReport?.let { report ->
+                            GroupDivider()
+                            GroupRow(
+                                icon = Icons.Outlined.BugReport,
+                                color = Badge.Orange,
+                                label = tr("Crash Report"),
+                                onClick = {
+                                    val send = android.content.Intent(android.content.Intent.ACTION_SEND)
+                                        .setType("text/plain")
+                                        .putExtra(android.content.Intent.EXTRA_SUBJECT, "GlassCast crash")
+                                        .putExtra(android.content.Intent.EXTRA_TEXT, report)
+                                    runCatching {
+                                        context.startActivity(
+                                            android.content.Intent.createChooser(send, null)
+                                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        )
+                                        val app = context.applicationContext
+                                        clearScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                                            com.glasscast.app.data.CrashLog.clear(app)
+                                        }
+                                    }
+                                },
+                                trailing = {
+                                    Text(
+                                        text = tr("Send"),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            )
+                        }
+                }
+            }
+
+            SettingsPage.APPEARANCE -> Page(tr("Appearance"), back) {
+                    SettingsGroup(null) {
+                        // The look first: Original, Sea Glass or Liquid Glass, each
+                        // drawn as a little phone in that look (Sea Glass's with real
+                        // glass on it), then the brightness in whichever was picked.
+                        // All of them in the accent and with the bar as it is now.
+                        val miniKit = rememberMiniKit(MaterialTheme.colorScheme.primary, adaptiveTabBar)
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Look.entries.forEach { option ->
+                                LookTile(
+                                    look = option,
+                                    label = when (option) {
+                                        Look.ORIGINAL -> tr("Original")
+                                        Look.SEA_GLASS -> tr("Sea Glass")
+                                        Look.LIQUID_GLASS -> tr("Glass")
+                                    },
+                                    selected = option == look,
+                                    kit = miniKit,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        if (option == Look.SEA_GLASS) {
+                                            clearScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+                                                com.glasscast.app.ui.seaglass.GlassBody.warm()
+                                            }
+                                        }
+                                        if (option == Look.LIQUID_GLASS) {
+                                            clearScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+                                                com.glasscast.app.ui.liquid.LensShader.warm()
+                                            }
+                                        }
+                                        settings.setLook(option)
+                                    }
+                                )
+                            }
+                        }
+                        // Glass comes frosted or liquid (clear), as Apple's does.
+                        if (look == Look.LIQUID_GLASS) {
+                            GroupDivider()
+                            GroupRow(
+                                icon = Icons.Outlined.Opacity,
+                                color = Badge.Indigo,
+                                label = tr("Glass"),
+                                trailing = {
+                                    Segmented(
+                                        options = listOf(
+                                            SegmentOption(tr("Frosted")),
+                                            SegmentOption(tr("Liquid"))
+                                        ),
+                                        selected = if (glassLiquid) 1 else 0,
+                                        onSelect = { settings.setGlassLiquid(it == 1) }
+                                    )
+                                }
+                            )
+                        }
+                        GroupDivider()
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            ThemeMode.entries.forEach { mode ->
+                                ThemeTile(
+                                    mode = mode,
+                                    look = look,
+                                    kit = miniKit,
+                                    label = when (mode) {
+                                        ThemeMode.SYSTEM -> tr("System")
+                                        ThemeMode.LIGHT -> tr("Light")
+                                        ThemeMode.DARK -> tr("Dark")
+                                    },
+                                    selected = mode == theme,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { settings.setTheme(mode) }
+                                )
+                            }
+                        }
+                        GroupDivider()
+                        AppIconRow()
+                        GroupDivider()
+                        GroupSwitch(
+                            icon = Icons.Outlined.Palette,
+                            color = Badge.Purple,
+                            label = tr("Dynamic Color"),
+                            checked = dynamicColor,
+                            onChange = settings::setDynamicColor
+                        )
+                        GroupDivider()
+                        GroupSwitch(
+                            icon = Icons.Outlined.ViewDay,
+                            color = Badge.Indigo,
+                            label = tr("Adaptive Tab Bar"),
+                            checked = adaptiveTabBar,
+                            onChange = settings::setAdaptiveTabBar
+                        )
+                        // Pure black behind dark mode, for OLED screens (2.5).
+                        // Glass is black already, so it isn't offered there.
+                        if (look != Look.LIQUID_GLASS) {
+                            GroupDivider()
+                            GroupSwitch(
+                                icon = Icons.Outlined.DarkMode,
+                                color = Badge.Gray,
+                                label = tr("AMOLED Black"),
+                                checked = amoledBlack,
+                                onChange = settings::setAmoledBlack
+                            )
+                        }
+                        // Last: a color of its own, once the rest is settled.
+                        GroupDivider()
+                        // The row opens the picker; the switch turns the color on and
+                        // off without picking again.
+                        val swatch = Color(customColor)
+                        GroupRow(
+                            icon = Icons.Outlined.ColorLens,
+                            color = Badge.Pink,
+                            label = tr("Custom Color"),
+                            onClick = { pickerOpen = true },
+                            trailing = {
+                                Box(
+                                    Modifier
+                                        .size(26.dp)
+                                        .clip(CircleShape)
+                                        .background(swatch)
+                                        .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f), CircleShape)
+                                )
+                                Spacer(Modifier.width(12.dp))
+                                AppSwitch(
+                                    checked = customColorOn,
+                                    onCheckedChange = { on ->
+                                        haptics.play(if (on) Haptic.ToggleOn else Haptic.ToggleOff)
+                                        settings.setCustomColorOn(on)
+                                    }
+                                )
+                            }
+                        )
+                    }
+                    // How the player looks (2.3).
+                    SettingsGroup(tr("PLAYER")) {
+                        GroupSwitch(
+                            icon = Icons.Outlined.GraphicEq,
+                            color = Badge.Teal,
+                            label = tr("Wave Line"),
+                            checked = waveLine,
+                            onChange = settings::setWaveLine
+                        )
+                        GroupDivider()
+                        GroupSwitch(
+                            icon = Icons.Outlined.Fullscreen,
+                            color = Badge.Indigo,
+                            label = tr("Full-Screen Cover"),
+                            checked = fullCover,
+                            onChange = settings::setFullCover
+                        )
+                    }
+                    // Haptics (2.6.5): off, or as hard as this phone needs.
+                    // Some motors play the same tick far softer than others.
+                    SettingsGroup(tr("HAPTICS")) {
+                        GroupSwitch(
+                            icon = Icons.Outlined.Vibration,
+                            color = Badge.Orange,
+                            label = tr("Haptics"),
+                            checked = hapticsOn,
+                            onChange = settings::setHaptics
+                        )
+                        if (hapticsOn) {
+                            GroupDivider()
+                            GroupRow(
+                                icon = Icons.Outlined.GraphicEq,
+                                color = Badge.Red,
+                                label = tr("Strength"),
+                                trailing = {
+                                    Segmented(
+                                        options = listOf(
+                                            SegmentOption(tr("Soft")),
+                                            SegmentOption(tr("Medium")),
+                                            SegmentOption(tr("Strong"))
+                                        ),
+                                        selected = hapticStrength.ordinal,
+                                        onSelect = {
+                                            settings.setHapticStrength(com.glasscast.app.data.HapticStrength.entries[it])
+                                            // Felt at the new strength straight away.
+                                            haptics.play(Haptic.Select)
+                                        }
+                                    )
+                                }
+                            )
+                        }
+                    }
+
+            }
+
+            SettingsPage.PLAYBACK -> Page(tr("Playback"), back) {
+                    SettingsGroup(null) {
+                        GroupRow(
+                            icon = skipForwardIcon(skipSeconds),
+                            color = Badge.Orange,
+                            label = tr("Skip Buttons"),
+                            trailing = {
+                                Segmented(
+                                    options = listOf(
+                                        SegmentOption(tr("{0}s", 15), skipBackIcon(15)),
+                                        SegmentOption(tr("{0}s", 30), skipBackIcon(30))
+                                    ),
+                                    selected = if (skipSeconds == 15) 0 else 1,
+                                    onSelect = { settings.setSkipSeconds(if (it == 0) 15 else 30) }
+                                )
+                            }
+                        )
+                        GroupDivider()
+                        GroupRow(
+                            icon = Icons.Outlined.Headphones,
+                            color = Badge.Teal,
+                            label = tr("Headphone Buttons"),
+                            trailing = {
+                                Segmented(
+                                    options = listOf(
+                                        SegmentOption(tr("Skip"), skipForwardIcon(skipSeconds)),
+                                        SegmentOption(tr("Next"), Icons.Filled.SkipNext)
+                                    ),
+                                    selected = if (headphoneSkip) 0 else 1,
+                                    onSelect = { settings.setHeadphoneSkip(it == 0) }
+                                )
+                            }
+                        )
+                        GroupDivider()
+                        // Also in the player's sound menu. Here with what it has done so far.
+                        GroupSwitch(
+                            icon = Icons.Outlined.FastForward,
+                            color = Badge.Pink,
+                            label = tr("Skip Ads"),
+                            checked = skipAds,
+                            onChange = settings::setSkipAds
+                        )
+                        AnimatedVisibility(visible = skipAds) { SkipAdsStatus() }
+                        GroupDivider()
+                        // The show's theme at either end (2.6), from the same fingerprints.
+                        GroupSwitch(
+                            icon = Icons.Outlined.MusicOff,
+                            color = Badge.Purple,
+                            label = tr("Skip Intros & Outros"),
+                            checked = skipIntros,
+                            onChange = settings::setSkipIntros
+                        )
+                    }
+
+            }
+
+            SettingsPage.TRANSCRIPTS -> Page(tr("Transcripts"), back) {
+                TranscriptSettings(title = null)
+            }
+
+            SettingsPage.DOWNLOADS -> Page(tr("Downloads"), back) {
+                    // Deleting downloads by themselves (2.3; DownloadCleanup).
+                    SettingsGroup(null) {
+                        GroupRow(icon = Icons.Outlined.DeleteSweep, color = Badge.Red, label = tr("Delete Played Downloads"))
+                        FlowRow(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(start = 62.dp, end = 16.dp, bottom = 14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            keepPlayedOptions().forEach { (keep, label) ->
+                                Pill(label = label, active = keepPlayed == keep, onClick = { settings.setKeepPlayed(keep) })
+                            }
+                        }
+                        GroupDivider()
+                        GroupRow(icon = Icons.Outlined.AutoDelete, color = Badge.Orange, label = tr("Delete Old Downloads"))
+                        FlowRow(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(start = 62.dp, end = 16.dp, bottom = 14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            keepDownloadsOptions().forEach { (keep, label) ->
+                                Pill(label = label, active = keepDownloads == keep, onClick = { settings.setKeepDownloads(keep) })
+                            }
+                        }
+                    }
+
+            }
+
+            SettingsPage.LIBRARY -> Page(tr("Library"), back) {
+                    SettingsGroup(null) {
+                        GroupRow(icon = Icons.Outlined.SwapVert, color = Badge.Indigo, label = tr("Show Order"))
+                        FlowRow(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(start = 62.dp, end = 16.dp, bottom = 14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Pill(
+                                label = tr("Recently updated"),
+                                active = showSort == ShowSort.RECENTLY_UPDATED,
+                                onClick = { settings.setShowSort(ShowSort.RECENTLY_UPDATED) }
+                            )
+                            Pill(
+                                label = tr("Recently played"),
+                                active = showSort == ShowSort.RECENTLY_PLAYED,
+                                onClick = { settings.setShowSort(ShowSort.RECENTLY_PLAYED) }
+                            )
+                            Pill(
+                                label = tr("A to Z"),
+                                active = showSort == ShowSort.A_TO_Z,
+                                onClick = { settings.setShowSort(ShowSort.A_TO_Z) }
+                            )
+                        }
+                        GroupDivider()
+                        // Also a pinch on the grid itself.
+                        GroupRow(
+                            icon = Icons.Outlined.GridView,
+                            color = Badge.Purple,
+                            label = tr("Grid Size"),
+                            trailing = {
+                                Segmented(
+                                    options = listOf(
+                                        SegmentOption(tr("Large")),
+                                        SegmentOption(tr("Small"))
+                                    ),
+                                    selected = if (gridSize == com.glasscast.app.data.GridSize.SMALL) 1 else 0,
+                                    onSelect = {
+                                        settings.setGridSize(
+                                            if (it == 1) com.glasscast.app.data.GridSize.SMALL else com.glasscast.app.data.GridSize.LARGE
+                                        )
+                                    }
+                                )
+                            }
+                        )
+                        GroupDivider()
+                        GroupSwitch(
+                            icon = Icons.Outlined.Numbers,
+                            color = Badge.Red,
+                            label = tr("Unplayed Counts"),
+                            checked = unplayedCounts,
+                            onChange = settings::setUnplayedCounts
+                        )
+                    }
+                    if (hiddenFromDiscover.isNotEmpty()) {
+                        var hiddenOpen by remember { mutableStateOf(false) }
+                        SettingsGroup(tr("DISCOVER")) {
+                            GroupRow(
+                                icon = Icons.Outlined.VisibilityOff,
+                                color = Badge.Pink,
+                                label = if (hiddenFromDiscover.size == 1) tr("{0} show marked not interested", 1)
+                                else tr("{0} shows marked not interested", hiddenFromDiscover.size),
+                                onClick = { hiddenOpen = !hiddenOpen },
+                                trailing = {
+                                    Icon(
+                                        imageVector = if (hiddenOpen) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            )
+                            AnimatedVisibility(visible = hiddenOpen) {
+                                Column(Modifier.padding(start = 62.dp, end = 16.dp, bottom = 10.dp)) {
+                                    hiddenFromDiscover.sortedBy { (hiddenInfo[it]?.title ?: it).lowercase() }.forEach { url ->
+                                        val info = hiddenInfo[url]
+                                        Row(
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .padding(vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            if (info != null && info.artworkUrl.isNotBlank()) {
+                                                Artwork(url = info.artworkUrl, sizeDp = 36.dp, corner = 9.dp)
+                                                Spacer(Modifier.width(12.dp))
+                                            }
+                                            Text(
+                                                text = info?.title?.takeIf { it.isNotBlank() }
+                                                    ?: (android.net.Uri.parse(url).host ?: url),
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Spacer(Modifier.width(12.dp))
+                                            Text(
+                                                text = tr("Show again"),
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .clickable { settings.unhideFromDiscover(url) }
+                                                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                                            )
+                                        }
+                                    }
+                                    if (hiddenFromDiscover.size > 1) {
+                                        Text(
+                                            text = tr("Show all again"),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier
+                                                .padding(top = 4.dp)
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .clickable {
+                                                    settings.clearDiscoverHidden()
+                                                    hiddenOpen = false
+                                                }
+                                                .padding(vertical = 8.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+            }
+
+            SettingsPage.NOTIFICATIONS -> Page(tr("Notifications"), back) {
+                    SettingsGroup(null) {
+                        GroupSwitch(
+                            icon = Icons.Outlined.Notifications,
+                            color = Badge.Red,
+                            label = tr("New Episodes"),
+                            checked = newEpisodes,
+                            onChange = { on ->
+                                settings.setNewEpisodeNotifications(on)
+                                if (on && !notificationsAllowed) askForNotifications()
+                            }
+                        )
+                        if (newEpisodes && !notificationsAllowed) {
+                            Text(
+                                text = tr("Notifications are blocked — tap to allow"),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier
+                                    .padding(start = 62.dp, end = 16.dp, bottom = 12.dp)
+                                    .clickable { askForNotifications() }
+                            )
+                        }
+                    }
+                    // Show by show (2.5): all of them, or just the ones kept on.
+                    if (newEpisodes) ShowNotifications(settings)
+
+            }
+
+            SettingsPage.SYNC -> Page(tr("Sync & Backup"), back) {
+                SettingsGroup(tr("SYNC")) {
+                        GroupRow(
+                            icon = Icons.Outlined.ImportExport,
+                            color = Badge.Green,
+                            label = tr("Import / Export OPML"),
+                            onClick = onOpenOpml,
+                            trailing = { Chevron() }
+                        )
+                        GroupDivider()
+                        GroupRow(
+                            icon = Icons.Outlined.Sync,
+                            color = Badge.Blue,
+                            label = tr("gPodder Sync"),
+                            onClick = onOpenSync,
+                            trailing = {
+                                if (syncConnected) {
+                                    Text(
+                                        text = tr("On"),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                }
+                                Chevron()
+                            }
+                        )
+                }
+                BackupGroup()
+            }
+
+            SettingsPage.ABOUT -> Page(tr("About"), back) {
+                    SettingsGroup(null) {
+                        GroupRow(
+                            icon = Icons.Outlined.WavingHand,
+                            color = Badge.Purple,
+                            label = tr("Welcome Tour"),
+                            onClick = onShowTour,
+                            trailing = { Chevron() }
+                        )
+                        GroupDivider()
+                        GroupRow(
+                            icon = Icons.Outlined.SystemUpdate,
+                            color = Badge.Green,
+                            label = tr("Check for Updates"),
+                            onClick = onCheckUpdates,
+                            modifier = if (updateAnchor != null) Modifier.menuAnchor(updateAnchor, 0.dp) else Modifier,
+                            trailing = {
+                                Text(
+                                    text = appVersion,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        )
+                    }
+            }
+        }
+    }
+
+    if (pickerOpen) {
+        ColorPickerSheet(
+            initial = customColor,
+            onPick = { argb ->
+                settings.setCustomColor(argb)
+                settings.setCustomColorOn(true)
+            },
+            onDismiss = { pickerOpen = false }
+        )
+    }
+
+}
+
+// ------------------------------------------------------------------ pages
+
+/** Settings' pages (2.5): the list of what there is to set, and a page for each. Back goes to [parent]. */
+private enum class SettingsPage(val parent: SettingsPage?) {
+    MAIN(null),
+    APPEARANCE(MAIN),
+    PLAYBACK(MAIN),
+    TRANSCRIPTS(MAIN),
+    DOWNLOADS(MAIN),
+    LIBRARY(MAIN),
+    NOTIFICATIONS(MAIN),
+    SYNC(MAIN),
+    ABOUT(MAIN);
+
+    val depth: Int get() = parent?.let { it.depth + 1 } ?: 0
+}
+
+private fun <T> settingsPageSpring() = spring<T>(dampingRatio = 0.92f, stiffness = 380f)
+
+/**
+ * One page of Settings: its big title, which hands over to a small one in the
+ * bar as the page scrolls, and on every page but the first, a way back in
+ * the bar's corner, named for where it goes.
+ */
+@Composable
+private fun SettingsPageFrame(
+    title: String,
+    onBack: (() -> Unit)?,
+    pageGround: Color,
+    opaque: Boolean,
+    hazeState: HazeState,
+    bottomInset: Dp,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val scroll = rememberScrollState()
+    val collapse = rememberTitleCollapse({ 0 }, { scroll.value })
+    val scrolled by remember { derivedStateOf { scroll.value > 0 } }
+    val liquid = com.glasscast.app.ui.liquid.LocalLiquid.current
     Box(
         Modifier
             .fillMaxSize()
-            .then(if (liquid != null) Modifier.background(pageGround) else Modifier)
+            .then(if (opaque) Modifier.background(pageGround) else Modifier)
     ) {
         Column(
             Modifier
@@ -186,505 +891,12 @@ fun SettingsScreen(
         ) {
             Spacer(Modifier.statusBarsPadding().height(56.dp))
             Text(
-                text = tr("Settings"),
+                text = title,
                 style = MaterialTheme.typography.displaySmall,
                 color = MaterialTheme.colorScheme.onBackground,
                 modifier = Modifier.bigTitleFade { collapse.value }
             )
-
-            if (GOOGLE_SIGN_IN) AccountCard()
-
-            SettingsGroup(tr("APPEARANCE")) {
-                // The look first: Original, Sea Glass or Liquid Glass, each
-                // drawn as a little phone in that look (Sea Glass's with real
-                // glass on it), then the brightness in whichever was picked.
-                // All of them in the accent and with the bar as it is now.
-                val miniKit = rememberMiniKit(MaterialTheme.colorScheme.primary, adaptiveTabBar)
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Look.entries.forEach { option ->
-                        LookTile(
-                            look = option,
-                            label = when (option) {
-                                Look.ORIGINAL -> tr("Original")
-                                Look.SEA_GLASS -> tr("Sea Glass")
-                                Look.LIQUID_GLASS -> tr("Glass")
-                            },
-                            selected = option == look,
-                            kit = miniKit,
-                            modifier = Modifier.weight(1f),
-                            onClick = {
-                                if (option == Look.SEA_GLASS) {
-                                    clearScope.launch(kotlinx.coroutines.Dispatchers.Default) {
-                                        com.glasscast.app.ui.seaglass.GlassBody.warm()
-                                    }
-                                }
-                                if (option == Look.LIQUID_GLASS) {
-                                    clearScope.launch(kotlinx.coroutines.Dispatchers.Default) {
-                                        com.glasscast.app.ui.liquid.LensShader.warm()
-                                    }
-                                }
-                                settings.setLook(option)
-                            }
-                        )
-                    }
-                }
-                // Glass comes frosted or liquid (clear), as Apple's does.
-                if (look == Look.LIQUID_GLASS) {
-                    GroupDivider()
-                    GroupRow(
-                        icon = Icons.Outlined.Opacity,
-                        color = Badge.Indigo,
-                        label = tr("Glass"),
-                        trailing = {
-                            Segmented(
-                                options = listOf(
-                                    SegmentOption(tr("Frosted")),
-                                    SegmentOption(tr("Liquid"))
-                                ),
-                                selected = if (glassLiquid) 1 else 0,
-                                onSelect = { settings.setGlassLiquid(it == 1) }
-                            )
-                        }
-                    )
-                }
-                GroupDivider()
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    ThemeMode.entries.forEach { mode ->
-                        ThemeTile(
-                            mode = mode,
-                            look = look,
-                            kit = miniKit,
-                            label = when (mode) {
-                                ThemeMode.SYSTEM -> tr("System")
-                                ThemeMode.LIGHT -> tr("Light")
-                                ThemeMode.DARK -> tr("Dark")
-                            },
-                            selected = mode == theme,
-                            modifier = Modifier.weight(1f),
-                            onClick = { settings.setTheme(mode) }
-                        )
-                    }
-                }
-                GroupDivider()
-                AppIconRow()
-                GroupDivider()
-                GroupSwitch(
-                    icon = Icons.Outlined.Palette,
-                    color = Badge.Purple,
-                    label = tr("Dynamic color"),
-                    checked = dynamicColor,
-                    onChange = settings::setDynamicColor
-                )
-                GroupDivider()
-                // The row opens the picker; the switch turns the color on and
-                // off without picking again.
-                val swatch = Color(customColor)
-                GroupRow(
-                    icon = Icons.Outlined.ColorLens,
-                    color = Badge.Pink,
-                    label = tr("Custom color"),
-                    onClick = { pickerOpen = true },
-                    trailing = {
-                        Box(
-                            Modifier
-                                .size(26.dp)
-                                .clip(CircleShape)
-                                .background(swatch)
-                                .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f), CircleShape)
-                        )
-                        Spacer(Modifier.width(12.dp))
-                        AppSwitch(
-                            checked = customColorOn,
-                            onCheckedChange = { on ->
-                                haptics.play(if (on) Haptic.ToggleOn else Haptic.ToggleOff)
-                                settings.setCustomColorOn(on)
-                            }
-                        )
-                    }
-                )
-                GroupDivider()
-                GroupSwitch(
-                    icon = Icons.Outlined.ViewDay,
-                    color = Badge.Indigo,
-                    label = tr("Adaptive tab bar"),
-                    checked = adaptiveTabBar,
-                    onChange = settings::setAdaptiveTabBar
-                )
-            }
-            if (pickerOpen) {
-                ColorPickerSheet(
-                    initial = customColor,
-                    onPick = { argb ->
-                        settings.setCustomColor(argb)
-                        settings.setCustomColorOn(true)
-                    },
-                    onDismiss = { pickerOpen = false }
-                )
-            }
-
-            SettingsGroup(tr("PLAYBACK")) {
-                GroupRow(
-                    icon = skipForwardIcon(skipSeconds),
-                    color = Badge.Orange,
-                    label = tr("Skip buttons"),
-                    trailing = {
-                        Segmented(
-                            options = listOf(
-                                SegmentOption(tr("{0}s", 15), skipBackIcon(15)),
-                                SegmentOption(tr("{0}s", 30), skipBackIcon(30))
-                            ),
-                            selected = if (skipSeconds == 15) 0 else 1,
-                            onSelect = { settings.setSkipSeconds(if (it == 0) 15 else 30) }
-                        )
-                    }
-                )
-                GroupDivider()
-                GroupRow(
-                    icon = Icons.Outlined.Headphones,
-                    color = Badge.Teal,
-                    label = tr("Headphone buttons"),
-                    trailing = {
-                        Segmented(
-                            options = listOf(
-                                SegmentOption(tr("Skip"), skipForwardIcon(skipSeconds)),
-                                SegmentOption(tr("Next"), Icons.Filled.SkipNext)
-                            ),
-                            selected = if (headphoneSkip) 0 else 1,
-                            onSelect = { settings.setHeadphoneSkip(it == 0) }
-                        )
-                    }
-                )
-                GroupDivider()
-                // Also in the player's sound menu. Here with what it has done so far.
-                GroupSwitch(
-                    icon = Icons.Outlined.FastForward,
-                    color = Badge.Pink,
-                    label = tr("Skip ads"),
-                    checked = skipAds,
-                    onChange = settings::setSkipAds
-                )
-                AnimatedVisibility(visible = skipAds) { SkipAdsStatus() }
-            }
-
-            // How the player looks (2.3).
-            SettingsGroup(tr("PLAYER")) {
-                GroupSwitch(
-                    icon = Icons.Outlined.GraphicEq,
-                    color = Badge.Teal,
-                    label = tr("Wave line"),
-                    checked = waveLine,
-                    onChange = settings::setWaveLine
-                )
-                GroupDivider()
-                GroupSwitch(
-                    icon = Icons.Outlined.Fullscreen,
-                    color = Badge.Indigo,
-                    label = tr("Full-screen cover"),
-                    checked = fullCover,
-                    onChange = settings::setFullCover
-                )
-            }
-
-            // Deleting downloads by themselves (2.3; DownloadCleanup).
-            SettingsGroup(tr("DOWNLOADS")) {
-                GroupRow(icon = Icons.Outlined.DeleteSweep, color = Badge.Red, label = tr("Delete played downloads"))
-                FlowRow(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(start = 62.dp, end = 16.dp, bottom = 14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    keepPlayedOptions().forEach { (keep, label) ->
-                        Pill(label = label, active = keepPlayed == keep, onClick = { settings.setKeepPlayed(keep) })
-                    }
-                }
-                GroupDivider()
-                GroupRow(icon = Icons.Outlined.AutoDelete, color = Badge.Orange, label = tr("Delete old downloads"))
-                FlowRow(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(start = 62.dp, end = 16.dp, bottom = 14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    keepDownloadsOptions().forEach { (keep, label) ->
-                        Pill(label = label, active = keepDownloads == keep, onClick = { settings.setKeepDownloads(keep) })
-                    }
-                }
-            }
-
-            SettingsGroup(tr("LIBRARY")) {
-                GroupRow(icon = Icons.Outlined.SwapVert, color = Badge.Indigo, label = tr("Show order"))
-                FlowRow(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(start = 62.dp, end = 16.dp, bottom = 14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Pill(
-                        label = tr("Recently updated"),
-                        active = showSort == ShowSort.RECENTLY_UPDATED,
-                        onClick = { settings.setShowSort(ShowSort.RECENTLY_UPDATED) }
-                    )
-                    Pill(
-                        label = tr("Recently played"),
-                        active = showSort == ShowSort.RECENTLY_PLAYED,
-                        onClick = { settings.setShowSort(ShowSort.RECENTLY_PLAYED) }
-                    )
-                    Pill(
-                        label = tr("A to Z"),
-                        active = showSort == ShowSort.A_TO_Z,
-                        onClick = { settings.setShowSort(ShowSort.A_TO_Z) }
-                    )
-                }
-                GroupDivider()
-                // Also a pinch on the grid itself.
-                GroupRow(
-                    icon = Icons.Outlined.GridView,
-                    color = Badge.Purple,
-                    label = tr("Grid size"),
-                    trailing = {
-                        Segmented(
-                            options = listOf(
-                                SegmentOption(tr("Large")),
-                                SegmentOption(tr("Small"))
-                            ),
-                            selected = if (gridSize == com.glasscast.app.data.GridSize.SMALL) 1 else 0,
-                            onSelect = {
-                                settings.setGridSize(
-                                    if (it == 1) com.glasscast.app.data.GridSize.SMALL else com.glasscast.app.data.GridSize.LARGE
-                                )
-                            }
-                        )
-                    }
-                )
-                GroupDivider()
-                GroupSwitch(
-                    icon = Icons.Outlined.Numbers,
-                    color = Badge.Red,
-                    label = tr("Unplayed counts"),
-                    checked = unplayedCounts,
-                    onChange = settings::setUnplayedCounts
-                )
-                GroupDivider()
-                GroupRow(
-                    icon = Icons.Outlined.ImportExport,
-                    color = Badge.Green,
-                    label = tr("Import / export OPML"),
-                    onClick = onOpenOpml,
-                    trailing = { Chevron() }
-                )
-                GroupDivider()
-                GroupRow(
-                    icon = Icons.Outlined.Sync,
-                    color = Badge.Blue,
-                    label = tr("gPodder sync"),
-                    onClick = onOpenSync,
-                    trailing = {
-                        if (syncConnected) {
-                            Text(
-                                text = tr("On"),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(Modifier.width(4.dp))
-                        }
-                        Chevron()
-                    }
-                )
-            }
-
-            BackupGroup()
-
-            SettingsGroup(tr("NOTIFICATIONS")) {
-                GroupSwitch(
-                    icon = Icons.Outlined.Notifications,
-                    color = Badge.Red,
-                    label = tr("New episodes"),
-                    checked = newEpisodes,
-                    onChange = { on ->
-                        settings.setNewEpisodeNotifications(on)
-                        if (on && !notificationsAllowed) askForNotifications()
-                    }
-                )
-                if (newEpisodes && !notificationsAllowed) {
-                    Text(
-                        text = tr("Notifications are blocked — tap to allow"),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier
-                            .padding(start = 62.dp, end = 16.dp, bottom = 12.dp)
-                            .clickable { askForNotifications() }
-                    )
-                }
-            }
-
-            if (hiddenFromDiscover.isNotEmpty()) {
-                var hiddenOpen by remember { mutableStateOf(false) }
-                SettingsGroup(tr("DISCOVER")) {
-                    GroupRow(
-                        icon = Icons.Outlined.VisibilityOff,
-                        color = Badge.Pink,
-                        label = if (hiddenFromDiscover.size == 1) tr("{0} show marked not interested", 1)
-                        else tr("{0} shows marked not interested", hiddenFromDiscover.size),
-                        onClick = { hiddenOpen = !hiddenOpen },
-                        trailing = {
-                            Icon(
-                                imageVector = if (hiddenOpen) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    )
-                    AnimatedVisibility(visible = hiddenOpen) {
-                        Column(Modifier.padding(start = 62.dp, end = 16.dp, bottom = 10.dp)) {
-                            hiddenFromDiscover.sortedBy { (hiddenInfo[it]?.title ?: it).lowercase() }.forEach { url ->
-                                val info = hiddenInfo[url]
-                                Row(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    if (info != null && info.artworkUrl.isNotBlank()) {
-                                        Artwork(url = info.artworkUrl, sizeDp = 36.dp, corner = 9.dp)
-                                        Spacer(Modifier.width(12.dp))
-                                    }
-                                    Text(
-                                        text = info?.title?.takeIf { it.isNotBlank() }
-                                            ?: (android.net.Uri.parse(url).host ?: url),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Spacer(Modifier.width(12.dp))
-                                    Text(
-                                        text = tr("Show again"),
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .clickable { settings.unhideFromDiscover(url) }
-                                            .padding(horizontal = 8.dp, vertical = 6.dp)
-                                    )
-                                }
-                            }
-                            if (hiddenFromDiscover.size > 1) {
-                                Text(
-                                    text = tr("Show all again"),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier
-                                        .padding(top = 4.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .clickable {
-                                            settings.clearDiscoverHidden()
-                                            hiddenOpen = false
-                                        }
-                                        .padding(vertical = 8.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            SettingsGroup(tr("ABOUT")) {
-                GroupRow(
-                    icon = Icons.Outlined.WavingHand,
-                    color = Badge.Purple,
-                    label = tr("Welcome tour"),
-                    onClick = onShowTour,
-                    trailing = { Chevron() }
-                )
-                GroupDivider()
-                GroupRow(
-                    icon = Icons.Outlined.SystemUpdate,
-                    color = Badge.Green,
-                    label = tr("Check for updates"),
-                    onClick = onCheckUpdates,
-                    modifier = if (updateAnchor != null) Modifier.menuAnchor(updateAnchor, 0.dp) else Modifier,
-                    trailing = {
-                        Text(
-                            text = appVersion,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                )
-                GroupDivider()
-                GroupRow(
-                    icon = Icons.Outlined.LocalCafe,
-                    color = Badge.Yellow,
-                    glyph = ChromeInk,
-                    label = tr("Buy me a coffee"),
-                    onClick = {
-                        runCatching {
-                            context.startActivity(
-                                android.content.Intent(
-                                    android.content.Intent.ACTION_VIEW,
-                                    android.net.Uri.parse(BUY_ME_A_COFFEE)
-                                ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                            )
-                        }
-                    },
-                    trailing = {
-                        Icon(
-                            Icons.AutoMirrored.Outlined.OpenInNew,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                )
-                // Only there after a crash (or a hang the system ended), and
-                // gone once sent. Sharing is the only way it leaves the device.
-                crashReport?.let { report ->
-                    GroupDivider()
-                    GroupRow(
-                        icon = Icons.Outlined.BugReport,
-                        color = Badge.Orange,
-                        label = tr("Crash report"),
-                        onClick = {
-                            val send = android.content.Intent(android.content.Intent.ACTION_SEND)
-                                .setType("text/plain")
-                                .putExtra(android.content.Intent.EXTRA_SUBJECT, "GlassCast crash")
-                                .putExtra(android.content.Intent.EXTRA_TEXT, report)
-                            runCatching {
-                                context.startActivity(
-                                    android.content.Intent.createChooser(send, null)
-                                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                                )
-                                val app = context.applicationContext
-                                clearScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                                    com.glasscast.app.data.CrashLog.clear(app)
-                                }
-                            }
-                        },
-                        trailing = {
-                            Text(
-                                text = tr("Send"),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    )
-                }
-            }
+            content()
         }
 
         TopGlassFade(
@@ -694,7 +906,7 @@ fun SettingsScreen(
             active = scrolled
         )
 
-        // The bar: the small title arrives once the big one has gone.
+        // The bar: the way back, and the small title once the big one has gone.
         Row(
             Modifier
                 .fillMaxWidth()
@@ -703,6 +915,10 @@ fun SettingsScreen(
                 .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            if (onBack != null) {
+                SettingsBackPill(onBack)
+                Spacer(Modifier.width(8.dp))
+            }
             Box(
                 Modifier
                     .graphicsLayer {
@@ -712,18 +928,63 @@ fun SettingsScreen(
                     }
                     // Liquid Glass: Apple's bar title, plain on the page's fade, no pill.
                     .then(
-                        if (com.glasscast.app.ui.liquid.LocalLiquid.current != null) Modifier.padding(horizontal = 8.dp, vertical = 11.dp)
+                        if (liquid != null) Modifier.padding(horizontal = 8.dp, vertical = 11.dp)
                         else Modifier.chromePill(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f), seed = 12).padding(horizontal = 20.dp, vertical = 11.dp)
                     )
             ) {
                 Text(
-                    text = tr("Settings"),
+                    text = title,
                     style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1
                 )
             }
         }
     }
+}
+
+/** Back to the list: a chevron and "Settings", in the bar's pill (plain and tinted in Liquid Glass, as iOS). */
+@Composable
+private fun SettingsBackPill(onBack: () -> Unit) {
+    val liquid = com.glasscast.app.ui.liquid.LocalLiquid.current
+    val tint = if (liquid != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+    Row(
+        Modifier
+            .then(
+                if (liquid != null) Modifier
+                else Modifier.chromePill(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f), seed = 13)
+            )
+            .clip(RoundedCornerShape(percent = 50))
+            .clickable(onClick = onBack)
+            .padding(start = 8.dp, end = 16.dp, top = 9.dp, bottom = 9.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(Icons.Rounded.ChevronLeft, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
+        Text(text = tr("Settings"), style = MaterialTheme.typography.titleMedium, color = tint)
+    }
+}
+
+/** A row on the first page: what it opens, with its current value on the right where that helps. */
+@Composable
+private fun SettingsNav(icon: ImageVector, color: Color, label: String, value: String? = null, onClick: () -> Unit) {
+    GroupRow(
+        icon = icon,
+        color = color,
+        label = label,
+        onClick = onClick,
+        trailing = {
+            if (value != null) {
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+                Spacer(Modifier.width(4.dp))
+            }
+            Chevron()
+        }
+    )
 }
 
 // ------------------------------------------------------------------ the parts
@@ -773,6 +1034,8 @@ internal object Badge {
     val Green = Color(0xFF34C759)
     val Purple = Color(0xFFAF52DE)
     val Red = Color(0xFFFF3B30)
+    /** Apple's General and About: the gray of settings that are about the app itself. */
+    val Gray = Color(0xFF8E8E93)
 }
 
 @Composable
@@ -1458,3 +1721,62 @@ internal fun keepDownloadsOptions(): List<Pair<com.glasscast.app.data.KeepDownlo
     com.glasscast.app.data.KeepDownloads.TWO_WEEKS to tr("After two weeks"),
     com.glasscast.app.data.KeepDownloads.MONTH to tr("After a month")
 )
+
+/**
+ * Settings › Notifications, show by show (2.5): every followed show with a
+ * switch, and one at the top for all of them, so "just these three" is All
+ * off and three on.
+ */
+@Composable
+private fun ShowNotifications(settings: Settings) {
+    val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as com.glasscast.app.GlassCastApp
+    val feeds by app.feedStore.feeds.collectAsStateWithLifecycle()
+    val quiet by settings.quietFeeds.collectAsStateWithLifecycle()
+    val haptics = rememberHaptics()
+    if (feeds.isEmpty()) return
+    val sorted = remember(feeds) { feeds.sortedBy { it.title.lowercase() } }
+    val allOn = sorted.none { it.url in quiet }
+    SettingsGroup(tr("SHOWS")) {
+        GroupSwitch(
+            icon = Icons.Outlined.Podcasts,
+            color = Badge.Purple,
+            label = tr("All Shows"),
+            checked = allOn,
+            onChange = { on -> settings.setAllFeedsNotify(on, sorted.map { it.url }) }
+        )
+        sorted.forEach { feed ->
+            GroupDivider()
+            val on = feed.url !in quiet
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        haptics.play(if (on) Haptic.ToggleOff else Haptic.ToggleOn)
+                        settings.setFeedNotifies(feed.url, !on)
+                    }
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Artwork(url = feed.imageUrl, sizeDp = 32.dp, corner = 8.dp)
+                Spacer(Modifier.width(14.dp))
+                Text(
+                    text = feed.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(Modifier.width(12.dp))
+                AppSwitch(
+                    checked = on,
+                    onCheckedChange = { to ->
+                        haptics.play(if (to) Haptic.ToggleOn else Haptic.ToggleOff)
+                        settings.setFeedNotifies(feed.url, to)
+                    }
+                )
+            }
+        }
+    }
+}

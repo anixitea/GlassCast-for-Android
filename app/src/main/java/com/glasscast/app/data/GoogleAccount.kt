@@ -339,6 +339,25 @@ class GoogleAccount(private val app: GlassCastApp) {
         com.glasscast.app.background.SyncWorker.enqueue(app)
     }
 
+    private var lastKeysAsk = 0L
+
+    /**
+     * Keys (2.6.5). [changed]: one was set or removed here, and goes to the
+     * account now rather than after syncSoon's two-minute wait. Otherwise
+     * this device is about to need one (the Transcript tab, the TV's
+     * read-along) and has none: ask the account, at most every 20 seconds,
+     * so a key pasted on another device turns up without pasting it here.
+     */
+    fun syncForKeys(changed: Boolean) {
+        if (!GOOGLE_SIGN_IN) return
+        val s = _state.value
+        if (!s.signedIn || s.needsSignIn) return
+        val now = System.currentTimeMillis()
+        if (!changed && now - maxOf(lastKeysAsk, s.lastSyncAt) < 20_000L) return
+        lastKeysAsk = now
+        com.glasscast.app.background.SyncWorker.enqueue(app)
+    }
+
     /** The background job's: about once a day. */
     suspend fun syncIfDue() {
         if (!GOOGLE_SIGN_IN) return
@@ -407,6 +426,15 @@ class GoogleAccount(private val app: GlassCastApp) {
         root.put("deletedBookmarks", JSONArray(readIds().toList()))
         root.put("history", app.history.syncedJson())
         root.put("stats", app.stats.syncedJson())
+        // Transcription (2.5): the service chosen and the keys, so the
+        // account's other devices (the TV too) can transcribe.
+        root.put(
+            "transcription",
+            JSONObject()
+                .put("service", app.settings.transcriptService.value?.name ?: JSONObject.NULL)
+                .put("at", app.settings.transcriptServiceAt)
+                .put("keys", app.secrets.syncedJson())
+        )
         return root.toString()
     }
 
@@ -503,6 +531,26 @@ class GoogleAccount(private val app: GlassCastApp) {
         // 2.2 phone wrote last has neither, and changes nothing here.
         app.history.mergeSynced(remote.optJSONObject("history"))
         app.stats.mergeSynced(remote.optJSONObject("stats"))
+
+        // Transcription (2.5): keys and the service, whichever was set last.
+        remote.optJSONObject("transcription")?.let { t ->
+            app.secrets.mergeSynced(t.optJSONObject("keys"))
+            val at = t.optLong("at")
+            val name = t.optString("service").takeIf { !t.isNull("service") && it.isNotBlank() }
+            val service = name?.let { runCatching { TranscriptService.valueOf(it) }.getOrNull() }
+            // A device that never chose takes the account's choice however
+            // old it is (2.6.5): one chosen before choices were timed went
+            // with "at" 0 and was never taken, so the key came without it.
+            val neverChose = app.settings.transcriptService.value == null && app.settings.transcriptServiceAt == 0L
+            if (at > app.settings.transcriptServiceAt || (neverChose && service != null)) {
+                app.settings.setTranscriptService(service, maxOf(at, 1L))
+            }
+        }
+        // Still never chosen, with exactly one service's key here: that one.
+        if (app.settings.transcriptService.value == null && app.settings.transcriptServiceAt == 0L) {
+            TranscriptService.entries.singleOrNull { app.secrets.has(SecretStore.keyFor(it)) }
+                ?.let { app.settings.setTranscriptService(it, 1L) }
+        }
 
         if (firstTime) {
             val queue = remote.optJSONArray("queue") ?: JSONArray()

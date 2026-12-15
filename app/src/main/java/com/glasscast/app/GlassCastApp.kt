@@ -65,6 +65,13 @@ class GlassCastApp : Application() {
     /** Skip ads (2.2): downloaded episodes' fingerprints and the ads found in them. */
     val adPrints by lazy { com.glasscast.app.data.AdPrints(this) }
 
+    /** Transcription API keys, encrypted with a Keystore key that stays on this phone (2.5). */
+    // Keys follow the Google account (2.5): a change here is sent along soon.
+    val secrets by lazy { com.glasscast.app.data.SecretStore(this).also { it.onChanged = { account.syncForKeys(changed = true) } } }
+
+    /** Transcripts (2.5): the feed's own, kept ones, and ones made with the listener's key. */
+    val transcripts by lazy { com.glasscast.app.data.Transcripts(this) }
+
     /** Backups: the document, files, restoring (data/Backup.kt). */
     val backup by lazy { com.glasscast.app.data.BackupManager(this) }
 
@@ -106,6 +113,7 @@ class GlassCastApp : Application() {
         feedStore = FeedStore(this)
         imageStore = ImageStore(this)
         settings = Settings(this)
+        com.glasscast.app.data.StoreRegion.attach(this, settings)
         followGlassFinish()
         queueStore = QueueStore(this)
         downloads = com.glasscast.app.data.Downloads(this)
@@ -160,6 +168,11 @@ class GlassCastApp : Application() {
         }
         wireSync()
         wireSkipAds()
+        // Transcripts made here that the shared pool doesn't have yet (2.5) go to it once.
+        background.launch {
+            feedStore.awaitLoaded()
+            runCatching { transcripts.shareBacklog() }
+        }
 
         // The channel exists from the start so it appears in system settings
         // even before the first notification.
@@ -187,10 +200,12 @@ class GlassCastApp : Application() {
         background.launch {
             kotlinx.coroutines.flow.combine(
                 settings.skipAds,
+                // Intros and outros (2.6) come from the same fingerprints.
+                settings.skipIntros,
                 downloads.entries.map { all ->
                     all.values.filter { it.state == com.glasscast.app.data.DownloadState.DONE }.map { it.guid }.toSet()
                 }.distinctUntilChanged()
-            ) { on, done -> on to done }.collect { (on, done) ->
+            ) { ads, intros, done -> (ads || intros) to done }.collect { (on, done) ->
                 if (!on) {
                     com.glasscast.app.background.AdPrintWorker.cancel(this@GlassCastApp)
                 } else if (done.isNotEmpty()) {

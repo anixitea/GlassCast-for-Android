@@ -413,7 +413,10 @@ fun TvDiscoverScreen(
         if (feeds.any { it.categories.isEmpty() }) runCatching { store.backfillCategories() }
     }
     val genreKey = feeds.joinToString { it.url + ":" + it.categories.size + ":" + it.lastPlayedAt / 86_400_000 }
-    LaunchedEffect(genreKey) {
+    // The country Settings picks (2.6.5), or where the TV is.
+    val region by (androidx.compose.ui.platform.LocalContext.current.applicationContext as com.glasscast.app.GlassCastApp)
+        .settings.storeRegion.collectAsStateWithLifecycle()
+    LaunchedEffect(genreKey, region) {
         val built = runCatching { com.glasscast.app.ui.buildShelves(feeds) }.getOrDefault(emptyList())
         val hadFocus = focusFlag.inList
         shelves = built
@@ -1011,7 +1014,9 @@ fun TvSearchScreen(
             (q.contains('.') && !q.contains(' ') && q.length > 6)
     }
 
-    LaunchedEffect(genre.id) {
+    val region by (androidx.compose.ui.platform.LocalContext.current.applicationContext as com.glasscast.app.GlassCastApp)
+        .settings.storeRegion.collectAsStateWithLifecycle()
+    LaunchedEffect(genre.id, region) {
         busy = true
         charts = runCatching { ITunesDirectory.top(genre.id) }.getOrDefault(emptyList())
         busy = false
@@ -1248,57 +1253,42 @@ fun TvSettingsScreen(
         item { TvHeading(tr("Settings"), null, colors) }
 
         /*
-         * No theme choice, only the look.
-         *
-         * Every surface on TV takes its color from the artwork, so Dark and
-         * Lights out had nothing left to change — which is exactly what you saw
-         * when switching to Lights out did nothing at all. An option that
-         * visibly does nothing is worse than no option. Original, Sea Glass
-         * and Glass do change everything, so that choice is here.
+         * In order of how often they're wanted (2.6.5): playing, then what
+         * gets skipped, the library, Discover's country, how it looks, the
+         * transcripts and accounts, and updates last. A setting that's on or
+         * off is one pill, lit with a check while it's on.
          */
         item {
-            val look by settings.look.collectAsStateWithLifecycle()
-            val glassLiquid by settings.glassLiquid.collectAsStateWithLifecycle()
-            TvSettingGroup(tr("APPEARANCE"), colors) {
-                TvPillButton(
-                    label = tr("Original"),
-                    icon = null,
-                    colors = colors,
-                    filled = look == com.glasscast.app.data.Look.ORIGINAL,
-                    modifier = Modifier.focusRequester(focusRequester),
-                    onClick = { settings.setLook(com.glasscast.app.data.Look.ORIGINAL) }
-                )
-                TvPillButton(
-                    label = tr("Sea Glass"),
-                    icon = null,
-                    colors = colors,
-                    filled = look == com.glasscast.app.data.Look.SEA_GLASS,
-                    onClick = { settings.setLook(com.glasscast.app.data.Look.SEA_GLASS) }
-                )
-                TvPillButton(
-                    label = tr("Glass"),
-                    icon = null,
-                    colors = colors,
-                    filled = look == com.glasscast.app.data.Look.LIQUID_GLASS,
-                    onClick = { settings.setLook(com.glasscast.app.data.Look.LIQUID_GLASS) }
-                )
-                // Glass's finish, beside it while Glass is on (the phone's setting too).
-                if (look == com.glasscast.app.data.Look.LIQUID_GLASS) {
-                    Spacer(Modifier.width(18.dp))
+            val skipSeconds by settings.skipSeconds.collectAsStateWithLifecycle()
+            TvSettingGroup(tr("SKIP BUTTONS"), colors) {
+                listOf(15, 30).forEachIndexed { i, seconds ->
                     TvPillButton(
-                        label = tr("Frosted"),
+                        label = tr("{0} seconds", seconds),
                         icon = null,
                         colors = colors,
-                        filled = !glassLiquid,
-                        onClick = { settings.setGlassLiquid(false) }
+                        filled = skipSeconds == seconds,
+                        modifier = if (i == 0) Modifier.focusRequester(focusRequester) else Modifier,
+                        onClick = { settings.setSkipSeconds(seconds) }
                     )
-                    TvPillButton(
-                        label = tr("Liquid"),
-                        icon = null,
-                        colors = colors,
-                        filled = glassLiquid,
-                        onClick = { settings.setGlassLiquid(true) }
-                    )
+                }
+            }
+        }
+
+        item {
+            // The phone's sound and skipping settings. Same playback service,
+            // so they apply here exactly as they do on the phone.
+            val skipSilence by settings.skipSilence.collectAsStateWithLifecycle()
+            val voiceBoost by settings.voiceBoost.collectAsStateWithLifecycle()
+            val skipAds by settings.skipAds.collectAsStateWithLifecycle()
+            val skipIntros by settings.skipIntros.collectAsStateWithLifecycle()
+            Column(verticalArrangement = Arrangement.spacedBy(22.dp)) {
+                TvSettingGroup(tr("SOUND"), colors) {
+                    TvToggle(tr("Skip Silence"), skipSilence, colors) { settings.setSkipSilence(!skipSilence) }
+                    TvToggle(tr("Boost Voices"), voiceBoost, colors) { settings.setVoiceBoost(!voiceBoost) }
+                }
+                TvSettingGroup(tr("ADS & INTROS"), colors) {
+                    TvToggle(tr("Skip Ads"), skipAds, colors) { settings.setSkipAds(!skipAds) }
+                    TvToggle(tr("Skip Intros & Outros"), skipIntros, colors) { settings.setSkipIntros(!skipIntros) }
                 }
             }
         }
@@ -1351,20 +1341,98 @@ fun TvSettingsScreen(
         }
 
         item {
-            val skipSeconds by settings.skipSeconds.collectAsStateWithLifecycle()
-            TvSettingGroup(tr("SKIP BUTTONS"), colors) {
-                listOf(15, 30).forEach { seconds ->
+            // Discover's and Search's country (2.6.5): where the TV is, or one
+            // picked, in a row that scrolls along with the remote.
+            val picked by settings.storeRegion.collectAsStateWithLifecycle()
+            val countries = remember { com.glasscast.app.data.StoreRegion.choices() }
+            val automatic = com.glasscast.app.data.StoreRegion.automatic
+            Column {
+                Text(
+                    text = tr("PODCASTS FROM"),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.contentVariant
+                )
+                Spacer(Modifier.height(12.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    item(key = "auto") {
+                        TvPillButton(
+                            label = tr("Automatic") + " · " + com.glasscast.app.data.StoreRegion.flag(automatic) + " " +
+                                com.glasscast.app.data.StoreRegion.name(automatic),
+                            icon = null,
+                            colors = colors,
+                            filled = picked == null,
+                            onClick = { settings.setStoreRegion(null) }
+                        )
+                    }
+                    items(countries, key = { it }) { code ->
+                        TvPillButton(
+                            label = com.glasscast.app.data.StoreRegion.flag(code) + " " + com.glasscast.app.data.StoreRegion.name(code),
+                            icon = null,
+                            colors = colors,
+                            filled = picked == code,
+                            onClick = { settings.setStoreRegion(code) }
+                        )
+                    }
+                }
+            }
+        }
+
+        /*
+         * No theme choice, only the look.
+         *
+         * Every surface on TV takes its color from the artwork, so Dark and
+         * Lights out had nothing left to change — which is exactly what you saw
+         * when switching to Lights out did nothing at all. An option that
+         * visibly does nothing is worse than no option. Original, Sea Glass
+         * and Glass do change everything, so that choice is here.
+         */
+        item {
+            val look by settings.look.collectAsStateWithLifecycle()
+            val glassLiquid by settings.glassLiquid.collectAsStateWithLifecycle()
+            TvSettingGroup(tr("APPEARANCE"), colors) {
+                TvPillButton(
+                    label = tr("Original"),
+                    icon = null,
+                    colors = colors,
+                    filled = look == com.glasscast.app.data.Look.ORIGINAL,
+                    onClick = { settings.setLook(com.glasscast.app.data.Look.ORIGINAL) }
+                )
+                TvPillButton(
+                    label = tr("Sea Glass"),
+                    icon = null,
+                    colors = colors,
+                    filled = look == com.glasscast.app.data.Look.SEA_GLASS,
+                    onClick = { settings.setLook(com.glasscast.app.data.Look.SEA_GLASS) }
+                )
+                TvPillButton(
+                    label = tr("Glass"),
+                    icon = null,
+                    colors = colors,
+                    filled = look == com.glasscast.app.data.Look.LIQUID_GLASS,
+                    onClick = { settings.setLook(com.glasscast.app.data.Look.LIQUID_GLASS) }
+                )
+                // Glass's finish, beside it while Glass is on (the phone's setting too).
+                if (look == com.glasscast.app.data.Look.LIQUID_GLASS) {
+                    Spacer(Modifier.width(18.dp))
                     TvPillButton(
-                        label = tr("{0} seconds", seconds),
+                        label = tr("Frosted"),
                         icon = null,
                         colors = colors,
-                        filled = skipSeconds == seconds,
-                        onClick = { settings.setSkipSeconds(seconds) }
+                        filled = !glassLiquid,
+                        onClick = { settings.setGlassLiquid(false) }
+                    )
+                    TvPillButton(
+                        label = tr("Liquid"),
+                        icon = null,
+                        colors = colors,
+                        filled = glassLiquid,
+                        onClick = { settings.setGlassLiquid(true) }
                     )
                 }
             }
         }
 
+        item { TvTranscriptSettings(colors) }
         item { TvAccountSettings(colors, signingIn, onSignIn) }
         item { TvSyncSettings(colors) }
         item {
@@ -1412,7 +1480,7 @@ fun TvSettingsScreen(
                             onClick = {}
                         )
                         else -> TvPillButton(
-                            label = tr("Check for updates"),
+                            label = tr("Check for Updates"),
                             icon = null,
                             colors = colors,
                             onClick = { updater.check(manual = true) }
@@ -1434,29 +1502,59 @@ fun TvSettingsScreen(
                 )
             }
         }
+    }
+}
 
-        item {
-            // The phone's two sound settings. Same playback service, so they
-            // apply here exactly as they do on the phone.
-            val skipSilence by settings.skipSilence.collectAsStateWithLifecycle()
-            val voiceBoost by settings.voiceBoost.collectAsStateWithLifecycle()
-            TvSettingGroup(tr("SOUND"), colors) {
-                TvPillButton(
-                    label = if (skipSilence) tr("Skip silence: on") else tr("Skip silence: off"),
-                    icon = null,
-                    colors = colors,
-                    filled = skipSilence,
-                    onClick = { settings.setSkipSilence(!skipSilence) }
-                )
-                TvPillButton(
-                    label = if (voiceBoost) tr("Boost voices: on") else tr("Boost voices: off"),
-                    icon = null,
-                    colors = colors,
-                    filled = voiceBoost,
-                    onClick = { settings.setVoiceBoost(!voiceBoost) }
-                )
-            }
+/** An on/off setting as one pill: lit, with a check, while it's on. */
+@Composable
+private fun TvToggle(label: String, on: Boolean, colors: ArtworkColors, onToggle: () -> Unit) {
+    TvPillButton(
+        label = label,
+        icon = if (on) Icons.Filled.Check else null,
+        colors = colors,
+        filled = on,
+        onClick = onToggle
+    )
+}
+
+/**
+ * Transcripts on the TV (2.6.5). A key can't be pasted here; it comes from
+ * the Google account, so this says whether it has, and asks the account
+ * again on Check Again.
+ */
+@Composable
+private fun TvTranscriptSettings(colors: ArtworkColors) {
+    val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as com.glasscast.app.GlassCastApp
+    val service by app.settings.transcriptService.collectAsStateWithLifecycle()
+    val keys by app.secrets.names.collectAsStateWithLifecycle()
+    val account by app.account.state.collectAsStateWithLifecycle()
+    val chosen = service
+    val ready = chosen != null && com.glasscast.app.data.SecretStore.keyFor(chosen) in keys
+    Column {
+        TvSettingGroup(tr("TRANSCRIPTS"), colors) {
+            TvPillButton(
+                label = when {
+                    account.syncing -> tr("Syncing…")
+                    ready && chosen != null -> chosen.label
+                    else -> tr("Check Again")
+                },
+                icon = if (ready) Icons.Filled.Check else null,
+                colors = colors,
+                filled = ready,
+                busy = account.syncing,
+                onClick = { if (account.signedIn) app.account.syncNow() }
+            )
         }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = when {
+                ready -> tr("The key from your Google account.")
+                !account.signedIn -> tr("Sign in with Google to use the key from your phone.")
+                else -> tr("Add a transcription key in GlassCast on your phone.")
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.contentVariant
+        )
     }
 }
 

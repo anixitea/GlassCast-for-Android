@@ -62,6 +62,8 @@ object RssParser {
         var channelAuthor = ""
         var channelDescription = ""
         var channelImage = ""
+        var channelGuid = ""
+        var channelLanguage = ""
         val channelCategories = mutableListOf<String>()
 
         var inItem = false
@@ -83,6 +85,14 @@ object RssParser {
         var chaptersUrl = ""
         var transcriptUrl = ""
         var transcriptRank = 0
+        // Video feeds (PeerTube, Odysee; 2.5): played for their sound. An
+        // audio enclosure always wins; then an audio-only alternate, an audio
+        // media:content, and last the smallest video file.
+        var altAudioUrl = ""
+        var inAltAudio = false
+        var mediaAudioUrl = ""
+        var videoUrl = ""
+        var videoBytes = Long.MAX_VALUE
 
         val episodes = mutableListOf<Episode>()
 
@@ -91,6 +101,7 @@ object RssParser {
             itemDescription = ""; itemSummary = ""; itemContent = ""
             pubDate = 0L; duration = 0L; episodeNumber = 0; season = 0
             chaptersUrl = ""; transcriptUrl = ""; transcriptRank = 0
+            altAudioUrl = ""; inAltAudio = false; mediaAudioUrl = ""; videoUrl = ""; videoBytes = Long.MAX_VALUE
         }
 
         var event = parser.eventType
@@ -131,6 +142,12 @@ object RssParser {
                         if (inItem) itemSummary = t else if (channelDescription.isEmpty()) channelDescription = t
                     }
                     "content:encoded" -> if (inItem) itemContent = readText(parser)
+                    "language" -> if (!inItem && channelLanguage.isEmpty()) {
+                        channelLanguage = readText(parser).lowercase(Locale.ROOT)
+                    }
+                    "podcast:guid" -> if (!inItem && channelGuid.isEmpty()) {
+                        channelGuid = readText(parser).lowercase(Locale.ROOT)
+                    }
                     "guid" -> if (inItem) guid = readText(parser)
                     "link" -> if (inItem) link = readText(parser)
                     "pubdate" -> if (inItem) pubDate = parseRfc822(readText(parser))
@@ -161,17 +178,53 @@ object RssParser {
                         }
                     }
                     "enclosure" -> if (inItem) {
-                        val type = parser.getAttributeValue(null, "type").orEmpty()
+                        val type = parser.getAttributeValue(null, "type").orEmpty().lowercase(Locale.ROOT)
                         val u = parser.getAttributeValue(null, "url").orEmpty()
-                        // Audio only — plenty of feeds attach images as enclosures too.
-                        if (u.isNotBlank() && (type.startsWith("audio") || type.isBlank())) enclosureUrl = u
+                        // Audio, or video to play for its sound; plenty of
+                        // feeds attach images as enclosures too.
+                        if (u.isNotBlank() && (type.startsWith("audio") || type.isBlank())) {
+                            enclosureUrl = u
+                        } else if (u.isNotBlank() && type.startsWith("video")) {
+                            val bytes = parser.getAttributeValue(null, "length")?.toLongOrNull()?.takeIf { it > 0 } ?: (Long.MAX_VALUE - 1)
+                            if (videoUrl.isBlank() || bytes < videoBytes) {
+                                videoUrl = u
+                                videoBytes = bytes
+                            }
+                        }
+                    }
+                    "podcast:alternateenclosure" -> if (inItem) {
+                        inAltAudio = parser.getAttributeValue(null, "type").orEmpty().lowercase(Locale.ROOT).startsWith("audio")
+                    }
+                    "podcast:source" -> if (inItem && inAltAudio && altAudioUrl.isBlank()) {
+                        altAudioUrl = parser.getAttributeValue(null, "uri").orEmpty()
+                    }
+                    "media:content" -> if (inItem) {
+                        val type = parser.getAttributeValue(null, "type").orEmpty().lowercase(Locale.ROOT)
+                        val medium = parser.getAttributeValue(null, "medium").orEmpty().lowercase(Locale.ROOT)
+                        val u = parser.getAttributeValue(null, "url").orEmpty()
+                        if (u.isNotBlank()) {
+                            if (type.startsWith("audio") || medium == "audio") {
+                                if (mediaAudioUrl.isBlank()) mediaAudioUrl = u
+                            } else if (type.startsWith("video") || medium == "video") {
+                                val bytes = parser.getAttributeValue(null, "fileSize")?.toLongOrNull()?.takeIf { it > 0 } ?: (Long.MAX_VALUE - 1)
+                                if (videoUrl.isBlank() || bytes < videoBytes) {
+                                    videoUrl = u
+                                    videoBytes = bytes
+                                }
+                            }
+                            if (duration == 0L) {
+                                duration = (parser.getAttributeValue(null, "duration")?.toLongOrNull() ?: 0L) * 1000
+                            }
+                        }
                     }
                 }
 
                 XmlPullParser.END_TAG -> when (name) {
                     "image" -> inChannelImageTag = false
+                    "podcast:alternateenclosure" -> inAltAudio = false
                     "item" -> {
                         inItem = false
+                        enclosureUrl = enclosureUrl.ifBlank { altAudioUrl.ifBlank { mediaAudioUrl.ifBlank { videoUrl } } }
                         if (enclosureUrl.isNotBlank()) {
                             val id = guid.ifBlank { link.ifBlank { enclosureUrl } }
                             episodes += Episode(
@@ -208,7 +261,9 @@ object RssParser {
                 author = channelAuthor,
                 description = channelDescription,
                 imageUrl = channelImage,
-                categories = channelCategories.toList()
+                categories = channelCategories.toList(),
+                podcastGuid = channelGuid,
+                language = channelLanguage
             ),
             episodes = deduped
         )

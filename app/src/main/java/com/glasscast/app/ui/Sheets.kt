@@ -243,7 +243,7 @@ fun SleepSheet(
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(
-                        text = tr("Shake to restart"),
+                        text = tr("Shake to Restart"),
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurface
                     )

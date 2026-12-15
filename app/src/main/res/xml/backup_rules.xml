@@ -1,2 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<full-backup-content />
+<!-- Android's own backup (Android 11 and earlier). Everything is backed up
+     except transcription API keys, which are encrypted with a key that never
+     leaves this phone and couldn't be read anywhere else, and the transcript
+     cache, which can always be fetched or made again. -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="glasscast_secrets.xml" />
+    <exclude domain="file" path="transcripts/" />
+</full-backup-content>

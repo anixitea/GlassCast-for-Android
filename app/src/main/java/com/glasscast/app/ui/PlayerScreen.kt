@@ -35,7 +35,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -225,6 +224,9 @@ fun PlayerScreen(
     onVoiceBoostChange: (Boolean) -> Unit = {},
     skipAds: Boolean = false,
     onSkipAdsChange: (Boolean) -> Unit = {},
+    /** Skip the show's intro and outro (2.6). */
+    skipIntros: Boolean = false,
+    onSkipIntrosChange: (Boolean) -> Unit = {},
     onShakeToggle: (Boolean) -> Unit,
     onCollapse: () -> Unit,
     /**
@@ -243,6 +245,10 @@ fun PlayerScreen(
     onRemoveBookmark: (Long) -> Unit = {},
     /** This episode's download, for the ring round the ⋯ while it's coming in. */
     download: com.glasscast.app.data.DownloadEntry? = null,
+    /** Every download by episode guid, for Up Next's badges (2.6). */
+    downloads: Map<String, com.glasscast.app.data.DownloadEntry> = emptyMap(),
+    /** Downloads an episode swiped right in Up Next (2.6). */
+    onDownload: (Episode) -> Unit = {},
     /** The progress line as a wave; off, a plain line (Settings › Player, 2.3). */
     waveLine: Boolean = true,
     /** The cover across the top, dissolving; off, a card on its blur (Settings › Player, 2.3). */
@@ -1007,35 +1013,13 @@ fun PlayerScreen(
                  * opened again (the player is composed fresh each time), or
                  * when the episode changes (the key). A short title never
                  * moves. The right edge fades rather than cutting the text off
-                 * mid-letter, while it scrolls and after it rests.
+                 * mid-letter, and the left fades too while it scrolls (2.5).
                  */
                 key(episode.guid) {
-                    Text(
+                    ScrollOnceTitle(
                         text = episode.title,
                         style = MaterialTheme.typography.headlineMedium,
-                        color = onPlayer,
-                        maxLines = 1,
-                        modifier = Modifier
-                            // Full width, so the fade sits at the edge of the
-                            // space, not the end of the words: a short title
-                            // ends well before it and is never touched.
-                            .fillMaxWidth()
-                            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                            .drawWithContent {
-                                drawContent()
-                                drawRect(
-                                    brush = Brush.horizontalGradient(
-                                        0f to Color.Black,
-                                        0.9f to Color.Black,
-                                        1f to Color.Transparent
-                                    ),
-                                    blendMode = BlendMode.DstIn
-                                )
-                            }
-                            .basicMarquee(
-                                iterations = 1,
-                                initialDelayMillis = 1_500
-                            )
+                        color = onPlayer
                     )
                 }
                 Text(
@@ -1421,7 +1405,9 @@ fun PlayerScreen(
                         onQueue = onQueue,
                         heard = heard,
                         playing = episode,
-                        isPlaying = isPlaying
+                        isPlaying = isPlaying,
+                        downloads = downloads,
+                        onDownload = onDownload
                     )
                     PanelTab.INFO -> EpisodeInfoContent(
                         episode = episode,
@@ -1429,6 +1415,8 @@ fun PlayerScreen(
                         accent = panelAccent,
                         positionMs = positionMs,
                         onSeekTo = onSeekTo,
+                        isPlaying = isPlaying,
+                        speed = speed,
                         showHeader = false,
                         listModifier = Modifier
                             .fillMaxSize()
@@ -1455,7 +1443,9 @@ fun PlayerScreen(
                         onSkipSilence = onSkipSilenceChange,
                         onVoiceBoost = onVoiceBoostChange,
                         skipAds = skipAds,
-                        onSkipAds = onSkipAdsChange
+                        onSkipAds = onSkipAdsChange,
+                        skipIntros = skipIntros,
+                        onSkipIntros = onSkipIntrosChange
                     )
                     PanelTab.TIMER -> TimerPanel(
                         armed = timerArmed,
@@ -2198,7 +2188,7 @@ private fun SeaPlayerCover(url: String, modifier: Modifier = Modifier, morph: ()
  * "32 min", "1 hr 4 min". (formatCompact's "32m" reads as 32 million once
  * it's set in capitals.)
  */
-private fun formatLength(ms: Long): String {
+internal fun formatLength(ms: Long): String {
     if (ms <= 0) return ""
     val minutes = ((ms + 30_000) / 60_000).toInt().coerceAtLeast(1)
     val h = minutes / 60

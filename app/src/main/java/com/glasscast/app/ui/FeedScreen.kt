@@ -44,6 +44,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -77,6 +78,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.graphics.graphicsLayer
@@ -217,7 +219,9 @@ fun FeedScreen(
                         sizeDp = if (compact) 220.dp else 268.dp,
                         corner = 22.dp,
                         onBitmap = { coverBitmap = it },
-                        modifier = if (tokens != null && glass != null) Modifier.coverPool(glass, 22f, tokens.dark) else Modifier
+                        modifier = (if (tokens != null && glass != null) Modifier.coverPool(glass, 22f, tokens.dark) else Modifier)
+                            // Where the tapped tile's cover lands (2.6).
+                            .flightTarget(RoundedCornerShape(22.dp))
                     )
                     Spacer(Modifier.height(18.dp))
 
@@ -313,6 +317,10 @@ fun FeedScreen(
             ) {
                 next?.let(onPlay)
             }
+            val appSettings = (androidx.compose.ui.platform.LocalContext.current.applicationContext as com.glasscast.app.GlassCastApp).settings
+            val newEpisodesOn by appSettings.newEpisodeNotifications.collectAsStateWithLifecycle()
+            val quietFeeds by appSettings.quietFeeds.collectAsStateWithLifecycle()
+            val notifies = newEpisodesOn && feed.url !in quietFeeds
             /*
              * The ⋯ (2.3): refresh, the filters, the order and the show's own
              * setting, which used to be a row of pills under the group and a
@@ -366,6 +374,16 @@ fun FeedScreen(
                                             onAutoDownloadChange(!autoDownload)
                                         })
                                     }
+                                    // This show's new-episode notifications (2.5). Turning
+                                    // one on with them all off turns them on, for this show.
+                                    add(MenuItem(tr("Notify New Episodes"), Icons.Outlined.Notifications, checked = notifies, keepOpen = true) {
+                                        if (!notifies) {
+                                            if (!newEpisodesOn) appSettings.setNewEpisodeNotifications(true)
+                                            appSettings.setFeedNotifies(feed.url, true)
+                                        } else {
+                                            appSettings.setFeedNotifies(feed.url, false)
+                                        }
+                                    })
                                 }
                             )
                         )
@@ -924,8 +942,8 @@ private fun SeeAllEpisodes(count: Int, colors: ArtworkColors, onClick: () -> Uni
 }
 
 /**
- * Shows like this one, under its episodes: a shelf of covers, as Apple
- * Music and Apple Podcasts close an album or a show. Tapping one opens it
+ * Shows like this one, under its episodes: a shelf of covers to close the
+ * page on. Tapping one opens it
  * the way a search result does, without adding it.
  */
 @Composable

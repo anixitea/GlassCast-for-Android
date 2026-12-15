@@ -42,9 +42,9 @@ import kotlinx.coroutines.withContext
 /**
  * Moving in from another podcast app.
  *
- * OPML is the one format they all agree on, and it's AntennaPod's supported
- * export: Settings → Import/Export → OPML export. The file can be opened here,
- * or shared straight to GlassCast from AntennaPod's share sheet — the manifest
+ * OPML is the one format they all agree on, and most podcast apps export it
+ * from their settings. The file can be opened here,
+ * or shared straight to GlassCast from another app's share sheet — the manifest
  * accepts it either way.
  *
  * [pendingUri] is set when the app was launched by a share or a file open.

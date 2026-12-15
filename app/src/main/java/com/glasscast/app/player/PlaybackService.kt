@@ -22,6 +22,7 @@ import com.google.android.gms.cast.framework.CastContext
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.glasscast.app.GlassCastApp
+import com.glasscast.app.data.AdBreak
 import com.glasscast.app.data.keepPlayingLine
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -139,6 +140,9 @@ class PlaybackService : MediaLibraryService() {
 
         val exo = ExoPlayer.Builder(this, renderers)
             .setLoadControl(loadControl)
+            // Streams pass through the stream cache (2.5), so the next episode
+            // can be fetched ahead and what's heard isn't fetched twice.
+            .setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(PlayerDataSourceFactory(this)))
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -152,7 +156,7 @@ class PlaybackService : MediaLibraryService() {
             .build()
 
         /*
-         * Skip silence and voice boost — the two Pocket Casts features people
+         * Skip silence and voice boost — the two features people switching apps
          * miss. Both follow the settings live, so a toggle in the player takes
          * effect mid-sentence.
          *
@@ -164,6 +168,12 @@ class PlaybackService : MediaLibraryService() {
          * The session id is fixed up front so the effect can attach before
          * the first sound plays.
          */
+        // A video podcast (PeerTube, Odysee; 2.5) is played for its sound:
+        // the picture isn't decoded at all.
+        exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)
+            .build()
+
         val audioSession = (getSystemService(AUDIO_SERVICE) as android.media.AudioManager)
             .generateAudioSessionId()
         exo.setAudioSessionId(audioSession)
@@ -187,6 +197,24 @@ class PlaybackService : MediaLibraryService() {
         effectsScope.launch {
             (application as GlassCastApp).adPrints.changed.collect { guid ->
                 if (settings.skipAds.value && player?.currentMediaItem?.mediaId == guid) loadAdBreaks(guid)
+                if (settings.skipIntros.value && player?.currentMediaItem?.mediaId == guid) loadEdges(guid)
+            }
+        }
+        // Skip intros and outros (2.6), the same way.
+        effectsScope.launch {
+            settings.skipIntros.collect { on -> if (on) loadEdges(player?.currentMediaItem?.mediaId) }
+        }
+
+        // A transcript that just arrived for the playing episode (2.5) can name its ad breaks.
+        effectsScope.launch {
+            val app = application as GlassCastApp
+            app.transcripts.made.collect { key ->
+                val guid = player?.currentMediaItem?.mediaId ?: return@collect
+                val episode = app.feedStore.episodeByGuid(guid) ?: return@collect
+                if (settings.skipAds.value && app.transcripts.keyFor(episode) == key) {
+                    AdSkipper.forget(guid)
+                    loadAdBreaks(guid)
+                }
             }
         }
 
@@ -194,6 +222,7 @@ class PlaybackService : MediaLibraryService() {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 lastAdCheckMs = -1L
                 if ((application as GlassCastApp).settings.skipAds.value) loadAdBreaks(mediaItem?.mediaId)
+                if ((application as GlassCastApp).settings.skipIntros.value) loadEdges(mediaItem?.mediaId)
                 updateWidget()
             }
 
@@ -222,6 +251,7 @@ class PlaybackService : MediaLibraryService() {
                     (application as GlassCastApp).stats.pause()
                 } else {
                     sampleStats()
+                    prepareAhead()
                 }
             }
 
@@ -243,6 +273,7 @@ class PlaybackService : MediaLibraryService() {
                 if (!events.containsAny(Player.EVENT_TIMELINE_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION)) return
                 keepQueue(eventPlayer, moved = events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION))
                 session?.let { library?.queueChanged(it) }
+                prepareAhead()
             }
         }
         exo.addListener(listener)
@@ -431,7 +462,27 @@ class PlaybackService : MediaLibraryService() {
         super.onTaskRemoved(rootIntent)
     }
 
+    /** The next episode in Up Next, fetched ahead while this one plays (2.5). */
+    private val streamAhead by lazy { StreamAhead(this, effectsScope) }
+
+    private fun prepareAhead() {
+        val p = player ?: return
+        // Casting: the TV fetches its own.
+        if (p !== localPlayer) {
+            streamAhead.stop()
+            return
+        }
+        val nextIndex = p.nextMediaItemIndex
+        if (nextIndex == C.INDEX_UNSET) {
+            streamAhead.stop()
+            return
+        }
+        // Only while something plays: a paused queue isn't fetched on spec.
+        if (p.isPlaying) streamAhead.prepare(p.getMediaItemAt(nextIndex).localConfiguration?.uri)
+    }
+
     override fun onDestroy() {
+        streamAhead.stop()
         player?.let { com.glasscast.app.widget.NowPlayingWidget.onPlayer(this, it.currentMediaItem?.mediaId, false) }
         effectsScope.cancel()
         runCatching { voiceBoost?.release() }
@@ -614,7 +665,22 @@ class PlaybackService : MediaLibraryService() {
             if (app.downloads.fileFor(guid) != null && !app.adPrints.analyzed(guid)) {
                 com.glasscast.app.background.AdPrintWorker.enqueue(this@PlaybackService, first = guid)
             }
-            AdSkipper.load(episode, app.adPrints.breaksFor(guid))
+            // A transcript made with the listener's key, or shared by another (2.5), finds ads too:
+            // one already on the phone or the show's own, never a fresh ask of the cloud (2.6).
+            AdSkipper.load(episode, app.adPrints.breaksFor(guid)) { app.transcripts.load(it, askCloud = false) }
+        }
+    }
+
+    /** The playing episode's intro and outro (2.6), from its fingerprint; a downloaded one not done yet goes first. */
+    private fun loadEdges(guid: String?) {
+        if (guid.isNullOrEmpty()) return
+        effectsScope.launch {
+            val app = application as GlassCastApp
+            app.adPrints.awaitLoaded()
+            if (app.downloads.fileFor(guid) != null && !app.adPrints.analyzed(guid)) {
+                com.glasscast.app.background.AdPrintWorker.enqueue(this@PlaybackService, first = guid)
+            }
+            AdSkipper.setEdges(guid, app.adPrints.edgesFor(guid))
         }
     }
 
@@ -645,13 +711,26 @@ class PlaybackService : MediaLibraryService() {
         val prev = lastAdCheckMs
         lastAdCheckMs = pos
         val guid = p.currentMediaItem?.mediaId ?: return
-        if (!(application as GlassCastApp).settings.skipAds.value) return
-        val (forGuid, found) = AdSkipper.breaks.value
-        if (forGuid != guid || found.isEmpty()) return
-        val breaks = found.usable(p.duration)
+        val settings = (application as GlassCastApp).settings
+        val skipAds = settings.skipAds.value
+        val skipIntros = settings.skipIntros.value
+        if (!skipAds && !skipIntros) return
+        val length = p.duration
+        // Ad breaks, and (2.6) the show's intro and outro: skipped alike.
+        val breaks = ArrayList<Pair<AdBreak, AdSkipper.Kind>>()
+        if (skipAds) {
+            val (forGuid, found) = AdSkipper.breaks.value
+            if (forGuid == guid) found.usable(length).forEach { breaks += it to AdSkipper.Kind.AD }
+        }
+        if (skipIntros) {
+            val (forGuid, found) = AdSkipper.edges.value
+            if (forGuid == guid) found.usable(length).forEach {
+                breaks += it to if (length > 0 && it.startMs > length / 2) AdSkipper.Kind.OUTRO else AdSkipper.Kind.INTRO
+            }
+        }
         if (breaks.isEmpty()) return
         if (prev >= 0 && (pos < prev - 250 || pos - prev > 2_500)) return
-        val hit = breaks.firstOrNull { b ->
+        val (hit, kind) = breaks.firstOrNull { (b, _) ->
             pos >= b.startMs && pos < b.endMs - 500 &&
                 (if (prev >= 0) prev <= b.startMs + 1_500 else pos <= b.startMs + 1_500) &&
                 // Undo asked to hear this one.
@@ -659,7 +738,7 @@ class PlaybackService : MediaLibraryService() {
         } ?: return
         p.seekTo(hit.endMs)
         lastAdCheckMs = hit.endMs
-        AdSkipper.announceSkip(guid, hit.startMs)
+        AdSkipper.announceSkip(guid, hit.startMs, kind)
     }
 
     /**

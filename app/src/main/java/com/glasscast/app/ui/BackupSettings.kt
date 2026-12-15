@@ -271,7 +271,7 @@ internal fun BackupGroup() {
         GroupRow(
             icon = Icons.Outlined.SaveAlt,
             color = Badge.Green,
-            label = tr("Save a backup file"),
+            label = tr("Save a Backup File"),
             onClick = { runCatching { save.launch(app.backup.fileName()) } },
             trailing = { Chevron() }
         )
@@ -279,7 +279,7 @@ internal fun BackupGroup() {
         GroupRow(
             icon = Icons.Outlined.Restore,
             color = Badge.Orange,
-            label = tr("Restore a backup file"),
+            label = tr("Restore a Backup File"),
             onClick = {
                 runCatching { open.launch(arrayOf("application/json", "application/octet-stream", "text/*")) }
             },

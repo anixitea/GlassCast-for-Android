@@ -222,6 +222,26 @@ class Settings(context: Context) {
     }
 
     /**
+     * Shows whose new episodes don't notify (2.5), by feed address. Every show
+     * notifies unless it's here, so a show just followed does too.
+     */
+    private val _quietFeeds = MutableStateFlow(prefs.getStringSet(KEY_QUIET_FEEDS, emptySet()).orEmpty().toSet())
+    val quietFeeds: StateFlow<Set<String>> = _quietFeeds.asStateFlow()
+
+    fun setFeedNotifies(feedUrl: String, on: Boolean) {
+        val next = if (on) _quietFeeds.value - feedUrl else _quietFeeds.value + feedUrl
+        _quietFeeds.value = next
+        prefs.edit().putStringSet(KEY_QUIET_FEEDS, next).apply()
+    }
+
+    /** Every show in [feedUrls] on, or off, at once. */
+    fun setAllFeedsNotify(on: Boolean, feedUrls: Collection<String>) {
+        val next = if (on) _quietFeeds.value - feedUrls.toSet() else _quietFeeds.value + feedUrls
+        _quietFeeds.value = next
+        prefs.edit().putStringSet(KEY_QUIET_FEEDS, next).apply()
+    }
+
+    /**
      * Shows that download new episodes on their own, by feed URL, with when
      * that was turned on. Only episodes published since then are downloaded
      * (see AutoDownload), so turning it on never pulls in a back catalog.
@@ -274,6 +294,62 @@ class Settings(context: Context) {
         _skipAds.value = on
         prefs.edit().putBoolean(KEY_SKIP_ADS_PRINTS, on).apply()
     }
+
+    // Skip intros and outros (2.6): the show's own theme at either end, found
+    // by the same fingerprints as skip ads (AdRules.edges).
+    private val _haptics = MutableStateFlow(prefs.getBoolean(KEY_HAPTICS, true))
+    /** Taps and ticks under the finger (2.6.5). On unless turned off. */
+    val haptics: StateFlow<Boolean> = _haptics.asStateFlow()
+    fun setHaptics(on: Boolean) {
+        _haptics.value = on
+        prefs.edit().putBoolean(KEY_HAPTICS, on).apply()
+    }
+
+    private val _hapticStrength = MutableStateFlow(
+        prefs.getString(KEY_HAPTIC_STRENGTH, null)?.let { runCatching { HapticStrength.valueOf(it) }.getOrNull() }
+            ?: HapticStrength.MEDIUM
+    )
+    /** How hard they strike (2.6.5): some phones play the same haptics far softer than others. */
+    val hapticStrength: StateFlow<HapticStrength> = _hapticStrength.asStateFlow()
+    fun setHapticStrength(strength: HapticStrength) {
+        _hapticStrength.value = strength
+        prefs.edit().putString(KEY_HAPTIC_STRENGTH, strength.name).apply()
+    }
+
+    private val _storeRegion = MutableStateFlow(prefs.getString(KEY_STORE_REGION, null))
+    /** The country Discover and Search ask (2.6.5): null for where the device is (StoreRegion). */
+    val storeRegion: StateFlow<String?> = _storeRegion.asStateFlow()
+    fun setStoreRegion(code: String?) {
+        _storeRegion.value = code
+        prefs.edit().putString(KEY_STORE_REGION, code).apply()
+    }
+
+    private val _skipIntros = MutableStateFlow(prefs.getBoolean(KEY_SKIP_INTROS, false))
+    /** Skip a show's intro and outro in downloaded episodes. Off unless turned on. */
+    val skipIntros: StateFlow<Boolean> = _skipIntros.asStateFlow()
+    fun setSkipIntros(on: Boolean) {
+        _skipIntros.value = on
+        prefs.edit().putBoolean(KEY_SKIP_INTROS, on).apply()
+    }
+
+    /** Downloaded episodes are fingerprinted while either needs it. */
+    val fingerprinting: Boolean get() = _skipAds.value || _skipIntros.value
+
+    // Transcripts (2.5): the service a listener brings their own key for, or
+    // none. The key itself is in SecretStore, never in these settings.
+    private val _transcriptService = MutableStateFlow(
+        prefs.getString(KEY_TRANSCRIPT_SERVICE, null)?.let { name ->
+            runCatching { TranscriptService.valueOf(name) }.getOrNull()
+        }
+    )
+    val transcriptService: StateFlow<TranscriptService?> = _transcriptService.asStateFlow()
+    fun setTranscriptService(service: TranscriptService?, at: Long = System.currentTimeMillis()) {
+        _transcriptService.value = service
+        prefs.edit().putString(KEY_TRANSCRIPT_SERVICE, service?.name).putLong(KEY_TRANSCRIPT_SERVICE_AT, at).apply()
+    }
+
+    /** When the service was last chosen, so the account's choice and this phone's can be told apart (2.5). */
+    val transcriptServiceAt: Long get() = prefs.getLong(KEY_TRANSCRIPT_SERVICE_AT, 0L)
 
 
     fun setVoiceBoost(on: Boolean) {
@@ -396,6 +472,18 @@ class Settings(context: Context) {
     fun setAdaptiveTabBar(on: Boolean) {
         _adaptiveTabBar.value = on
         prefs.edit().putBoolean(KEY_ADAPTIVE_BAR, on).apply()
+    }
+
+    /**
+     * Dark mode on pure black (2.5) for the Original and Sea Glass looks, for
+     * OLED screens; Glass is already black. Off by default.
+     */
+    private val _amoledBlack = MutableStateFlow(prefs.getBoolean(KEY_AMOLED_BLACK, false))
+    val amoledBlack: StateFlow<Boolean> = _amoledBlack.asStateFlow()
+
+    fun setAmoledBlack(on: Boolean) {
+        _amoledBlack.value = on
+        prefs.edit().putBoolean(KEY_AMOLED_BLACK, on).apply()
     }
 
     fun setSort(sort: EpisodeSort) {
@@ -529,10 +617,17 @@ class Settings(context: Context) {
         const val KEY_GLASS_LIQUID = "glass_liquid"
         const val KEY_DYNAMIC = "dynamic_color"
         const val KEY_NEW_EPISODES = "new_episode_notifications"
+        const val KEY_QUIET_FEEDS = "quiet_feeds"
         const val KEY_SKIP_SILENCE = "skip_silence"
         const val KEY_VOICE_BOOST = "voice_boost"
         const val KEY_SKIP_ADS = "skip_ads"
         const val KEY_SKIP_ADS_PRINTS = "skip_ads_prints"
+        const val KEY_SKIP_INTROS = "skip_intros"
+        const val KEY_STORE_REGION = "store_region"
+        const val KEY_HAPTICS = "haptics"
+        const val KEY_HAPTIC_STRENGTH = "haptic_strength"
+        const val KEY_TRANSCRIPT_SERVICE = "transcript_service"
+        const val KEY_TRANSCRIPT_SERVICE_AT = "transcript_service_at"
         const val KEY_DISCOVER_HIDDEN_INFO = "discover_hidden_info"
         const val KEY_DISCOVER_HIDDEN = "discover_hidden"
         const val KEY_EPISODE_ORDER = "episode_order"
@@ -549,6 +644,7 @@ class Settings(context: Context) {
         const val KEY_CUSTOM_ON = "custom_color_on"
         const val KEY_CUSTOM_COLOR = "custom_color"
         const val KEY_ADAPTIVE_BAR = "adaptive_tab_bar"
+        const val KEY_AMOLED_BLACK = "amoled_black"
         /** The picker's starting point: GlassCast's purple. */
         const val DEFAULT_CUSTOM = 0xFFAF52DE.toInt()
         const val KEY_HIDE_PLAYED = "hide_played_latest"
@@ -567,3 +663,6 @@ class Settings(context: Context) {
 
 /** A show marked Not interested, as Settings lists it. */
 data class HiddenShow(val title: String, val artworkUrl: String)
+
+/** Settings › Appearance › Haptics' strength (2.6.5). */
+enum class HapticStrength { SOFT, MEDIUM, STRONG }

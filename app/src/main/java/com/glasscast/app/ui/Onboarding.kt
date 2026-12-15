@@ -49,6 +49,7 @@ import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.outlined.FileOpen
 import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Subtitles
 import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -63,6 +64,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -97,7 +99,7 @@ import com.glasscast.app.ui.seaglass.coverPool
 import com.glasscast.app.ui.seaglass.seaGlass
 
 /**
- * The first run (2.3): eight short pages for someone who has just installed
+ * The first run (2.3): nine short pages for someone who has just installed
  * GlassCast, answering what new listeners kept asking. Where do my shows
  * come from (search, or an OPML file from the app they're leaving). Which
  * look (Original, Sea Glass or Glass, picked right there, and the rest of
@@ -240,6 +242,7 @@ fun Onboarding(
                             4 -> SwipePicture(accent, ink)
                             5 -> MenuPicture(accent, ink)
                             6 -> SkipAdsPicture(accent, ink)
+                            TRANSCRIPT_PAGE -> TranscriptPicture(accent, ink)
                             else -> EverywherePicture(accent, ink)
                         }
                     }
@@ -281,7 +284,7 @@ fun Onboarding(
                                             .padding(start = 18.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text(tr("Dynamic color"), style = MaterialTheme.typography.titleSmall, color = ink)
+                                        Text(tr("Dynamic Color"), style = MaterialTheme.typography.titleSmall, color = ink)
                                         Spacer(Modifier.width(12.dp))
                                         AppSwitch(checked = dynamicOn, onCheckedChange = { app.settings.setDynamicColor(it) })
                                     }
@@ -300,12 +303,17 @@ fun Onboarding(
                                             .padding(start = 18.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text(tr("Skip ads"), style = MaterialTheme.typography.titleSmall, color = ink)
+                                        Text(tr("Skip Ads"), style = MaterialTheme.typography.titleSmall, color = ink)
                                         Spacer(Modifier.width(12.dp))
                                         AppSwitch(checked = on, onCheckedChange = { app.settings.setSkipAds(it) })
                                     }
                                 }
-                                7 -> if (GOOGLE_SIGN_IN) SignInButton()
+                                TRANSCRIPT_PAGE -> {
+                                    var setup by remember { mutableStateOf(false) }
+                                    SoftButton(Icons.Outlined.Subtitles, tr("Add a Key")) { setup = true }
+                                    if (setup) TranscriptSetupSheet(onDismiss = { setup = false }, onReady = { setup = false })
+                                }
+                                EVERYWHERE_PAGE -> if (GOOGLE_SIGN_IN) SignInButton()
                             }
                         }
                     }
@@ -361,21 +369,25 @@ fun Onboarding(
     }
 }
 
-private const val PAGES = 8
+private const val PAGES = 9
 // Shows first, right after the welcome (Jonathan, 2.4): it's what everyone
 // arrives needing.
 private const val SHOWS_PAGE = 1
 private const val LOOK_PAGE = 2
 private const val COLOR_PAGE = 3
+// Read along (2.5), after Skip ads: the two things a transcript is for.
+private const val TRANSCRIPT_PAGE = 7
+private const val EVERYWHERE_PAGE = 8
 
 private fun pageTitle(page: Int): String = when (page) {
     0 -> tr("Welcome to GlassCast")
     SHOWS_PAGE -> tr("Bring your shows")
     LOOK_PAGE -> tr("Pick a look")
-    COLOR_PAGE -> tr("Dynamic color")
+    COLOR_PAGE -> tr("Dynamic Color")
     4 -> tr("Swipe an episode")
     5 -> tr("Tap the ⋯")
-    6 -> tr("Skip ads")
+    6 -> tr("Skip Ads")
+    TRANSCRIPT_PAGE -> tr("Read along")
     else -> tr("On every screen you own")
 }
 
@@ -387,6 +399,7 @@ private fun pageLine(page: Int): String = when (page) {
     4 -> tr("Left adds it to Up Next. Right marks it played.")
     5 -> tr("Every episode, show and cover has one. Tap it, or hold the thing itself, and everything you can do with it is right there.")
     6 -> tr("GlassCast learns the ads that repeat across your downloads and skips them. It all happens on your phone.")
+    TRANSCRIPT_PAGE -> tr("Every word lights up as it's said, and a tap on any line plays from there. Make a transcript with your own key and it's shared, so the next listener gets it free.")
     else -> tr("Sign in with Google and your shows, progress and history follow you to your other phones and your TV.")
 }
 
@@ -855,6 +868,76 @@ private fun SkipAdsPicture(accent: Color, ink: Color) {
             drawRoundRect(accent, Offset(0f, y - stroke / 2f), Size(size.width * head, stroke), r)
             drawCircle(accent, radius = 9.dp.toPx(), center = Offset(size.width * head, y))
             drawCircle(Color.White, radius = 4.dp.toPx(), center = Offset(size.width * head, y))
+        }
+    }
+}
+
+/**
+ * A few lines of a transcript reading along: the line being said lights word
+ * by word, then the lines move up and the next one starts, as in the player.
+ */
+@Composable
+private fun TranscriptPicture(accent: Color, ink: Color) {
+    val lines = listOf(
+        tr("Welcome back to the show."),
+        tr("Today we're talking about"),
+        tr("the best podcast app on Android."),
+        tr("Let's get into it.")
+    )
+    val t = rememberInfiniteTransition(label = "readAlong")
+    // Each line takes 2.4 s: 1.9 s lighting up, 0.5 s moving on.
+    val run by t.animateFloat(0f, lines.size.toFloat(), infiniteRepeatable(tween(2400 * lines.size, easing = LinearEasing)), label = "run")
+    val index = run.toInt().coerceIn(0, lines.size - 1)
+    val within = run - index
+    val lit = (within / 0.79f).coerceIn(0f, 1f)
+    val move = ((within - 0.79f) / 0.21f).coerceIn(0f, 1f)
+    val glide = FastOutSlowInEasing.transform(move)
+    val rowHeight = 40.dp
+    val style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold, fontSize = 21.sp, lineHeight = 26.sp)
+    Box(
+        Modifier
+            .size(width = 312.dp, height = 190.dp)
+            .clip(RoundedCornerShape(26.dp))
+            .background(ink.copy(alpha = 0.06f))
+            .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+            .drawWithContent {
+                drawContent()
+                drawRect(
+                    Brush.verticalGradient(0f to Color.Transparent, 0.22f to Color.Black, 0.78f to Color.Black, 1f to Color.Transparent),
+                    blendMode = androidx.compose.ui.graphics.BlendMode.DstIn
+                )
+            }
+            .padding(horizontal = 22.dp)
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .graphicsLayer { translationY = (rowHeight * 1.6f - rowHeight * (index + glide)).toPx() + 12.dp.toPx() }
+        ) {
+            // The lines twice over, so the loop comes round without a jump.
+            (lines + lines).forEachIndexed { i, line ->
+                val current = i == index
+                val said = i < index
+                Box(Modifier.height(rowHeight), contentAlignment = Alignment.CenterStart) {
+                    Text(line, style = style, color = ink.copy(alpha = if (said) 0.28f else 0.36f), maxLines = 1, softWrap = false)
+                    if (current) {
+                        Text(
+                            line,
+                            style = style,
+                            color = ink,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.drawWithContent {
+                                clipRect(right = size.width * lit) { this@drawWithContent.drawContent() }
+                            }
+                        )
+                    }
+                }
+            }
+        }
+        // The transcript mark, small, in the accent.
+        Box(Modifier.align(Alignment.TopEnd).padding(top = 14.dp)) {
+            TranscriptGlyph(tint = accent, size = 22.dp, contentDescription = null)
         }
     }
 }
