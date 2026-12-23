@@ -8,19 +8,14 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.graphics.luminance
 
 /*
- * Liquid Glass, the third look (2.0): the app laid out and colored the way
- * Apple's own apps are, set in Inter, with the chrome that floats over the
- * pages (the tab bar, the search button, the mini player) made of refracting
- * glass (LiquidLens). Everything that changes for it asks LocalLiquid, which
- * is null in the other two looks.
- *
- * The colors are Apple's system ones: white pages and gray grouped cards by
- * day, black pages and charcoal cards at night, labels at full and secondary
- * strength, and the hairline separator.
+ * Material Glass, the third look (the code still calls it Liquid, the name
+ * its setting is saved under): Material 3's shapes and type, in colors built
+ * from the cover (MaterialTones), with everything that floats made of
+ * refracting glass that melts together as it moves (Melt). It follows light
+ * and dark everywhere, the player included. What changes for it asks
+ * LocalLiquid, which is null in the other two looks.
  */
 @Immutable
 class LiquidTokens(
@@ -36,8 +31,14 @@ class LiquidTokens(
     val separator: Color,
     /** The faint fill of a track, a segmented control, an inactive capsule. */
     val fill: Color,
-    val accent: Color
-)
+    val accent: Color,
+    /** The Material colors all of these come from. */
+    val tones: GlassTones,
+    /** The same color's, the other way round: for a bar over a page that's dark in a light app. */
+    val flipped: GlassTones
+) {
+    fun tones(dark: Boolean) = if (dark == this.dark) tones else flipped
+}
 
 /** Null unless Liquid Glass is the look. */
 val LocalLiquid = staticCompositionLocalOf<LiquidTokens?> { null }
@@ -46,115 +47,69 @@ val LocalLiquid = staticCompositionLocalOf<LiquidTokens?> { null }
 val liquid: LiquidTokens?
     @Composable @ReadOnlyComposable get() = LocalLiquid.current
 
-fun liquidTokens(dark: Boolean, accent: Color): LiquidTokens = if (!dark) {
-    LiquidTokens(
-        dark = false,
-        ground = Color.White,
-        grouped = Color(0xFFF2F2F7),
-        card = Color.White,
-        ink = Color.Black,
-        secondary = Color(0xFF8A8A8E),
-        tertiary = Color(0xFFC4C4C7),
-        separator = Color(0xFFC6C6C8),
-        fill = Color(0xFF787880).copy(alpha = 0.12f),
-        accent = accent
-    )
-} else {
-    LiquidTokens(
-        dark = true,
-        ground = Color.Black,
-        grouped = Color.Black,
-        card = Color(0xFF1C1C1E),
-        ink = Color.White,
-        secondary = Color(0xFF8D8D93),
-        tertiary = Color(0xFF48484A),
-        separator = Color(0xFF38383A),
-        fill = Color(0xFF787880).copy(alpha = 0.24f),
-        accent = accent
+fun liquidTokens(dark: Boolean, accent: Color, black: Boolean = false): LiquidTokens =
+    liquidTokens(glassTones(accent, dark, black), glassTones(accent, !dark, black))
+
+/** A cover's own (its show's page, the player): see [coverTones]. */
+fun coverTokens(dark: Boolean, accent: Color, foot: Color, player: Boolean = false): LiquidTokens =
+    liquidTokens(coverTones(accent, foot, dark, player), coverTones(accent, foot, !dark, player))
+
+/** For what's set on a pane of glass (SheetPanel) rather than on a page: see [onPane]. */
+fun paneTokens(t: GlassTones, flipped: GlassTones): LiquidTokens = liquidTokens(t.onPane(), flipped)
+
+private fun liquidTokens(t: GlassTones, flipped: GlassTones): LiquidTokens {
+    return LiquidTokens(
+        dark = t.dark,
+        ground = t.surface,
+        grouped = t.surface,
+        card = t.card,
+        ink = t.onSurface,
+        secondary = t.onSurfaceVariant,
+        tertiary = t.onSurfaceVariant.copy(alpha = 0.6f),
+        separator = t.outline.copy(alpha = 0.7f),
+        fill = t.onSurface.copy(alpha = 0.09f),
+        accent = t.primary,
+        tones = t,
+        flipped = flipped
     )
 }
 
-/** Every role named (lesson 2 in Theme.kt), from the tokens. */
-fun liquidScheme(t: LiquidTokens): ColorScheme {
-    val onAccent = if (t.accent.luminance() > 0.62f) Color(0xFF101014) else Color.White
-    val accentSoft = t.accent.copy(alpha = if (t.dark) 0.24f else 0.14f).compositeOver(t.card)
-    return if (!t.dark) {
-        lightColorScheme(
-            primary = t.accent,
-            onPrimary = onAccent,
-            primaryContainer = accentSoft,
-            onPrimaryContainer = t.ink,
-            inversePrimary = t.accent,
-            secondary = t.secondary,
-            onSecondary = Color.White,
-            secondaryContainer = t.grouped,
-            onSecondaryContainer = t.ink,
-            tertiary = t.accent,
-            onTertiary = onAccent,
-            tertiaryContainer = t.grouped,
-            onTertiaryContainer = t.ink,
-            background = t.ground,
-            onBackground = t.ink,
-            surface = t.ground,
-            onSurface = t.ink,
-            surfaceVariant = t.grouped,
-            onSurfaceVariant = t.secondary,
-            surfaceTint = t.accent,
-            surfaceContainerLowest = Color.White,
-            surfaceContainerLow = Color(0xFFF9F9FB),
-            surfaceContainer = t.grouped,
-            surfaceContainerHigh = t.grouped,
-            surfaceContainerHighest = Color(0xFFE5E5EA),
-            surfaceBright = Color.White,
-            surfaceDim = Color(0xFFE5E5EA),
-            inverseSurface = Color(0xFF1C1C1E),
-            inverseOnSurface = Color.White,
-            error = Color(0xFFFF3B30),
-            onError = Color.White,
-            errorContainer = Color(0xFFFFE1DE),
-            onErrorContainer = Color(0xFF410002),
-            outline = t.separator,
-            outlineVariant = Color(0xFFE5E5EA),
-            scrim = Color.Black
-        )
-    } else {
-        darkColorScheme(
-            primary = t.accent,
-            onPrimary = onAccent,
-            primaryContainer = accentSoft,
-            onPrimaryContainer = t.ink,
-            inversePrimary = t.accent,
-            secondary = t.secondary,
-            onSecondary = Color.Black,
-            secondaryContainer = t.card,
-            onSecondaryContainer = t.ink,
-            tertiary = t.accent,
-            onTertiary = onAccent,
-            tertiaryContainer = t.card,
-            onTertiaryContainer = t.ink,
-            background = t.ground,
-            onBackground = t.ink,
-            surface = t.ground,
-            onSurface = t.ink,
-            surfaceVariant = t.card,
-            onSurfaceVariant = t.secondary,
-            surfaceTint = t.accent,
-            surfaceContainerLowest = Color.Black,
-            surfaceContainerLow = Color(0xFF0E0E10),
-            surfaceContainer = t.card,
-            surfaceContainerHigh = t.card,
-            surfaceContainerHighest = Color(0xFF2C2C2E),
-            surfaceBright = Color(0xFF2C2C2E),
-            surfaceDim = Color.Black,
-            inverseSurface = Color(0xFFF2F2F7),
-            inverseOnSurface = Color.Black,
-            error = Color(0xFFFF453A),
-            onError = Color.Black,
-            errorContainer = Color(0xFF3B0F0C),
-            onErrorContainer = Color(0xFFFFDAD5),
-            outline = t.separator,
-            outlineVariant = Color(0xFF2C2C2E),
-            scrim = Color.Black
-        )
-    }
+/** Every role named (lesson 2 in Theme.kt), from the tones. */
+fun liquidScheme(tokens: LiquidTokens): ColorScheme {
+    val t = tokens.tones
+    val base = if (t.dark) darkColorScheme() else lightColorScheme()
+    return base.copy(
+        primary = t.primary,
+        onPrimary = t.onPrimary,
+        primaryContainer = t.container,
+        onPrimaryContainer = t.onContainer,
+        inversePrimary = tokens.flipped.primary,
+        secondary = t.primary,
+        onSecondary = t.onPrimary,
+        secondaryContainer = t.cardHigh,
+        onSecondaryContainer = t.onSurface,
+        tertiary = t.primary,
+        onTertiary = t.onPrimary,
+        tertiaryContainer = t.container,
+        onTertiaryContainer = t.onContainer,
+        background = t.surface,
+        onBackground = t.onSurface,
+        surface = t.surface,
+        onSurface = t.onSurface,
+        surfaceVariant = t.cardHigh,
+        onSurfaceVariant = t.onSurfaceVariant,
+        surfaceTint = t.primary,
+        surfaceContainerLowest = t.surface,
+        surfaceContainerLow = t.surfaceLow,
+        surfaceContainer = t.card,
+        surfaceContainerHigh = t.card,
+        surfaceContainerHighest = t.cardHigh,
+        surfaceBright = if (t.dark) t.cardHigh else t.surface,
+        surfaceDim = if (t.dark) t.surface else t.cardHigh,
+        inverseSurface = tokens.flipped.card,
+        inverseOnSurface = tokens.flipped.onSurface,
+        outline = t.outline,
+        outlineVariant = t.outline.copy(alpha = 0.6f),
+        scrim = Color.Black
+    )
 }

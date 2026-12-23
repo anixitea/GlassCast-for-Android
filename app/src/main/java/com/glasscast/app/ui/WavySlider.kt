@@ -86,8 +86,15 @@ fun WavySlider(
     /** The Glass look: a still rod of glass that swells under the finger, instead of the wave. */
     glassLine: Boolean = false,
     /** Swells the rod as if held: the TV's, while it's focused. */
-    held: Boolean = false
+    held: Boolean = false,
+    /**
+     * Waiting for the audio: a piece of the wave snakes along the line, over
+     * and over, until there's something to play. It took the place of a ring
+     * turning inside the play button.
+     */
+    loading: Boolean = false
 ) {
+    val waiting by animateFloatAsState(if (loading) 1f else 0f, androidx.compose.animation.core.tween(if (loading) 260 else 200), label = "waveLoading")
     val bead = remember { com.glasscast.app.ui.seaglass.GlassPainter(com.glasscast.app.ui.seaglass.GlassRecipe.Pebble, seed = 4) }
     var dragging by remember { mutableStateOf(false) }
     var local by remember { mutableStateOf(0f) }
@@ -108,7 +115,7 @@ fun WavySlider(
      * something playing isn't redrawn 144 times a second for a slow wave;
      * the full player leaves it uncapped.
      */
-    val clock = rememberFrameClock(running = playing, fps = frameRate)
+    val clock = rememberFrameClock(running = playing || loading || waiting > 0f, fps = if (loading) 0 else frameRate)
     // The glass rod's swell while it's held: quick to grow, softer to settle.
     val swell by animateFloatAsState(
         targetValue = if ((dragging || held) && glassLine) 1f else 0f,
@@ -163,6 +170,33 @@ fun WavySlider(
         val w = size.width
         val cy = size.height / 2f
         val stroke = strokeWidth.toPx()
+        if (waiting > 0f) {
+            val calm = 1f - waiting
+            drawLine(color.copy(alpha = 0.26f * waiting), Offset(stroke / 2f, cy), Offset(w - stroke / 2f, cy), stroke, StrokeCap.Round)
+            val rise = amplitude.toPx() * waiting
+            val kk = (2 * PI / wavelength.toPx()).toFloat()
+            val slide = ((clock.value % 0.9f) / 0.9f) * (2f * PI.toFloat())
+            // Out at one end as it goes in at the other, stretching as it runs.
+            val at = (clock.value % 1.7f) / 1.7f
+            fun ease(v: Float) = v.coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
+            for (shift in listOf(0f, 0.5f)) {
+                val u = (at + shift) % 1f
+                val tail = w * ease(u * 1.35f - 0.35f)
+                val nose = w * ease(u * 1.35f)
+                if (nose - tail < stroke) continue
+                val snake = Path()
+                var x = tail
+                val near = wavelength.toPx() * 0.4f
+                fun lift(p: Float) = rise * minOf(1f, (p - tail) / near, (nose - p) / near).coerceAtLeast(0f)
+                snake.moveTo(x.coerceIn(stroke / 2f, w - stroke / 2f), cy)
+                while (x < nose) {
+                    x = (x + 2f).coerceAtMost(nose)
+                    snake.lineTo(x.coerceIn(stroke / 2f, w - stroke / 2f), cy + lift(x) * sin(kk * x - slide))
+                }
+                drawPath(snake, color.copy(alpha = color.alpha * waiting), style = Stroke(width = stroke, cap = StrokeCap.Round))
+            }
+            if (calm <= 0.02f) return@Canvas
+        }
         val phase = ((clock.value % 1.4f) / 1.4f) * (2f * PI.toFloat())
         val a = amplitude.toPx() * amp * (if (voice != null) 0.3f + 0.7f * voice() else 1f)
         val k = (2 * PI / wavelength.toPx()).toFloat()

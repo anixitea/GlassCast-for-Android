@@ -305,9 +305,26 @@ class Transcripts(private val app: GlassCastApp) {
     }
 
     /** Starts transcribing [episode] with the chosen service, unless it already is. */
+    /** When each transcription under way was asked for, for [expected]. */
+    private val startedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /**
+     * About how far along a transcription is, 0 to 1. The services don't say,
+     * so it's reckoned from how long the episode is and how long it's been:
+     * quick at first, slower toward the end, and never full until it's done.
+     */
+    fun expected(episode: Episode): Float {
+        val since = startedAt[keyFor(episode)] ?: return 0f
+        val minutes = (if (episode.durationMs > 0) episode.durationMs else 2_700_000L) / 60_000f
+        val about = 14_000f + minutes * 700f
+        val t = (System.currentTimeMillis() - since).coerceAtLeast(0L) / about
+        return 0.94f * (1f - kotlin.math.exp(-1.9f * t))
+    }
+
     fun transcribe(episode: Episode) {
         val key = keyFor(episode)
         if (_jobs.value[key] == TranscriptJob.Working) return
+        startedAt[key] = System.currentTimeMillis()
         _jobs.update { it + (key to TranscriptJob.Working) }
         val feed = app.feedStore.feeds.value.firstOrNull { it.url == episode.feedUrl }
         TranscribeWorker.enqueue(
@@ -340,6 +357,7 @@ class Transcripts(private val app: GlassCastApp) {
     /** The work itself, from TranscribeWorker. Never throws but to cancel. */
     internal suspend fun run(request: TranscribeWorker.Request) {
         val key = request.key
+        startedAt.putIfAbsent(key, System.currentTimeMillis())
         _jobs.update { it + (key to TranscriptJob.Working) }
         try {
             // Someone may have shared it since this was asked for; then there's nothing to pay for.

@@ -81,7 +81,7 @@ Hide played || 재생한 항목 숨기기 || Gespieltes ausblenden || Ocultar re
  · UPDATED {0} ||  · {0} 업데이트 ||  · AKTUALISIERT {0} ||  · ACTUALIZADO {0} ||  · BIJGEWERKT {0}
 {0} · {1} episodes || {0} · 에피소드 {1}개 || {0} · {1} Folgen || {0} · {1} episodios || {0} · {1} afleveringen
 EPISODES || 에피소드 || FOLGEN || EPISODIOS || AFLEVERINGEN
-PAUSED || 일시정지됨 || PAUSIERT || EN PAUSA || GEPAUZEERD
+Paused || 일시정지됨 || Pausiert || En pausa || Gepauzeerd
 Today || 오늘 || Heute || Hoy || Vandaag
 Yesterday || 어제 || Gestern || Ayer || Gisteren
 Newest first || 최신순 || Neueste zuerst || Más recientes primero || Nieuwste eerst
@@ -127,9 +127,13 @@ Nothing found. A feed URL always works. || 검색 결과가 없습니다. 피드
 Looking for a show by name? Use the Search tab. || 이름으로 프로그램을 찾나요? 검색 탭을 사용하세요. || Suchst du eine Sendung? Nutze den Tab „Suchen“. || ¿Buscas un programa por nombre? Usa la pestaña Buscar. || Zoek je een programma op naam? Gebruik het tabblad Zoeken.
 Search library || 보관함 검색 || Mediathek durchsuchen || Buscar en la biblioteca || Bibliotheek doorzoeken
 Search your library || 보관함 검색 || Mediathek durchsuchen || Buscar en tu biblioteca || Zoek in je bibliotheek
-Your shows and episodes || 내 프로그램과 에피소드 || Deine Sendungen und Folgen || Tus programas y episodios || Je programma's en afleveringen
-Type to filter the shows and episodes you already have. || 입력해서 보관함의 프로그램과 에피소드를 걸러 보세요. || Tippe, um deine Sendungen und Folgen zu filtern. || Escribe para filtrar tus programas y episodios. || Typ om je programma's en afleveringen te filteren.
-Nothing in your library matches. The Search tab looks further afield. || 보관함에 일치하는 항목이 없습니다. 검색 탭에서 더 찾아보세요. || Nichts in deiner Mediathek passt. „Suchen“ sucht weiter. || Nada coincide en tu biblioteca. Buscar llega más lejos. || Niets in je bibliotheek komt overeen. Zoeken kijkt verder.
+Recently Played || 최근에 재생한 프로그램 || Zuletzt gespielt || Reproducidos recientemente || Recent afgespeeld
+Shows || 프로그램 || Sendungen || Programas || Programma's
+Nothing in your library matches || 보관함에 일치하는 항목이 없습니다 || Nichts in deiner Mediathek passt || Nada coincide en tu biblioteca || Niets in je bibliotheek komt overeen
+Search all podcasts || 모든 팟캐스트에서 검색 || Alle Podcasts durchsuchen || Buscar en todos los pódcasts || Alle podcasts doorzoeken
+Nothing yet || 아직 없어요 || Noch nichts || Nada por ahora || Nog niets
+Top Shows || 인기 프로그램 || Top-Sendungen || Más populares || Populairste programma's
+Top in {0} || {0} 인기 프로그램 || Top in {0} || Lo más popular en {0} || Populair in {0}
 Nothing here yet || 아직 아무것도 없습니다 || Noch nichts hier || Aún no hay nada || Nog niets hier
 Add a show || 프로그램 추가 || Sendung hinzufügen || Añadir un programa || Programma toevoegen
 Add by RSS || RSS로 추가 || Per RSS hinzufügen || Añadir por RSS || Toevoegen via RSS
@@ -218,11 +222,10 @@ Cancel download || 다운로드 취소 || Download abbrechen || Cancelar descarg
 Delete download || 다운로드 삭제 || Download löschen || Eliminar descarga || Download verwijderen
 Nothing downloaded yet || 아직 다운로드한 항목이 없습니다 || Noch nichts geladen || Aún no hay descargas || Nog niets gedownload
 Episodes you save to listen offline || 오프라인으로 듣기 위해 저장한 에피소드 || Folgen zum Offline-Hören || Episodios guardados para escuchar sin conexión || Afleveringen om offline te luisteren
-Long-press any episode and choose Download to keep it for when you're offline. || 에피소드를 길게 누르고 다운로드를 선택하면 오프라인에서도 들을 수 있습니다. || Halte eine Folge gedrückt und wähle „Laden“, um sie offline zu hören. || Mantén pulsado un episodio y elige Descargar para escucharlo sin conexión. || Houd een aflevering ingedrukt en kies Downloaden om offline te luisteren.
+Swipe any episode left to keep it for when you're offline. || 에피소드를 왼쪽으로 밀면 오프라인에서도 들을 수 있습니다. || Wische eine Folge nach links, um sie offline zu hören. || Desliza un episodio a la izquierda para escucharlo sin conexión. || Veeg een aflevering naar links om offline te luisteren.
 {0} episode · {1} on this phone || 에피소드 {0}개 · 이 휴대전화에 {1} || {0} Folge · {1} auf diesem Telefon || {0} episodio · {1} en este teléfono || {0} aflevering · {1} op deze telefoon
 {0} episodes · {1} on this phone || 에피소드 {0}개 · 이 휴대전화에 {1} || {0} Folgen · {1} auf diesem Telefon || {0} episodios · {1} en este teléfono || {0} afleveringen · {1} op deze telefoon
-Swipe any episode left to add it here, or long-press it to play it next. || 에피소드를 왼쪽으로 밀면 여기에 추가되고, 길게 누르면 다음에 재생됩니다. || Wische eine Folge nach links, um sie hier einzureihen, oder halte sie gedrückt. || Desliza un episodio a la izquierda para añadirlo aquí, o mantenlo pulsado. || Veeg een aflevering naar links om hem hier toe te voegen, of houd hem ingedrukt.
-Swipe any episode left to add it here. || 에피소드를 왼쪽으로 밀면 여기에 추가됩니다. || Wische eine Folge nach links, um sie hier einzureihen. || Desliza un episodio a la izquierda para añadirlo aquí. || Veeg een aflevering naar links om hem hier toe te voegen.
+Tap ⋯ on any episode to add it here. || 에피소드의 ⋯를 눌러 여기에 추가하세요. || Tippe bei einer Folge auf ⋯, um sie hier einzureihen. || Toca ⋯ en un episodio para añadirlo aquí. || Tik bij een aflevering op ⋯ om hem hier toe te voegen.
 Remove || 삭제 || Entfernen || Quitar || Verwijderen
 Clear || 모두 지우기 || Leeren || Borrar || Wissen
 Cancel || 취소 || Abbrechen || Cancelar || Annuleren
@@ -252,7 +255,6 @@ GlassCast {0} is out. You have {1}. || GlassCast {0} 출시. 현재 버전은 {1
 You have {0} || 현재 버전 {0} || Du hast {0} || Tienes {0} || Je hebt {0}
 Add shows from the Search tab, or import an OPML file from the phone app. || 검색 탭에서 프로그램을 추가하거나 휴대전화 앱에서 OPML 파일을 가져오세요. || Füge Sendungen über „Suchen“ hinzu oder importiere OPML aus der Handy-App. || Añade programas desde Buscar o importa un OPML desde la app del teléfono. || Voeg programma's toe via Zoeken of importeer OPML uit de telefoon-app.
 Paste an RSS feed URL to add your first show. Directory search arrives in the next build. || RSS 피드 URL을 붙여 넣어 첫 프로그램을 추가하세요. || Füge eine RSS-Feed-URL ein, um deine erste Sendung hinzuzufügen. || Pega la URL de un feed RSS para añadir tu primer programa. || Plak een RSS-feed-URL om je eerste programma toe te voegen.
-NOW PLAYING || 지금 재생 중 || LÄUFT GERADE || REPRODUCIENDO || SPEELT NU AF
 Removed from recommendations || 추천에서 제외됨 || Aus den Empfehlungen entfernt || Quitado de las recomendaciones || Uit aanbevelingen verwijderd
 Skip Ads || 광고 건너뛰기 || Werbung überspringen || Saltar anuncios || Advertenties overslaan
 Skip Intros & Outros || 인트로·아웃트로 건너뛰기 || Intros & Outros überspringen || Omitir intros y outros || Intro's en outro's overslaan
@@ -336,7 +338,7 @@ Move || 이동 || Verschieben || Mover || Verplaatsen
 Glass || 글라스 || Glas || Cristal || Glas
 Frosted || 프로스티드 || Matt || Esmerilado || Mat
 Liquid || 리퀴드 || Liquid || Líquido || Liquid
-App icon || 앱 아이콘 || App-Symbol || Icono de la app || App-icoon
+App Icon || 앱 아이콘 || App-Symbol || Icono de la app || App-icoon
 Midnight || 미드나잇 || Mitternacht || Medianoche || Middernacht
 Paper || 페이퍼 || Papier || Papel || Papier
 Pebble || 조약돌 || Kiesel || Guijarro || Kiezel
@@ -398,6 +400,20 @@ No downloaded episodes || 다운로드한 에피소드 없음 || Keine geladenen
 Go to show || 프로그램으로 이동 || Zur Sendung || Ir al programa || Naar programma
 Downloaded only || 다운로드한 항목만 || Nur geladene || Solo descargados || Alleen gedownload
 PLAYER || 플레이어 || PLAYER || REPRODUCTOR || SPELER
+Bloom || 블룸 || Blüte || Flor || Bloei
+Lilac || 라일락 || Flieder || Lila || Lila
+Ocean || 오션 || Ozean || Océano || Oceaan
+Ember || 엠버 || Glut || Brasa || Gloed
+Emerald || 에메랄드 || Smaragd || Esmeralda || Smaragd
+Graphite || 그래파이트 || Graphit || Grafito || Grafiet
+Night || 나이트 || Nacht || Noche || Nacht
+Simple Player || 심플 플레이어 || Einfacher Player || Reproductor sencillo || Eenvoudige speler
+Simple Menu || 심플 메뉴 || Einfaches Menü || Menú sencillo || Eenvoudig menu
+Material Glass || 머티리얼 글라스 || Material Glass || Material Glass || Material Glass
+Material || 머티리얼 || Material || Material || Material
+Find Shows || 프로그램 찾기 || Sendungen finden || Buscar programas || Shows zoeken
+Add shows || 프로그램 추가 || Sendungen hinzufügen || Añadir programas || Shows toevoegen
+Close || 닫기 || Schließen || Cerrar || Sluiten
 Wave Line || 물결 진행선 || Wellenlinie || Línea ondulada || Golflijn
 Full-Screen Cover || 전체 화면 커버 || Cover im Vollbild || Portada a pantalla completa || Omslag op volledig scherm
 DOWNLOADS || 다운로드 || DOWNLOADS || DESCARGAS || DOWNLOADS
@@ -431,11 +447,9 @@ Find shows || 프로그램 찾기 || Sendungen finden || Buscar programas || Pro
 Import OPML || OPML 가져오기 || OPML importieren || Importar OPML || OPML importeren
 Welcome to GlassCast || GlassCast에 오신 것을 환영합니다 || Willkommen bei GlassCast || Te damos la bienvenida a GlassCast || Welkom bij GlassCast
 Bring your shows || 프로그램 가져오기 || Bring deine Sendungen mit || Trae tus programas || Neem je programma's mee
-Swipe, hold, ⋯ || 밀기, 길게 누르기, ⋯ || Wischen, halten, ⋯ || Desliza, mantén, ⋯ || Vegen, vasthouden, ⋯
 On every screen you own || 가진 모든 화면에서 || Auf all deinen Bildschirmen || En todas tus pantallas || Op al je schermen
 Podcasts that look and feel as good as they sound. || 듣는 만큼 보기에도 좋은 팟캐스트. || Podcasts, die so gut aussehen, wie sie klingen. || Pódcasts que se ven tan bien como suenan. || Podcasts die er net zo goed uitzien als ze klinken.
 Search for any show, or bring everything from your old app with an OPML file. || 원하는 프로그램을 검색하거나, 쓰던 앱에서 OPML 파일로 전부 가져오세요. || Such nach jeder Sendung oder bring alles aus deiner alten App mit einer OPML-Datei mit. || Busca cualquier programa o trae todo desde tu app anterior con un archivo OPML. || Zoek een programma, of neem alles mee uit je oude app met een OPML-bestand.
-Swipe an episode left for Up Next, right to mark it played. Tap ⋯ or hold it for the rest. || 에피소드를 왼쪽으로 밀면 다음 재생에, 오른쪽으로 밀면 재생함으로 표시됩니다. 나머지는 ⋯를 누르거나 길게 누르세요. || Wisch eine Folge nach links für „Als Nächstes“, nach rechts, um sie als gespielt zu markieren. Für alles andere tippe auf ⋯ oder halte sie. || Desliza un episodio a la izquierda para A continuación y a la derecha para marcarlo como reproducido. Para lo demás, toca ⋯ o mantenlo pulsado. || Veeg een aflevering naar links voor Hierna, naar rechts om hem als afgespeeld te markeren. Tik op ⋯ of houd hem vast voor de rest.
 GlassCast learns the ads that repeat across your downloads and skips them. It all happens on your phone. || GlassCast는 다운로드한 에피소드에서 반복되는 광고를 익혀 건너뜁니다. 모든 것은 휴대폰 안에서 이뤄집니다. || GlassCast lernt die Werbung, die sich in deinen Downloads wiederholt, und überspringt sie. Alles passiert auf deinem Handy. || GlassCast aprende los anuncios que se repiten en tus descargas y los salta. Todo ocurre en tu teléfono. || GlassCast leert de advertenties die terugkomen in je downloads en slaat ze over. Alles gebeurt op je telefoon.
 Sign in with Google and your shows, progress and history follow you to your other phones and your TV. || Google로 로그인하면 프로그램, 재생 위치, 청취 기록이 다른 휴대폰과 TV에서도 이어집니다. || Melde dich mit Google an, und deine Sendungen, dein Fortschritt und dein Verlauf folgen dir auf deine anderen Handys und deinen Fernseher. || Inicia sesión con Google y tus programas, tu progreso y tu historial te siguen a tus otros teléfonos y a tu tele. || Log in met Google en je programma's, voortgang en geschiedenis gaan mee naar je andere telefoons en je tv.
 Play later || 나중에 재생 || Später abspielen || Reproducir después || Later afspelen
@@ -446,7 +460,7 @@ Bookmark || 북마크 || Lesezeichen || Marcador || Bladwijzer
 Move up || 위로 이동 || Nach oben || Subir || Omhoog
 Move down || 아래로 이동 || Nach unten || Bajar || Omlaag
 Swipe an episode || 에피소드를 밀어 보세요 || Wisch eine Folge || Desliza un episodio || Veeg een aflevering
-Left adds it to Up Next. Right marks it played. || 왼쪽으로 밀면 다음 재생에 추가되고, 오른쪽으로 밀면 재생함으로 표시됩니다. || Nach links kommt sie zu „Als Nächstes“, nach rechts wird sie als gespielt markiert. || A la izquierda va a A continuación; a la derecha se marca como reproducido. || Naar links gaat hij naar Hierna, naar rechts markeer je hem als afgespeeld.
+Left downloads it. Right marks it played. || 왼쪽으로 밀면 다운로드되고, 오른쪽으로 밀면 재생함으로 표시됩니다. || Nach links wird sie geladen, nach rechts als gespielt markiert. || A la izquierda se descarga; a la derecha se marca como reproducido. || Naar links download je hem, naar rechts markeer je hem als afgespeeld.
 Tap the ⋯ || ⋯를 눌러 보세요 || Tippe auf ⋯ || Toca el ⋯ || Tik op ⋯
 Every episode, show and cover has one. Tap it, or hold the thing itself, and everything you can do with it is right there. || 모든 에피소드와 프로그램, 커버에 하나씩 있어요. 누르거나 그 항목을 길게 누르면 할 수 있는 모든 것이 바로 나타납니다. || Jede Folge, jede Sendung und jedes Cover hat eins. Tippe darauf oder halte das Element selbst, und alles, was du damit tun kannst, ist direkt da. || Cada episodio, programa y portada tiene uno. Tócalo, o mantén pulsado el elemento, y todo lo que puedes hacer con él está ahí. || Elke aflevering, show en cover heeft er een. Tik erop, of houd het ding zelf vast, en alles wat je ermee kunt doen staat klaar.
 Pick a look || 룩 고르기 || Wähle einen Look || Elige un estilo || Kies een stijl
@@ -512,10 +526,9 @@ Speed || 속도 || Geschwindigkeit || Velocidad || Snelheid
 Start || 시작 || Starten || Iniciar || Starten
 End of Episode || 에피소드 끝 || Ende der Folge || Final del episodio || Einde van aflevering
 All Shows || 모든 프로그램 || Alle Sendungen || Todos los programas || Alle shows
-Notify New Episodes || 새 에피소드 알림 || Bei neuen Folgen benachrichtigen || Avisar de nuevos episodios || Melden bij nieuwe afleveringen
 Your key is only sent to the service you choose, and to your Google Drive with your library if you're signed in. || 키는 선택한 서비스에만 전송되며, 로그인한 경우 보관함과 함께 내 Google 드라이브에 저장돼요. || Dein Schlüssel wird nur an den gewählten Dienst gesendet und, wenn du angemeldet bist, mit deiner Mediathek in dein Google Drive. || Tu clave solo se envía al servicio que elijas y, si has iniciado sesión, a tu Google Drive junto con tu biblioteca. || Je sleutel wordt alleen naar de gekozen dienst gestuurd, en naar je Google Drive met je bibliotheek als je bent ingelogd.
 Podcasts from || 팟캐스트 지역 || Podcasts aus || Pódcasts de || Podcasts uit
-PODCASTS FROM || 팟캐스트 지역 || PODCASTS AUS || PÓDCASTS DE || PODCASTS UIT
+Podcasts From || 팟캐스트 지역 || Podcasts aus || Pódcasts de || Podcasts uit
 Automatic || 자동 || Automatisch || Automático || Automatisch
 ADS & INTROS || 광고·인트로 || WERBUNG & INTROS || ANUNCIOS E INTROS || ADVERTENTIES & INTRO'S
 Check Again || 다시 확인 || Erneut prüfen || Volver a comprobar || Opnieuw controleren
@@ -527,3 +540,68 @@ Strength || 세기 || Stärke || Intensidad || Sterkte
 Soft || 약하게 || Sanft || Suave || Zacht
 Medium || 보통 || Mittel || Media || Gemiddeld
 Strong || 강하게 || Stark || Fuerte || Sterk
+Sound || 사운드 || Ton || Sonido || Geluid
+Player || 플레이어 || Player || Reproductor || Speler
+Sync || 동기화 || Sync || Sincronización || Sync
+Backup || 백업 || Backup || Copia de seguridad || Back-up
+Subscriptions || 구독 || Abos || Suscripciones || Abonnementen
+This Week || 이번 주 || Diese Woche || Esta semana || Deze week
+This Month || 이번 달 || Dieser Monat || Este mes || Deze maand
+This Year || 올해 || Dieses Jahr || Este año || Dit jaar
+Most Played || 가장 많이 들음 || Am meisten gehört || Lo más escuchado || Meest beluisterd
+Golden Hour || 골든 아워 || Goldene Stunde || La hora dorada || Gouden uur
+Last Light on the Pier || 부두의 마지막 빛 || Letztes Licht am Pier || Última luz en el muelle || Laatste licht op de pier
+Side Streets || 골목길 || Seitenstraßen || Calles secundarias || Zijstraten
+The Café With No Sign || 간판 없는 카페 || Das Café ohne Schild || El café sin letrero || Het café zonder naambord
+Night Shift || 야간 근무 || Nachtschicht || Turno de noche || Nachtdienst
+What the Moon Heard || 달이 들은 이야기 || Was der Mond gehört hat || Lo que oyó la luna || Wat de maan hoorde
+Slice of Life || 일상 한 조각 || Ein Stück Leben || Un trozo de vida || Een stukje leven
+Too Many Lemons || 레몬이 너무 많아 || Zu viele Zitronen || Demasiados limones || Te veel citroenen
+Paper Garden || 종이 정원 || Papiergarten || Jardín de papel || Papieren tuin
+Everything in Bloom || 모두 꽃피는 날 || Alles in Blüte || Todo en flor || Alles in bloei
+Pull up the player || 플레이어를 위로 당겨보세요 || Zieh den Player hoch || Desliza el reproductor hacia arriba || Trek de speler omhoog
+Up Next, the transcript, bookmarks, speed and the sleep timer are all underneath. || 다음 재생, 대본, 북마크, 속도, 취침 타이머가 모두 그 아래에 있어요. || Als Nächstes, Transkript, Lesezeichen, Tempo und Sleeptimer sind alle darunter. || A continuación, la transcripción, los marcadores, la velocidad y el temporizador están debajo. || Hierna, het transcript, bladwijzers, snelheid en de slaaptimer zitten er allemaal onder.
+Background || 배경 || Hintergrund || Fondo || Achtergrond
+None || 없음 || Keiner || Ninguno || Geen
+More Backgrounds || 다른 배경 || Weitere Hintergründe || Más fondos || Meer achtergronden
+MORE BACKGROUNDS || 다른 배경 || WEITERE HINTERGRÜNDE || MÁS FONDOS || MEER ACHTERGRONDEN
+Motion || 움직임 || Bewegung || Movimiento || Beweging
+Lemon Grove || 레몬밭 || Zitronenhain || Limonar || Citroengaard
+Peaches || 복숭아 || Pfirsiche || Melocotones || Perziken
+Strawberries || 딸기 || Erdbeeren || Fresas || Aardbeien
+Green Apples || 풋사과 || Grüne Äpfel || Manzanas verdes || Groene appels
+Wildflowers || 들꽃 || Wildblumen || Flores silvestres || Wilde bloemen
+On Air || 온에어 || Auf Sendung || En antena || On air
+Tumbled || 몽돌 || Kieselsteine || Guijarros || Kiezels
+Low Tide || 썰물 || Ebbe || Marea baja || Eb
+Kelp Garden || 해초 정원 || Tanggarten || Jardín de algas || Kelptuin
+Cookies || 쿠키 || Kekse || Galletas || Koekjes
+Dewdrops || 이슬방울 || Tautropfen || Gotas de rocío || Dauwdruppels
+Glass Petals || 유리 꽃잎 || Glasblüten || Pétalos de cristal || Glazen blaadjes
+Weather || 날씨 || Wetter || Tiempo || Weer
+WEATHER || 날씨 || WETTER || TIEMPO || WEER
+Live || 실시간 || Live || En directo || Live
+Clear Sky || 맑음 || Klar || Despejado || Helder
+Sunrise || 일출 || Morgenrot || Amanecer || Morgenrood
+Sunset || 노을 || Abendrot || Atardecer || Avondrood
+Cloudy || 흐림 || Bewölkt || Nublado || Bewolkt
+Rain || 비 || Regen || Lluvia || Regen
+Storm || 뇌우 || Gewitter || Tormenta || Onweer
+Snow || 눈 || Schnee || Nieve || Sneeuw
+Style || 스타일 || Stil || Estilo || Stijl
+Realistic || 실사 || Realistisch || Realista || Realistisch
+Weather Coloring || 날씨 색상 || Wetterfarben || Colores del tiempo || Weerkleuren
+Location || 위치 || Standort || Ubicación || Locatie
+Current Location || 현재 위치 || Aktueller Standort || Ubicación actual || Huidige locatie
+Not set || 설정 안 됨 || Nicht festgelegt || Sin definir || Niet ingesteld
+City || 도시 || Stadt || Ciudad || Stad
+Use My Location || 내 위치 사용 || Meinen Standort verwenden || Usar mi ubicación || Mijn locatie gebruiken
+Couldn't find your location. Type a city instead. || 위치를 찾을 수 없습니다. 도시 이름을 입력하세요. || Dein Standort wurde nicht gefunden. Gib stattdessen eine Stadt ein. || No se encontró tu ubicación. Escribe una ciudad. || Je locatie is niet gevonden. Typ een stad.
+Only the rough area is sent, to about 10 km. || 약 10km 단위의 대략적인 지역만 전송됩니다. || Gesendet wird nur die ungefähre Gegend, auf etwa 10 km. || Solo se envía la zona aproximada, de unos 10 km. || Alleen het globale gebied wordt verstuurd, op ongeveer 10 km.
+Weather data by Open-Meteo.com || 날씨 정보: Open-Meteo.com || Wetterdaten von Open-Meteo.com || Datos meteorológicos de Open-Meteo.com || Weergegevens van Open-Meteo.com
+Night Sky || 밤하늘 || Nachthimmel || Cielo nocturno || Nachthemel
+Set by the weather || 날씨에 따라 자동으로 바뀝니다 || Richtet sich nach dem Wetter || Lo decide el tiempo || Volgt het weer
+Clear your history? || 기록을 지울까요? || Verlauf löschen? || ¿Borrar tu historial? || Geschiedenis wissen?
+Your listening time stays || 청취 시간은 그대로 남습니다 || Deine Hörzeit bleibt erhalten || Tu tiempo de escucha se conserva || Je luistertijd blijft bewaard
+{0} days in a row || {0}일 연속 || {0} Tage in Folge || {0} días seguidos || {0} dagen op rij
+Nothing played that's still in your library || 보관함에 남아 있는 항목이 없습니다 || Nichts davon ist noch in deiner Mediathek || Nada de esto sigue en tu biblioteca || Niets hiervan staat nog in je bibliotheek

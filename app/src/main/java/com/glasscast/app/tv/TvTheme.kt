@@ -1,63 +1,12 @@
 package com.glasscast.app.tv
 
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.runtime.remember
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
-
-/**
- * Ten-foot typography and spacing.
- *
- * Nothing here is the phone scale nudged up. A TV is read from three metres on
- * a panel four times the size, which inverts the usual relationship: the type
- * is far larger in absolute terms but *smaller* relative to the screen, so the
- * layout gets sparser rather than denser. Body copy below about 18sp is
- * genuinely unreadable from a sofa, and that floor is what drives every other
- * number on this page.
- */
-// Google Sans Flex, as on the phone (2.5): the display cut for the large titles.
-private val Sans = com.glasscast.app.ui.theme.TvSans
-private val Display = com.glasscast.app.ui.theme.TvSansDisplay
-
-val TvType = Typography(
-    displayLarge = TextStyle(
-        fontFamily = Display, fontWeight = FontWeight.Bold,
-        fontSize = 54.sp, lineHeight = 60.sp, letterSpacing = (-0.6 / 54).em
-    ),
-    displaySmall = TextStyle(
-        fontFamily = Display, fontWeight = FontWeight.Bold,
-        fontSize = 38.sp, lineHeight = 44.sp, letterSpacing = (-0.4 / 38).em
-    ),
-    headlineMedium = TextStyle(
-        fontFamily = Display, fontWeight = FontWeight.SemiBold,
-        fontSize = 28.sp, lineHeight = 34.sp, letterSpacing = (-0.2 / 28).em
-    ),
-    titleMedium = TextStyle(
-        fontFamily = Sans, fontWeight = FontWeight.SemiBold,
-        fontSize = 22.sp, lineHeight = 28.sp
-    ),
-    titleSmall = TextStyle(
-        fontFamily = Sans, fontWeight = FontWeight.Medium,
-        fontSize = 19.sp, lineHeight = 25.sp
-    ),
-    bodyMedium = TextStyle(
-        fontFamily = Sans, fontWeight = FontWeight.Normal,
-        fontSize = 18.sp, lineHeight = 26.sp
-    ),
-    bodySmall = TextStyle(
-        fontFamily = Sans, fontWeight = FontWeight.Normal,
-        fontSize = 16.sp, lineHeight = 22.sp
-    ),
-    labelMedium = TextStyle(
-        fontFamily = Sans, fontWeight = FontWeight.Medium,
-        fontSize = 15.sp, lineHeight = 20.sp, letterSpacing = (1.0 / 15).em
-    )
-)
 
 /**
  * Overscan margin.
@@ -79,10 +28,35 @@ object TvSpacing {
     val tileGap = 24.dp
 }
 
-/** True while the D-pad, not a finger, is driving. Always true on TV. */
-val LocalIsTv = staticCompositionLocalOf { false }
-
+/**
+ * What's the TV's in every look: its type. One call for all three, so that
+ * choosing a look in Settings changes how the page is drawn and not which page
+ * it is, and the remote stays where it was.
+ */
 @Composable
 fun ProvideTv(content: @Composable () -> Unit) {
-    CompositionLocalProvider(LocalIsTv provides true, content = content)
+    val type = MaterialTheme.typography
+    MaterialTheme(typography = remember(type) { type.forTheSofa() }, content = content)
 }
+
+/**
+ * The phone's type a step up, for across a room: nothing under 13sp, the
+ * names in rows and tiles at 17 to 19, and the headings over shelves with
+ * some weight to them (they weren't set at all, and came out thin).
+ *
+ * It's a step and no more. A TV is a bigger screen from further off, and the
+ * two nearly cancel: what it wants is fewer things on it, not giant ones.
+ */
+private fun Typography.forTheSofa(): Typography = copy(
+    displaySmall = displaySmall.copy(fontSize = 37.sp, lineHeight = 43.sp),
+    headlineSmall = headlineSmall.copy(fontSize = 23.sp, lineHeight = 29.sp, fontWeight = FontWeight.SemiBold),
+    titleLarge = titleLarge.copy(fontSize = 23.sp, lineHeight = 29.sp, fontWeight = FontWeight.SemiBold),
+    titleMedium = titleMedium.copy(fontSize = 19.sp, lineHeight = 25.sp),
+    titleSmall = titleSmall.copy(fontSize = 17.sp, lineHeight = 22.sp),
+    bodyLarge = bodyLarge.copy(fontSize = 18.sp, lineHeight = 26.sp),
+    bodyMedium = bodyMedium.copy(fontSize = 17.sp, lineHeight = 24.sp),
+    bodySmall = bodySmall.copy(fontSize = 15.sp, lineHeight = 20.sp),
+    labelLarge = labelLarge.copy(fontSize = 15.sp, lineHeight = 20.sp),
+    labelMedium = labelMedium.copy(fontSize = 13.5.sp, lineHeight = 18.sp),
+    labelSmall = labelSmall.copy(fontSize = 13.sp, lineHeight = 17.sp)
+)

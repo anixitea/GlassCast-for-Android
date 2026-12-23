@@ -1,6 +1,5 @@
 package com.glasscast.app.ui
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,7 +11,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,15 +19,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Subtitles
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
+import com.glasscast.app.ui.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.foundation.layout.offset
-import androidx.compose.material.icons.filled.FormatQuote
-import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.focus.focusRequester
@@ -62,7 +55,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.glasscast.app.GlassCastApp
@@ -133,8 +125,30 @@ internal fun TranscriptView(
         if (ready) transcripts.transcribe(episode) else setupOpen = true
     }
 
+    // Made while you watched: the shape fills to the top before the words come in.
+    val working = job == TranscriptJob.Working
+    var watched by remember(key) { mutableStateOf(false) }
+    if (working) watched = true
+    var filled by remember(key) { mutableStateOf(false) }
+    LaunchedEffect(transcript != null, watched) {
+        if (transcript != null && watched) {
+            delay(900)
+            filled = true
+        }
+    }
+    var guess by remember(key) { androidx.compose.runtime.mutableFloatStateOf(transcripts.expected(episode)) }
+    LaunchedEffect(working) {
+        while (working) {
+            guess = transcripts.expected(episode)
+            delay(500)
+        }
+    }
+
     val shown = transcript
     when {
+        shown != null && watched && !filled -> TranscriptEmpty(listModifier, icon = false) {
+            ShapeLoader(progress = 1f, size = 104.dp, accent = accent)
+        }
         shown != null -> {
             val lines = remember(shown) { TranscriptFlow.lines(shown.cues) }
             val matches = remember(lines, search.query) { TranscriptFlow.matches(lines, search.query) }
@@ -172,9 +186,15 @@ internal fun TranscriptView(
         loading -> TranscriptEmpty(listModifier) {
             StatusLine(accent, tr("Loading transcript…"))
         }
-        job == TranscriptJob.Working -> TranscriptEmpty(listModifier) {
-            StatusLine(accent, service?.let { tr("Transcribing with {0}…", it.label) } ?: tr("Transcribing…"))
-            Spacer(Modifier.height(14.dp))
+        job == TranscriptJob.Working -> TranscriptEmpty(listModifier, icon = false) {
+            ShapeLoader(progress = guess, size = 104.dp, accent = accent)
+            Spacer(Modifier.height(20.dp))
+            Text(
+                text = service?.let { tr("Transcribing with {0}…", it.label) } ?: tr("Transcribing…"),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(16.dp))
             TranscriptButton(tr("Cancel"), accent) { transcripts.cancel(episode) }
         }
         job is TranscriptJob.Failed -> TranscriptEmpty(listModifier) {
@@ -199,7 +219,7 @@ internal fun TranscriptView(
             }
         }
         else -> TranscriptEmpty(listModifier) {
-            TranscriptButton(tr("Transcribe"), accent, primary = true, onClick = ::start)
+            TranscriptButton(tr("Transcribe"), accent, primary = true, icon = OwnGlyphs.Transcribe, onClick = ::start)
             if (ready) {
                 Spacer(Modifier.height(10.dp))
                 Text(
@@ -214,10 +234,7 @@ internal fun TranscriptView(
     if (setupOpen) {
         TranscriptSetupSheet(
             onDismiss = { setupOpen = false },
-            onReady = {
-                setupOpen = false
-                transcripts.transcribe(episode)
-            }
+            onReady = { transcripts.transcribe(episode) }
         )
     }
 }
@@ -240,7 +257,7 @@ internal fun failureText(reason: TranscriptionFailure.Reason, service: String): 
  * above the middle of the space the transcript would fill.
  */
 @Composable
-private fun TranscriptEmpty(listModifier: Modifier, content: @Composable ColumnScope.() -> Unit) {
+private fun TranscriptEmpty(listModifier: Modifier, icon: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
     Box(
         listModifier
             .fillMaxWidth()
@@ -248,12 +265,14 @@ private fun TranscriptEmpty(listModifier: Modifier, content: @Composable ColumnS
         contentAlignment = BiasAlignment(0f, -0.45f)
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            TranscriptGlyph(
-                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f),
-                size = 56.dp,
-                contentDescription = null
-            )
-            Spacer(Modifier.height(20.dp))
+            if (icon) {
+                TranscriptGlyph(
+                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f),
+                    size = 56.dp,
+                    contentDescription = null
+                )
+                Spacer(Modifier.height(20.dp))
+            }
             content()
         }
     }
@@ -262,8 +281,8 @@ private fun TranscriptEmpty(listModifier: Modifier, content: @Composable ColumnS
 @Composable
 private fun StatusLine(accent: Color, text: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        CircularProgressIndicator(strokeWidth = 2.dp, color = accent, modifier = Modifier.size(16.dp))
-        Spacer(Modifier.size(10.dp))
+        ShapeLoader(progress = null, size = 22.dp, accent = accent)
+        Spacer(Modifier.size(12.dp))
         Text(
             text = text,
             style = MaterialTheme.typography.bodyLarge,
@@ -350,21 +369,21 @@ private fun TranscriptButton(
     onClick: () -> Unit
 ) {
     val bg = if (primary) accent else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
-    val fg = if (primary) (if (accent.luminance() > 0.55f) Color.Black else Color.White) else MaterialTheme.colorScheme.onSurface
+    val kind = if (primary) ButtonGlass.Filled else ButtonGlass.Quiet
+    val fg = buttonInk(if (primary) (if (accent.luminance() > 0.55f) Color.Black else Color.White) else MaterialTheme.colorScheme.onSurface, kind)
     Box(
         Modifier
-            .clip(RoundedCornerShape(22.dp))
-            .background(if (enabled) bg else bg.copy(alpha = bg.alpha * 0.4f))
+            .buttonGlass(if (enabled) bg else bg.copy(alpha = bg.alpha * 0.4f), RoundedCornerShape(22.dp), kind, enabled = enabled)
             .clickable(enabled = enabled && !busy, onClick = onClick)
             .padding(horizontal = 20.dp, vertical = 11.dp),
         contentAlignment = Alignment.Center
     ) {
         if (busy) {
-            CircularProgressIndicator(strokeWidth = 2.dp, color = fg, modifier = Modifier.size(18.dp))
+            ShapeLoader(progress = null, size = 20.dp, accent = fg)
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (icon != null) {
-                    Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(18.dp))
+                    Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
                 }
                 Text(text = label, style = MaterialTheme.typography.labelLarge, color = if (enabled) fg else fg.copy(alpha = 0.5f))
@@ -391,129 +410,98 @@ internal fun TranscriptSetupSheet(onDismiss: () -> Unit, onReady: (() -> Unit)? 
     var error by remember(service) { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val haptics = rememberHaptics()
-    val accent = MaterialTheme.colorScheme.primary
     val secretName = SecretStore.keyFor(service)
     val stored = secretName in names
 
-    fun finish() {
-        app.settings.setTranscriptService(service)
-        app.account.syncSoon()
-        haptics.play(Haptic.ToggleOn)
-        if (onReady != null) onReady() else onDismiss()
-    }
-
-    GlassSheet(onDismiss = onDismiss) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 24.dp)
-                .padding(bottom = 28.dp)
-        ) {
-            Text(
-                text = tr("TRANSCRIPTS"),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = tr("Bring your own key"),
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = tr("Your key is only sent to the service you choose, and to your Google Drive with your library if you're signed in.") +
-                    " " + tr("Transcripts you make are shared with other listeners."),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(18.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TranscriptService.entries.forEach { s ->
-                    Pill(label = s.label, active = s == service, onClick = { service = s })
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = when (service) {
-                    TranscriptService.GROQ -> tr("Fast and inexpensive, with a free tier.")
-                    TranscriptService.DEEPGRAM -> tr("Tells speakers apart.")
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(16.dp))
-            OutlinedTextField(
-                value = typed,
-                onValueChange = {
-                    typed = it
-                    error = null
-                },
-                label = { Text(tr("API key")) },
-                placeholder = if (stored) {
-                    { Text("•••• " + app.secrets.hint(secretName)) }
+    SheetPanel(
+        onDismiss = onDismiss,
+        title = tr("Bring your own key"),
+        subtitle = tr("Transcripts"),
+        typing = true
+    ) { c, close ->
+        // Where a service with a key leads: the player starts on it.
+        fun finish() {
+            app.settings.setTranscriptService(service)
+            app.account.syncSoon()
+            haptics.play(Haptic.ToggleOn)
+            onReady?.invoke()
+            close()
+        }
+        fun save() {
+            val key = typed.trim()
+            if (busy || (key.isEmpty() && !stored)) return
+            // Switching to a service whose key is already kept.
+            if (key.isEmpty()) return finish()
+            busy = true
+            error = null
+            scope.launch {
+                val ok = Transcriber.checkKey(service, key)
+                busy = false
+                if (ok == false) {
+                    error = tr("{0} didn't accept that key.", service.label)
                 } else {
-                    null
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-                modifier = Modifier.fillMaxWidth()
-            )
-            error?.let {
-                Spacer(Modifier.height(10.dp))
-                Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
-            }
-            Spacer(Modifier.height(20.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                TranscriptButton(
-                    label = tr("Save"),
-                    accent = accent,
-                    primary = true,
-                    busy = busy,
-                    enabled = typed.isNotBlank() || stored
-                ) {
-                    val key = typed.trim()
-                    if (key.isEmpty()) {
-                        // Switching to a service whose key is already kept.
-                        finish()
-                    } else {
-                        busy = true
-                        error = null
-                        scope.launch {
-                            val ok = Transcriber.checkKey(service, key)
-                            busy = false
-                            if (ok == false) {
-                                error = tr("{0} didn't accept that key.", service.label)
-                            } else {
-                                app.secrets.put(secretName, key)
-                                finish()
-                            }
-                        }
-                    }
-                }
-                TranscriptButton(tr("Get a key"), accent) {
-                    runCatching {
-                        context.startActivity(
-                            android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(service.keyPage))
-                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                        )
-                    }
-                }
-                if (stored) {
-                    TranscriptButton(tr("Remove"), accent) {
-                        app.secrets.remove(secretName)
-                        if (current == service) {
-                            app.settings.setTranscriptService(null)
-                            app.account.syncSoon()
-                        }
-                        haptics.play(Haptic.ToggleOff)
-                    }
+                    app.secrets.put(secretName, key)
+                    finish()
                 }
             }
         }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            TranscriptService.entries.forEach { s ->
+                Pill(label = s.label, active = s == service, onClick = { service = s })
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        PanelNote(
+            when (service) {
+                TranscriptService.GROQ -> tr("Fast and inexpensive, with a free tier.")
+                TranscriptService.DEEPGRAM -> tr("Tells speakers apart.")
+            },
+            c
+        )
+        Spacer(Modifier.height(12.dp))
+        PanelField(
+            value = typed,
+            onChange = {
+                typed = it
+                error = null
+            },
+            hint = if (stored) "•••• " + app.secrets.hint(secretName) else tr("API key"),
+            c = c,
+            keyboard = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+            actions = androidx.compose.foundation.text.KeyboardActions(onDone = { save() }),
+            secret = true
+        )
+        PanelError(error)
+        Spacer(Modifier.height(10.dp))
+        PanelButton(tr("Save"), c, fill = c.accent, busy = busy, enabled = typed.isNotBlank() || stored) { save() }
+        Spacer(Modifier.height(8.dp))
+        PanelButtons {
+            PanelButton(tr("Get a key"), c, Modifier.weight(1f)) {
+                runCatching {
+                    context.startActivity(
+                        android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(service.keyPage))
+                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                }
+            }
+            if (stored) PanelButton(tr("Remove"), c, Modifier.weight(1f), destructive = true) {
+                app.secrets.remove(secretName)
+                if (current == service) {
+                    app.settings.setTranscriptService(null)
+                    app.account.syncSoon()
+                }
+                haptics.play(Haptic.ToggleOff)
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(
+            text = tr("Your key is only sent to the service you choose, and to your Google Drive with your library if you're signed in.") +
+                " " + tr("Transcripts you make are shared with other listeners."),
+            style = MaterialTheme.typography.bodySmall,
+            color = c.muted,
+            modifier = Modifier.padding(horizontal = 4.dp)
+        )
+        Spacer(Modifier.height(4.dp))
     }
 }
 
@@ -522,7 +510,7 @@ internal fun TranscriptSetupSheet(onDismiss: () -> Unit, onReady: (() -> Unit)? 
  * kept on the phone, with a way to clear them (asked twice).
  */
 @Composable
-internal fun TranscriptSettings(title: String? = tr("TRANSCRIPTS")) {
+internal fun TranscriptSettings(title: String? = tr("Transcripts")) {
     val app = LocalContext.current.applicationContext as GlassCastApp
     val service by app.settings.transcriptService.collectAsStateWithLifecycle()
     val names by app.secrets.names.collectAsStateWithLifecycle()
@@ -600,8 +588,7 @@ internal fun TranscriptSearchButton(onClick: () -> Unit) {
     Box(
         Modifier
             .size(38.dp)
-            .clip(CircleShape)
-            .background(ink.copy(alpha = 0.08f))
+            .buttonGlass(ink.copy(alpha = 0.08f), CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -626,8 +613,7 @@ internal fun TranscriptSearchBar(search: TranscriptSearch, accent: Color) {
         Modifier
             .fillMaxWidth()
             .height(42.dp)
-            .clip(RoundedCornerShape(21.dp))
-            .background(ink.copy(alpha = 0.10f))
+            .buttonGlass(ink.copy(alpha = 0.10f), RoundedCornerShape(21.dp))
             .padding(start = 14.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -689,22 +675,8 @@ private fun SearchStep(icon: ImageVector, label: String, ink: Color, enabled: Bo
     }
 }
 
-/**
- * The transcript's button, after Apple's: a speech bubble with a quotation
- * mark in it (GlassPlay's lyrics button). Two icons laid together; the quote
- * sits a little above the middle, since the bubble's tail takes the bottom.
- */
+/** The transcript's button: a page of lines. */
 @Composable
 internal fun TranscriptGlyph(tint: Color, size: androidx.compose.ui.unit.Dp, contentDescription: String?) {
-    Box(Modifier.size(size), contentAlignment = Alignment.Center) {
-        Icon(Icons.Outlined.ChatBubbleOutline, contentDescription, tint = tint, modifier = Modifier.size(size))
-        Icon(
-            Icons.Filled.FormatQuote,
-            contentDescription = null,
-            tint = tint,
-            modifier = Modifier
-                .size(size * 0.52f)
-                .offset(y = size * -0.08f)
-        )
-    }
+    Icon(MaterialGlyphs.named("Transcript") ?: Icons.Outlined.Subtitles, contentDescription, tint = tint, modifier = Modifier.size(size))
 }

@@ -3,22 +3,27 @@ package com.glasscast.app.ui
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Forward30
 import androidx.compose.material.icons.filled.Replay30
-import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.res.vectorResource
-import com.glasscast.app.R
 
 /*
- * The back and forward icons for the skip setting (Settings.skipSeconds).
- * Material has 5, 10 and 30 second versions but no 15, so the 15s pair are
- * drawables built from Material's own shapes: the 10s icon's arrow and 1,
- * with the 5s icon's 5 in place of the 0. They match the 30s pair exactly.
+ * The back and forward icons for the skip setting (Settings.skipSeconds),
+ * from the app's own set (MaterialGlyphs), which has every length. The
+ * widget can't draw those, and has drawables of its own.
  */
 
-@Composable
-fun skipBackIcon(seconds: Int): ImageVector =
-    if (seconds == 15) ImageVector.vectorResource(R.drawable.ic_replay_15) else Icons.Filled.Replay30
+fun skipBackIcon(seconds: Int): ImageVector = MaterialGlyphs.skipBack(seconds) ?: Icons.Filled.Replay30
 
-@Composable
-fun skipForwardIcon(seconds: Int): ImageVector =
-    if (seconds == 15) ImageVector.vectorResource(R.drawable.ic_forward_15) else Icons.Filled.Forward30
+fun skipForwardIcon(seconds: Int): ImageVector = MaterialGlyphs.skipForward(seconds) ?: Icons.Filled.Forward30
+
+/*
+ * Material Glass's skip in two halves (MaterialGlyphs draws both): the arrow,
+ * which goes round when it's pressed, and the number, which stays the right
+ * way up inside it.
+ */
+internal fun skipArrow(forward: Boolean): ImageVector =
+    MaterialGlyphs.part(if (forward) "Forward30" else "Back30", 0) ?: if (forward) Icons.Filled.Forward30 else Icons.Filled.Replay30
+
+internal fun skipNumber(seconds: Int): ImageVector? = MaterialGlyphs.part("Forward$seconds", 1)
+
+/** How far down the symbol the arrow's own middle is. */
+internal const val SkipArrowMiddle = 0.544f

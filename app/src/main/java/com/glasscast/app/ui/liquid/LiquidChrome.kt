@@ -14,11 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,27 +27,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.glasscast.app.data.Episode
 import com.glasscast.app.data.Feed
 import com.glasscast.app.ui.Artwork
@@ -59,6 +48,8 @@ import com.glasscast.app.ui.FlightClip
 import com.glasscast.app.ui.GlassTab
 import com.glasscast.app.ui.TabStrip
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
 import com.glasscast.app.ui.Haptic
 import com.glasscast.app.ui.LocalPlayerScope
 import com.glasscast.app.ui.MiniArtKey
@@ -68,31 +59,33 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInRoot
 import com.glasscast.app.ui.rememberHaptics
 import com.glasscast.app.ui.sharedArtwork
-import com.glasscast.app.ui.skipForwardIcon
-import com.glasscast.app.ui.tr
 import kotlin.math.roundToInt
 
 /** The bar (and the bubble, which matches it), the mini player above it, and the gap between them. */
 internal val LiquidBarHeight = 62.dp
-internal val LiquidAccessoryHeight = 56.dp
-internal val LiquidGap = 10.dp
-private val LiquidSide = 16.dp
+internal val LiquidAccessoryHeight = 68.dp
+internal val LiquidGap = 8.dp
+private val LiquidSide = 14.dp
 
 /**
- * Frosted Glass's floating chrome (the code calls the look Liquid; see
+ * Material Glass's floating chrome (the code calls the look Liquid; see
  * Liquid.kt): a capsule of glass with every tab in it, Search included,
  * the mini player riding above it as the bar's accessory.
  *
  * Scrolling down a page, as in the Original look, the mini player becomes a
- * bubble of glass beside the bar (the cover inside it, the time running
- * round it as a ring) and the bar narrows to make room for it, its names
+ * bubble beside the bar and the bar narrows to make room for it, its names
  * folding away to icons. Scrolling back up brings the mini player back
  * above. With nothing playing nothing changes. [minimize] (0 out, 1
  * bubble) is read only while placing and drawing, so the whole morph is
  * layout and paint; nothing recomposes for it.
  *
- * [dark] is the bar's own appearance, which isn't always the app's: with
- * Adaptive tab bar on it follows the page under it (see GlassCastRoot).
+ * They're two separate pieces of glass, and never touch: the bar has given
+ * up its end before the bubble gets there. (They were one melting body at
+ * first, and the mini player reached for the bar on its way past.)
+ *
+ * [dark] is the glass's own appearance, the opposite of the page it's over:
+ * dark on a light page, pale on a dark one, so it always stands off it (see
+ * GlassCastRoot).
  */
 @Composable
 fun LiquidChrome(
@@ -108,8 +101,7 @@ fun LiquidChrome(
 ) {
     val t = LocalLiquid.current ?: return
     val backdrop = LocalLiquidBackdrop.current
-    val ink = if (dark) Color.White else Color.Black
-    val accent = legibleAccent(t.accent, dark)
+    val tones = t.tones(dark)
     Layout(
         modifier = modifier.fillMaxWidth(),
         content = {
@@ -121,62 +113,81 @@ fun LiquidChrome(
                 selected = selected,
                 onSelect = onSelect,
                 compact = minimized && hasAccessory,
-                dark = dark,
-                ink = ink,
-                accent = accent,
+                tones = tones,
                 backdrop = backdrop
             )
             Box { if (hasAccessory) accessory() }
         }
     ) { measurables, constraints ->
-        val m = if (hasAccessory) minimize.value.coerceIn(0f, 1f) else 0f
         val width = constraints.maxWidth
-        val side = LiquidSide.roundToPx()
-        val fullW = (width - side * 2).coerceAtLeast(1)
-        val barH = LiquidBarHeight.roundToPx()
-        val accFull = LiquidAccessoryHeight.toPx()
-        val gap = LiquidGap.toPx()
-        val height = (if (hasAccessory) barH + gap + accFull else barH.toFloat()).roundToInt()
-        val barY = height - barH
-
-        // The bar gives up its right end to the bubble: a bar's height and the gap.
-        val barW = (fullW - (barH + gap) * m).roundToInt().coerceAtLeast(1)
-        val bar = measurables[1].measure(Constraints.fixed(barW, barH))
-
-        var top = barY
-        val accPlaced = if (hasAccessory) {
-            // The Original look's move, in two steps: the capsule draws in
-            // toward its right end until it's a circle there, then drops
-            // into the bubble at the bar's right end (the bar's own height,
-            // level with it). Moving both ways at once read as a diagonal.
-            val a = liquidSlide(m)
-            val b = liquidDrop(m)
-            val right = width - side
-            val accH = accFull + (barH - accFull) * b
-            val accW = (fullW + (accFull - fullW) * a) + (barH - accFull) * b
-            val accX = right - accW
-            val accY = barY * b
-            top = minOf(top, accY.roundToInt())
-            Triple(
-                measurables[2].measure(Constraints.fixed(accW.roundToInt().coerceAtLeast(1), accH.roundToInt().coerceAtLeast(1))),
-                accX.roundToInt(),
-                accY.roundToInt()
-            )
+        val g = chromeGeometry(width / density, minimize.value, hasAccessory)
+        fun px(v: Float) = (v * density).roundToInt()
+        val height = px(g.height)
+        val bar = measurables[1].measure(Constraints.fixed(px(g.barW).coerceAtLeast(1), px(LiquidBarHeight.value)))
+        val acc = if (hasAccessory) {
+            measurables[2].measure(Constraints.fixed(px(g.accW).coerceAtLeast(1), px(g.accH).coerceAtLeast(1)))
         } else {
             null
         }
-        val guard = measurables[0].measure(Constraints.fixed(width, (height - top).coerceAtLeast(0)))
+        val top = if (hasAccessory) px(minOf(g.accY, g.barY)).coerceIn(0, height) else px(g.barY)
+        val guard = measurables[0].measure(Constraints.fixed(width, height - top))
         layout(width, height) {
             guard.place(0, top)
-            bar.place(side, barY)
-            accPlaced?.let { (p, x, y) -> p.place(x, y) }
+            bar.place(px(g.barX), px(g.barY))
+            acc?.place(px(g.accX), px(g.accY))
         }
     }
 }
 
-/** The bubble's two steps: drawing in to the right (0 → 1 over the first 55%), then dropping (the rest). */
-internal fun liquidSlide(m: Float) = (m / 0.55f).coerceIn(0f, 1f)
-internal fun liquidDrop(m: Float) = ((m - 0.55f) / 0.45f).coerceIn(0f, 1f)
+/** Where the bar and the mini player are, in dp, at [minimize] (which springs a little past both ends). */
+internal class ChromeGeometry(
+    val height: Float,
+    val barX: Float, val barY: Float, val barW: Float,
+    val accX: Float, val accY: Float, val accW: Float, val accH: Float,
+    val corner: Float
+)
+
+/**
+ * The mini player draws in toward its right end until it's round, then rolls
+ * down into the place beside the bar, its edge scalloping as it goes; on the
+ * way back it rolls up and opens out. The bar gives up its end over the
+ * first half, before the bubble arrives.
+ */
+internal fun chromeGeometry(width: Float, minimize: Float, hasAccessory: Boolean): ChromeGeometry {
+    val side = LiquidSide.value
+    val barH = LiquidBarHeight.value
+    val accFull = LiquidAccessoryHeight.value
+    val gap = LiquidGap.value
+    val fullW = (width - side * 2f).coerceAtLeast(barH * 2f)
+    if (!hasAccessory) return ChromeGeometry(barH, side, 0f, fullW, 0f, 0f, 0f, 0f, 0f)
+    val m = minimize.coerceIn(-0.1f, 1.12f)
+    val a = liquidSlide(m)
+    val b = liquidDrop(m)
+    val barY = gap + accFull
+    val barW = fullW - (barH + gap) * smooth(0f, 0.52f, m)
+    // Landing, it squashes a little on the spring and comes back; opening out, the card does.
+    val over = (m - 1f).coerceAtLeast(0f)
+    val under = (-m).coerceAtLeast(0f)
+    val accH = accFull + (barH - accFull) * b - barH * over * 0.9f + accFull * under * 0.5f
+    val accW = fullW + (accFull - fullW) * a + (barH - accFull) * b + barH * over * 0.7f
+    return ChromeGeometry(
+        height = barH + gap + accFull,
+        barX = side, barY = barY, barW = barW,
+        accX = width - side - accW + barH * over * 0.35f, accY = barY * b + barH * over * 0.9f - accFull * under * 0.5f, accW = accW, accH = accH,
+        // The Original card's corner at full width, round once it's a bubble.
+        corner = LiquidMiniCorner.value + (accH / 2f - LiquidMiniCorner.value) * a
+    )
+}
+
+/** The bubble's two moves: drawing in to the right over the first half, dropping over the rest. */
+internal fun liquidSlide(m: Float) = smooth(0f, 0.56f, m)
+internal fun liquidDrop(m: Float) = smooth(0.44f, 1f, m)
+
+/** How much of a cookie its edge is: none until it's round. */
+private fun liquidCookie(m: Float) = smooth(0.52f, 0.92f, m)
+
+/** It rolls a lobe and a half on its way down, and back again on its way up. */
+private fun liquidRoll(m: Float) = (1f - liquidDrop(m)) * -1.5f * (2f * Math.PI.toFloat() / 7f)
 
 /** How tall the chrome stands over the page when it's fully out. */
 internal fun liquidChromeHeight(withAccessory: Boolean) =
@@ -191,16 +202,16 @@ private fun LiquidTabBar(
     selected: Int,
     onSelect: (Int) -> Unit,
     compact: Boolean,
-    dark: Boolean,
-    ink: Color,
-    accent: Color,
+    tones: GlassTones,
     backdrop: LiquidBackdrop?
 ) {
-    val fill = if (dark) Color.White.copy(alpha = 0.15f) else Color.Black.copy(alpha = 0.075f)
+    val soft = softPieces
     Box(
         Modifier
             .fillMaxSize()
-            .liquidGlass(backdrop, LiquidMaterial.regular(dark), dark = dark)
+            .meltGlass(backdrop, tones.dark, blur = GlassFinish.barBlur) { d ->
+                piece(0f, 0f, d.size.width / d.density, d.size.height / d.density, tones.container, GlassFinish.Color, tones.onContainer)
+            }
             .clip(CircleShape)
             .padding(7.dp)
     ) {
@@ -212,38 +223,12 @@ private fun LiquidTabBar(
             selectedIndex = selected,
             onTabSelected = onSelect,
             compact = compact,
-            ink = { ink },
-            selectedInk = { accent },
-            restAlpha = 0.88f,
-            // The selection: a drop of frosted glass in the bar, light along
-            // its top and round its rim.
+            ink = { tones.onContainer },
+            selectedInk = { tones.onPrimary },
+            restAlpha = 1f,
+            // The selection: Material's filled shape, with a little of the bar's own light on its edge.
             drawPill = { x, w ->
-                val r = CornerRadius(size.height / 2f)
-                // The liquid finish: a clearer drop with more light on it.
-                val light = PaneFinish.light
-                drawRoundRect(PaneFinish.fill(fill), Offset(x, 0f), Size(w, size.height), r)
-                drawRoundRect(
-                    brush = androidx.compose.ui.graphics.Brush.verticalGradient(
-                        0f to Color.White.copy(alpha = ((if (dark) 0.10f else 0.45f) * light).coerceAtMost(1f)),
-                        0.5f to Color.White.copy(alpha = 0f)
-                    ),
-                    topLeft = Offset(x, 0f),
-                    size = Size(w, size.height),
-                    cornerRadius = r
-                )
-                drawRoundRect(
-                    brush = androidx.compose.ui.graphics.Brush.linearGradient(
-                        0f to Color.White.copy(alpha = ((if (dark) 0.30f else 0.9f) * light).coerceAtMost(1f)),
-                        0.5f to Color.White.copy(alpha = 0f),
-                        1f to Color.White.copy(alpha = ((if (dark) 0.16f else 0.5f) * light).coerceAtMost(1f)),
-                        start = Offset(x, 0f),
-                        end = Offset(x + w, size.height)
-                    ),
-                    topLeft = Offset(x, 0f),
-                    size = Size(w, size.height),
-                    cornerRadius = r,
-                    style = Stroke(PaneFinish.rim.toPx())
-                )
+                drawTonePiece(androidx.compose.ui.geometry.RoundRect(x, 0f, x + w, size.height, CornerRadius(size.height / 2f)), tones.filled(), soft, light = 0.6f)
             },
             modifier = Modifier.fillMaxSize()
         )
@@ -251,16 +236,90 @@ private fun LiquidTabBar(
 }
 
 /**
- * The mini player, as the bar's accessory: a capsule of glass with the cover
- * at its start, the title and show, a line of how far in you are under them,
- * then play and skip forward. Tapping it opens the player, the cover flying
- * up out of it and back.
+ * What's on the mini player beside its cover: the episode and its show, the
+ * line, and play. By itself, so the player can put it on as it closes and
+ * land as the mini player (see MiniHome.tones).
+ */
+@Composable
+internal fun LiquidMiniWords(
+    title: String,
+    show: String,
+    progress: Float,
+    isPlaying: Boolean,
+    waveLine: Boolean,
+    loading: Boolean,
+    tones: GlassTones,
+    modifier: Modifier = Modifier,
+    /** How much further right than its place the cover still reaches; the words start that much later. */
+    clearOf: (() -> Float)? = null,
+    /** What the wave's height follows; null for an even one. */
+    voice: (() -> Float)? = Speaking,
+    onPlayPause: () -> Unit = {}
+) {
+    Row(
+        modifier.padding(start = LiquidArtInset + LiquidArt + 14.dp, end = LiquidArtInset),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(
+            Modifier
+                .weight(1f)
+                .then(
+                    if (clearOf == null) Modifier else Modifier
+                        .graphicsLayer { translationX = clearOf() }
+                        .drawWithContent { clipRect(right = size.width - clearOf()) { this@drawWithContent.drawContent() } }
+                )
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = tones.onContainer,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = show,
+                style = MaterialTheme.typography.bodySmall,
+                color = tones.onContainer.copy(alpha = 0.80f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(5.dp))
+            com.glasscast.app.ui.WavySlider(
+                progress = progress,
+                playing = isPlaying && waveLine,
+                color = tones.primary,
+                enabled = false,
+                height = 8.dp,
+                amplitude = 1.8.dp,
+                wavelength = 18.dp,
+                strokeWidth = 2.6.dp,
+                showThumb = false,
+                loading = loading,
+                frameRate = 30,
+                voice = voice
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        com.glasscast.app.ui.MiniPlayButton(
+            isPlaying = isPlaying,
+            fill = tones.filled(),
+            tint = tones.onPrimary,
+            onClick = onPlayPause
+        )
+    }
+}
+
+/**
+ * The mini player: the Original look's card, in glass. The same size, corner,
+ * cover, type and play button, and the same wave running with the voice (a
+ * plain line with Wave Line off).
  *
- * As the bar minimizes it becomes a bubble of its own, beside the circle: the
- * capsule draws in to a drop of glass, everything but the cover fades, the
- * cover rounds into a circle in its middle with a rim of light round it,
- * and the time runs round it as a ring. One element all the way, so the
- * morph is layout and paint ([minimize]).
+ * As the bar minimizes it becomes the bubble: the card draws in, everything
+ * but the cover fades, and it rolls down beside the bar with its edge
+ * scalloping into Material's seven-sided cookie. The cover, the glass round
+ * it and the time running between them all have that same edge, and it turns
+ * slowly while something's playing. One element all the way, so the morph is
+ * layout and paint ([minimize]).
  */
 @Composable
 fun LiquidAccessory(
@@ -269,29 +328,76 @@ fun LiquidAccessory(
     isPlaying: Boolean,
     positionMs: Long,
     durationMs: Long,
-    skipSeconds: Int,
     minimize: State<Float>,
     dark: Boolean,
+    waveLine: Boolean,
+    /** Waiting for the audio: the wave snakes along the line until it's here. */
+    loading: Boolean = false,
     onPlayPause: () -> Unit,
-    onSkipForward: () -> Unit,
     onOpen: () -> Unit,
     modifier: Modifier = Modifier
+) = LiquidMini(
+    title = episode.title,
+    show = feed?.title.orEmpty(),
+    progress = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f,
+    isPlaying = isPlaying,
+    minimize = minimize,
+    dark = dark,
+    waveLine = waveLine,
+    loading = loading,
+    onPlayPause = onPlayPause,
+    onOpen = onOpen,
+    modifier = modifier
+) {
+    Artwork(
+        url = episode.imageUrl.ifBlank { feed?.imageUrl.orEmpty() },
+        sizeDp = LiquidArt,
+        corner = 0.dp,
+        fill = true,
+        modifier = Modifier.sharedArtwork(MiniArtKey, LocalPlayerScope.current, clip = FlightClip)
+    )
+}
+
+/** The mini player itself, whatever its [cover] is drawn from: the welcome tour has one with a cover of its own. */
+@Composable
+internal fun LiquidMini(
+    title: String,
+    show: String,
+    progress: Float,
+    isPlaying: Boolean,
+    minimize: State<Float>,
+    dark: Boolean,
+    waveLine: Boolean,
+    loading: Boolean,
+    onPlayPause: () -> Unit,
+    onOpen: () -> Unit,
+    modifier: Modifier = Modifier,
+    /** False for a picture of one: the player closes back onto the app's own. */
+    home: Boolean = true,
+    cover: @Composable () -> Unit
 ) {
     val t = LocalLiquid.current ?: return
-    val backdrop = LocalLiquidBackdrop.current
     val haptics = rememberHaptics()
-    val ink = if (dark) Color.White else Color.Black
-    val accent = legibleAccent(t.accent, dark)
-    val art = episode.imageUrl.ifBlank { feed?.imageUrl.orEmpty() }
-    val progress = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
-    // Once it has drawn in to the circle, it is the bubble: the cover becomes glass, and the buttons stop taking taps.
-    val bubble by remember { derivedStateOf { minimize.value > 0.6f } }
-    SideEffect {
-        MiniArtShape.bubble = 0f
+    val backdrop = LocalLiquidBackdrop.current
+    val tones = t.tones(dark)
+    val ink = tones.onContainer
+    // The card's words and buttons are there only while the card is.
+    val open by remember { derivedStateOf { minimize.value < 0.35f } }
+    val landed by remember { derivedStateOf { minimize.value > 0.97f } }
+    val spin = com.glasscast.app.ui.rememberFrameClock(running = isPlaying && landed, fps = 30)
+    fun turn() = liquidRoll(minimize.value) + spin.value / 3.2f * (2f * Math.PI.toFloat() / 7f)
+    val edge = remember { androidx.compose.ui.graphics.Path() }
+    val clip = remember { androidx.compose.ui.graphics.Path() }
+    val arc = remember { androidx.compose.ui.graphics.Path() }
+    val measure = remember { androidx.compose.ui.graphics.PathMeasure() }
+    if (home) SideEffect {
         MiniArtShape.sea = false
-        // Glass: the closing player fades into it rather than landing on it.
-        MiniHome.color = Color.Unspecified
+        MiniArtShape.seven = true
+        // Glass: the closing player fades into it rather than landing on it,
+        // having turned to about the color the page gives it.
+        MiniHome.color = lerp(backdrop?.ground ?: tones.surface, tones.container, 0.76f)
         MiniHome.solid = false
+        MiniHome.tones = tones
     }
 
     Box(
@@ -299,12 +405,21 @@ fun LiquidAccessory(
             .fillMaxSize()
             // Where the player closes on (see MiniHome).
             .onGloballyPositioned {
+                if (!home) return@onGloballyPositioned
                 val b = it.boundsInRoot()
                 MiniHome.card = b
-                MiniHome.corner = minOf(b.width, b.height) / 2f
+                MiniHome.corner = if (minimize.value > 0.5f) minOf(b.width, b.height) / 2f else b.height * LiquidMiniCorner.value / LiquidAccessoryHeight.value
             }
-            .liquidGlass(backdrop, LiquidMaterial.regular(dark), dark = dark)
-            .clip(CircleShape)
+            .meltGlass(backdrop, dark, blur = GlassFinish.miniBlur) { d ->
+                val m = minimize.value
+                val w = d.size.width / d.density
+                val h = d.size.height / d.density
+                piece(
+                    0f, 0f, w, h, tones.container, GlassFinish.Color, ink,
+                    corner = LiquidMiniCorner.value + (h / 2f - LiquidMiniCorner.value) * liquidSlide(m)
+                )
+                cookie(liquidCookie(m), turn())
+            }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
@@ -312,182 +427,102 @@ fun LiquidAccessory(
                 haptics.play(Haptic.Expand)
                 onOpen()
             }
-            // The bubble's ring: the time, round the cover.
+            // The bubble's ring: the time, along the same edge.
             .drawWithContent {
                 drawContent()
-                val k = ((liquidDrop(minimize.value) - 0.6f) / 0.4f).coerceIn(0f, 1f)
+                val k = smooth(0.82f, 1f, minimize.value)
                 if (k > 0f) {
-                    val stroke = 2.5.dp.toPx()
-                    val r = size.minDimension / 2f - 3.5.dp.toPx()
-                    drawCircle(ink.copy(alpha = 0.14f * k), radius = r, style = Stroke(stroke))
+                    val stroke = LiquidRing.toPx()
+                    edge.reset()
+                    com.glasscast.app.ui.cookie7Path(edge, size.width / 2f, size.height / 2f, size.minDimension / 2f, inset = 4.2.dp.toPx(), turn = turn())
+                    drawPath(edge, ink.copy(alpha = 0.18f * k), style = Stroke(stroke))
                     if (progress > 0.001f) {
-                        val sweep = 360f * progress
-                        drawArc(
-                            color = accent.copy(alpha = k),
-                            startAngle = -90f,
-                            sweepAngle = sweep,
-                            useCenter = false,
-                            topLeft = Offset(center.x - r, center.y - r),
-                            size = Size(r * 2f, r * 2f),
-                            style = Stroke(stroke, cap = StrokeCap.Round)
-                        )
+                        measure.setPath(edge, true)
+                        arc.reset()
+                        measure.getSegment(0f, measure.length * progress, arc, true)
+                        drawPath(arc, tones.primary.copy(alpha = k), style = Stroke(stroke, cap = StrokeCap.Round))
                     }
                 }
             }
     ) {
-        // The capsule's contents, beside where the cover sits. They go first.
-        Row(
-            Modifier
+        // The card's contents, beside where the cover sits. They go first.
+        if (open) LiquidMiniWords(
+            title = title,
+            show = show,
+            progress = progress,
+            isPlaying = isPlaying,
+            waveLine = waveLine,
+            loading = loading,
+            tones = tones,
+            voice = if (home) Speaking else null,
+            onPlayPause = {
+                haptics.play(if (isPlaying) Haptic.Pause else Haptic.Resume)
+                onPlayPause()
+            },
+            modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer { alpha = (1f - liquidSlide(minimize.value) * 2.5f).coerceIn(0f, 1f) }
-                .padding(start = LiquidArtInset + LiquidAccessoryArt + 11.dp, end = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = episode.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = ink,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = feed?.title.orEmpty(),
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp, lineHeight = 15.sp),
-                    color = ink.copy(alpha = 0.58f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(Modifier.height(4.dp))
-                // How far in: the whole width of the text, so it visibly moves.
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(3.dp)
-                        .drawBehind {
-                            val r = size.height / 2f
-                            drawRoundRect(ink.copy(alpha = 0.13f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(r))
-                            if (progress > 0f) {
-                                drawRoundRect(
-                                    accent,
-                                    size = Size((size.width * progress).coerceAtLeast(size.height), size.height),
-                                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(r)
-                                )
-                            }
-                        }
-                )
-            }
-            Spacer(Modifier.width(4.dp))
-            Box(
-                Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .clickable(enabled = !bubble) {
-                        haptics.play(if (isPlaying) Haptic.Pause else Haptic.Resume)
-                        onPlayPause()
-                    }
-                    .semantics { contentDescription = if (isPlaying) tr("Pause") else tr("Play") },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                    contentDescription = null,
-                    tint = ink,
-                    modifier = Modifier.size(28.dp)
-                )
-            }
-            Box(
-                Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .clickable(enabled = !bubble) {
-                        haptics.play(Haptic.SkipForward)
-                        onSkipForward()
-                    }
-                    .semantics { contentDescription = tr("Forward {0} seconds", skipSeconds) },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    skipForwardIcon(skipSeconds),
-                    contentDescription = null,
-                    tint = ink,
-                    modifier = Modifier.size(25.dp)
-                )
-            }
-        }
+                .graphicsLayer {
+                    val p = minimize.value.coerceIn(0f, 1f)
+                    alpha = (1f - p / 0.28f).coerceIn(0f, 1f)
+                    translationX = p * 40.dp.toPx()
+                }
+        )
 
-        // The cover: at the capsule's start, then the middle of the bubble.
-        // Rounded square to circle over the first half, with the glass's rim
-        // of light coming up round it as it drops in. It was a lens of glass
-        // once in the bubble, but the lens bends the picture's edges, so the
-        // cover seemed to change size inside the bubble the moment it landed
-        // (from the full player especially). Now it's the same picture all
-        // the way, and the bubble around it is the glass.
+        // The cover: at the card's start, then the middle of the bubble, the
+        // same size in both. Rounded square to circle to cookie, one outline
+        // inside the glass's.
         Box(
             Modifier
                 .layout { measurable, constraints ->
-                    val m = minimize.value.coerceIn(0f, 1f)
-                    // Glides along to the middle as the capsule draws in, and
-                    // grows a little as it drops into the bubble (the bar's height).
-                    val side = (LiquidAccessoryArt.toPx() + (LiquidBubbleArt - LiquidAccessoryArt).toPx() * liquidDrop(m)).roundToInt()
+                    val side = LiquidArt.roundToPx()
                     val p = measurable.measure(Constraints.fixed(side, side))
                     val w = constraints.maxWidth
                     val h = constraints.maxHeight
                     val fromX = LiquidArtInset.toPx()
                     val toX = (w - side) / 2f
-                    val a = liquidSlide(m)
+                    val a = liquidSlide(minimize.value)
                     layout(w, h) {
                         p.place((fromX + (toX - fromX) * a).roundToInt(), (h - side) / 2)
                     }
                 }
-                .onGloballyPositioned { MiniHome.art = it.boundsInRoot() }
-                .graphicsLayer {
-                    val round = liquidSlide(minimize.value)
-                    val fraction = LiquidArtCorner + (0.5f - LiquidArtCorner) * round
-                    // The flight back from the player lands on this shape.
-                    MiniArtShape.roundness = fraction
-                    shape = RoundedCornerShape(percent = (fraction * 100f).roundToInt())
-                    clip = true
-                }
+                .onGloballyPositioned { if (home) MiniHome.art = it.boundsInRoot() }
                 .drawWithContent {
-                    drawContent()
-                    val k = liquidDrop(minimize.value)
-                    if (k > 0f) {
-                        drawCircle(
-                            brush = Brush.linearGradient(
-                                0f to Color.White.copy(alpha = 0.55f * k),
-                                0.5f to Color.White.copy(alpha = 0f),
-                                1f to Color.White.copy(alpha = 0.22f * k),
-                                start = Offset.Zero,
-                                end = Offset(size.width, size.height)
-                            ),
-                            style = Stroke(width = 1.5.dp.toPx())
-                        )
+                    val m = minimize.value
+                    val k = liquidCookie(m)
+                    val round = LiquidArtCorner + (0.5f - LiquidArtCorner) * liquidSlide(m)
+                    // The flight back from the player lands on this shape.
+                    if (home) {
+                        MiniArtShape.roundness = round
+                        MiniArtShape.bubble = if (k >= 1f) 1f else 0f
+                        MiniArtShape.rotation = turn()
                     }
+                    clip.reset()
+                    if (k > 0f) {
+                        com.glasscast.app.ui.cookie7Path(
+                            clip, size.width / 2f, size.height / 2f, size.width / 2f + LiquidArtMargin.toPx(),
+                            inset = LiquidArtMargin.toPx(), turn = turn(), k = k
+                        )
+                    } else {
+                        clip.addRoundRect(androidx.compose.ui.geometry.RoundRect(0f, 0f, size.width, size.height, CornerRadius(size.width * round)))
+                    }
+                    clipPath(clip) { this@drawWithContent.drawContent() }
                 }
-        ) {
-            if (bubble) SideEffect { MiniArtShape.roundness = 0.5f }
-            Artwork(
-                url = art,
-                sizeDp = LiquidBubbleArt,
-                corner = 0.dp,
-                fill = true,
-                modifier = Modifier.sharedArtwork(MiniArtKey, LocalPlayerScope.current, clip = FlightClip)
-            )
-        }
+        ) { cover() }
     }
 }
 
-/**
- * The mini player's cover: its side in the capsule and in the bubble, its
- * margin from the capsule's end (clear of the rounded end; it sat almost on
- * it at 7dp), and its corner as a share of the side in the capsule.
- */
-private val LiquidAccessoryArt = 38.dp
+/** How loud what's playing is, for the wave to follow. */
+private val Speaking: () -> Float = { com.glasscast.app.player.VoiceLevel.current() }
 
-private val LiquidBubbleArt = 46.dp
-private val LiquidArtInset = 11.dp
-private const val LiquidArtCorner = 9f / 38f
+/** The mini player's measures, which are the Original card's: its corner, its cover, and the cover's margin and corner. */
+private val LiquidMiniCorner = 30.dp
+private val LiquidArt = 48.dp
+private val LiquidArtInset = 10.dp
+private const val LiquidArtCorner = 12f / 48f
+
+/** In the bubble: how far the cover's edge is inside the glass's, and the time's line between them. */
+private val LiquidArtMargin = 7.dp
+private val LiquidRing = 3.dp
 
 /**
  * The accent, moved just far enough toward white (on dark glass) or black

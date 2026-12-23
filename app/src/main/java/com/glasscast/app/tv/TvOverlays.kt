@@ -8,7 +8,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -28,12 +27,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DoneAll
-import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.QueuePlayNext
 import androidx.compose.material.icons.filled.RemoveDone
-import androidx.compose.material3.Icon
+import com.glasscast.app.ui.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -46,11 +43,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -74,8 +76,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.Block
 import com.glasscast.app.data.DirectoryResult
 import com.glasscast.app.ui.rememberArtworkColors
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
@@ -118,7 +118,7 @@ fun TvToastHost(state: TvToastState, accent: Color, modifier: Modifier = Modifie
             Row(
                 Modifier
                     .padding(bottom = TvSpacing.overscanV + 12.dp)
-                    .tvPanel(RoundedCornerShape(30.dp), Color(0xF01C1A22))
+                    .tvPanel(30.dp, Color(0xF01C1A22))
                     .padding(start = 10.dp, end = 26.dp, top = 10.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -178,13 +178,14 @@ fun TvEpisodeMenu(
             .fillMaxSize()
             // Opened by holding select: ignore that press's repeats and release.
             .ignoreHeldSelect()
-            .background(Color.Black.copy(alpha = 0.62f)),
+            .tvKeepsIn()
+            .background(tvScrim()),
         contentAlignment = Alignment.Center
     ) {
         Row(
             Modifier
                 .width(900.dp)
-                .tvPanel(RoundedCornerShape(34.dp), container = tvPanelColor(colors).copy(alpha = 0.98f))
+                .tvPanel(34.dp, container = tvPanelColor(colors).copy(alpha = 0.98f))
                 .padding(32.dp)
         ) {
             Artwork(url = episode.imageUrl.ifBlank { feed?.imageUrl.orEmpty() }, sizeDp = 200.dp, corner = 22.dp)
@@ -200,39 +201,42 @@ fun TvEpisodeMenu(
                     Text(notes, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.75f), maxLines = if (extras == 0) 4 else 2, overflow = TextOverflow.Ellipsis)
                 }
                 Spacer(Modifier.height(22.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    TvMenuItem(Icons.Filled.PlayArrow, tr("Play now"), accent, Modifier.focusRequester(first)) { onPlay(); onDismiss() }
-                    TvMenuItem(Icons.Filled.QueuePlayNext, tr("Play next"), accent) { onPlayNext(); onDismiss() }
-                    TvMenuItem(Icons.AutoMirrored.Filled.PlaylistAdd, tr("Add to Up Next"), accent) { onAddToQueue(); onDismiss() }
-                    TvMenuItem(
+                // Two to a line, as the phone's menus are.
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    TvMenuPiece(Icons.Filled.PlayArrow, tr("Play now"), Modifier.fillMaxWidth().focusRequester(first)) { onPlay(); onDismiss() }
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        TvMenuPiece(com.glasscast.app.ui.PlayNextIcon, tr("Play next"), Modifier.weight(1f)) { onPlayNext(); onDismiss() }
+                        TvMenuPiece(com.glasscast.app.ui.PlayLaterIcon, tr("Play later"), Modifier.weight(1f)) { onAddToQueue(); onDismiss() }
+                    }
+                    TvMenuPiece(
                         if (played) Icons.Filled.RemoveDone else Icons.Filled.CheckCircle,
                         if (played) tr("Mark as unplayed") else tr("Mark as played"),
-                        accent
+                        Modifier.fillMaxWidth()
                     ) { onTogglePlayed(); onDismiss() }
-                    if (markOlder) {
-                        TvMenuItem(Icons.Filled.DoneAll, tr("Mark this and older as played"), accent) { onMarkOlder(); onDismiss() }
-                    }
-                    if (heardBefore) {
-                        TvMenuItem(Icons.Filled.Close, tr("Not heard before"), accent) { onNotHeardBefore(); onDismiss() }
-                    }
+                    if (markOlder) TvMenuPiece(Icons.Filled.DoneAll, tr("Mark this and older as played"), Modifier.fillMaxWidth()) { onMarkOlder(); onDismiss() }
+                    if (heardBefore) TvMenuPiece(Icons.Filled.Close, tr("Not heard before"), Modifier.fillMaxWidth()) { onNotHeardBefore(); onDismiss() }
                 }
             }
         }
     }
 }
 
+/** A choice in a menu: a piece of its own, filled while the remote is on it. */
 @Composable
-private fun TvMenuItem(icon: ImageVector, label: String, accent: Color, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Row(
-        modifier
-            .fillMaxWidth()
-            .tvFocusableRow(accent = accent, surface = Color.White, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 13.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(26.dp))
-        Spacer(Modifier.width(16.dp))
-        Text(label, style = MaterialTheme.typography.titleMedium, color = Color.White)
+private fun TvMenuPiece(icon: ImageVector, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    TvGlass(
+        accent = LocalTvColors.current?.chromeButton ?: Color.White,
+        modifier = modifier.height(54.dp),
+        recipe = com.glasscast.app.ui.seaglass.GlassRecipe.Quiet,
+        seed = glassSeed(label),
+        grow = 1.03f,
+        onClick = onClick
+    ) { ink ->
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, contentDescription = null, tint = ink, modifier = Modifier.size(24.dp))
+            Spacer(Modifier.width(14.dp))
+            Text(label, style = MaterialTheme.typography.titleSmall, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 
@@ -260,17 +264,19 @@ fun TvShowMenu(
     val container by animateColorAsState(tvPanelColor(showColors), tween(300), label = "showMenuSurface")
     val accent by animateColorAsState(showColors.chromeButton, tween(300), label = "showMenuAccent")
 
+    TvCoverTones(showColors) {
     Box(
         Modifier
             .fillMaxSize()
             .ignoreHeldSelect()
-            .background(Color.Black.copy(alpha = 0.62f)),
+            .tvKeepsIn()
+            .background(tvScrim()),
         contentAlignment = Alignment.Center
     ) {
         Row(
             Modifier
                 .width(780.dp)
-                .tvPanel(RoundedCornerShape(34.dp), container = container.copy(alpha = 0.98f))
+                .tvPanel(34.dp, container = container.copy(alpha = 0.98f))
                 .padding(32.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -303,12 +309,13 @@ fun TvShowMenu(
                     )
                 }
                 Spacer(Modifier.height(22.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    TvMenuItem(Icons.Filled.Add, tr("Follow"), accent, Modifier.focusRequester(first)) { onFollow() }
-                    TvMenuItem(Icons.Outlined.Block, tr("Not interested"), accent) { onNotInterested() }
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    TvMenuPiece(Icons.Filled.Add, tr("Follow"), Modifier.fillMaxWidth().focusRequester(first)) { onFollow() }
+                    TvMenuPiece(Icons.Outlined.Block, tr("Not interested"), Modifier.fillMaxWidth()) { onNotInterested() }
                 }
             }
         }
+    }
     }
 }
 
@@ -334,13 +341,14 @@ fun TvConfirmDialog(
             // Opened by holding select: ignore that press's repeats and
             // release, or letting go would choose the first option.
             .ignoreHeldSelect()
-            .background(Color.Black.copy(alpha = 0.62f)),
+            .tvKeepsIn()
+            .background(tvScrim()),
         contentAlignment = Alignment.Center
     ) {
         Column(
             Modifier
                 .width(620.dp)
-                .tvPanel(RoundedCornerShape(30.dp), container = tvPanelColor(colors).copy(alpha = 0.98f))
+                .tvPanel(30.dp, container = tvPanelColor(colors).copy(alpha = 0.98f))
                 .padding(32.dp)
         ) {
             Text(title, style = MaterialTheme.typography.headlineSmall, color = Color.White)
@@ -357,33 +365,14 @@ fun TvConfirmDialog(
 
 @Composable
 internal fun TvDialogButton(label: String, accent: Color, filled: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val tokens = com.glasscast.app.ui.seaglass.LocalSea.current
-    if (tokens != null || tvLiquid()) {
-        TvGlass(
-            tokens = tokens,
-            accent = accent,
-            modifier = modifier.height(54.dp),
-            filled = filled,
-            seed = glassSeed(label),
-            onClick = onClick
-        ) { ink ->
-            Text(label, style = MaterialTheme.typography.titleMedium, color = ink, modifier = Modifier.padding(horizontal = 28.dp))
-        }
-        return
-    }
-    Box(
-        modifier
-            .height(54.dp)
-            .tvFocusable(shape = RoundedCornerShape(27.dp), accent = Color.White, onClick = onClick)
-            .background(if (filled) accent else Color.White.copy(alpha = 0.12f))
-            .padding(horizontal = 28.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.titleMedium,
-            color = if (filled && accent.luminance() > 0.5f) Color(0xFF15121A) else Color.White
-        )
+    TvGlass(
+        accent = accent,
+        modifier = modifier.height(54.dp),
+        filled = filled,
+        seed = glassSeed(label),
+        onClick = onClick
+    ) { ink ->
+        Text(label, style = MaterialTheme.typography.titleMedium, color = ink, modifier = Modifier.padding(horizontal = 28.dp))
     }
 }
 
@@ -411,13 +400,15 @@ fun TvTextField(
     keyboard: KeyboardType = KeyboardType.Text
 ) {
     var editing by remember { mutableStateOf(false) }
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val box = remember { FocusRequester() }
     val field = remember { FocusRequester() }
     val boxInteraction = remember { MutableInteractionSource() }
     val boxFocused by boxInteraction.collectIsFocusedAsState()
     var fieldFocused by remember { mutableStateOf(false) }
     val lit = boxFocused || fieldFocused
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(20.dp)
+    val ground by animateColorAsState(if (lit) tvLift(accent).fill else Color.White.copy(alpha = 0.09f), tween(160), label = "field")
     LaunchedEffect(editing) { if (editing) field.requestWhenReady() }
 
     Column(modifier) {
@@ -428,12 +419,8 @@ fun TvTextField(
                 .fillMaxWidth()
                 .focusRequester(box)
                 .clip(shape)
-                .background(Color.White.copy(alpha = if (lit) 0.16f else 0.09f))
-                // Conditional, not border(0.dp): 0dp is Dp.Hairline — a
-                // one-pixel line in the accent on every unfocused field.
-                .then(if (lit) Modifier.border(2.dp, accent, shape) else Modifier)
-                .focusable(interactionSource = boxInteraction)
-                .clickable(interactionSource = boxInteraction, indication = null) { editing = true }
+                .background(ground)
+                .tvPress(boxInteraction) { editing = true }
                 .padding(horizontal = 18.dp, vertical = 14.dp)
         ) {
             BasicTextField(
@@ -452,6 +439,21 @@ fun TvTextField(
                 }),
                 modifier = Modifier
                     .fillMaxWidth()
+                    // A remote with no keyboard of its own has only the arrows
+                    // to leave by, and the field kept those for its cursor.
+                    .onPreviewKeyEvent { e ->
+                        val way = when (e.key) {
+                            Key.DirectionDown -> FocusDirection.Down
+                            Key.DirectionUp -> FocusDirection.Up
+                            else -> return@onPreviewKeyEvent false
+                        }
+                        if (e.type == KeyEventType.KeyDown) {
+                            box.requestSafely()
+                            editing = false
+                            focusManager.moveFocus(way)
+                        }
+                        true
+                    }
                     .focusRequester(field)
                     .focusProperties { canFocus = editing }
                     .onFocusChanged { state ->

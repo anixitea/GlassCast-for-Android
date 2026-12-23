@@ -1,5 +1,7 @@
 package com.glasscast.app.tv
 
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.focus.focusTarget
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.focusable
@@ -14,7 +16,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -132,33 +133,48 @@ internal fun TvTranscriptScreen(
         transcripts.transcribe(episode)
     }
 
+    // Material Glass: the player's own layout, so opening this over it changes
+    // only the right side. The words go over the foot of the cover.
+    val hero = colors.tones != null
     Box(
         Modifier
             .fillMaxSize()
             // Nothing behind this screen is reachable from it: the arrows stay here.
-            .onPreviewKeyEvent { e ->
-                shown == null && e.type == KeyEventType.KeyDown &&
-                    e.key in setOf(Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight)
-            }
+            .tvKeepsIn()
     ) {
         TvCoverBackdrop(url = art, colors = colors, darken = 1.4f)
+        if (hero) Artwork(
+            url = art,
+            sizeDp = 540.dp,
+            corner = 0.dp,
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .graphicsLayer { alpha = 0.9f }
+                .meltsInto(right = 0.52f, foot = 0.62f)
+        )
         Row(
             Modifier
                 .fillMaxSize()
-                .padding(horizontal = TvSpacing.overscanH * 1.4f, vertical = TvSpacing.overscanV),
-            verticalAlignment = Alignment.CenterVertically
+                .padding(
+                    start = if (hero) TvSpacing.overscanH else TvSpacing.overscanH * 1.4f,
+                    end = if (hero) TvSpacing.overscanH else TvSpacing.overscanH * 1.4f,
+                    top = TvSpacing.overscanV, bottom = TvSpacing.overscanV
+                ),
+            verticalAlignment = if (hero) Alignment.Bottom else Alignment.CenterVertically
         ) {
-            Column(Modifier.width(300.dp)) {
-                Artwork(url = art, sizeDp = 300.dp, corner = 26.dp)
-                Spacer(Modifier.height(20.dp))
+            Column(Modifier.width(if (hero) 330.dp else 300.dp)) {
+                if (!hero) {
+                    Artwork(url = art, sizeDp = 300.dp, corner = 26.dp)
+                    Spacer(Modifier.height(20.dp))
+                }
                 Text(
-                    text = feed?.title.orEmpty().uppercase(),
-                    style = MaterialTheme.typography.labelLarge,
+                    text = feed?.title.orEmpty().let { if (hero) it else it.uppercase() },
+                    style = if (hero) MaterialTheme.typography.titleSmall else MaterialTheme.typography.labelLarge,
                     color = accent,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(if (hero) 2.dp else 4.dp))
                 Text(
                     text = episode.title,
                     style = MaterialTheme.typography.titleLarge,
@@ -167,7 +183,7 @@ internal fun TvTranscriptScreen(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            Spacer(Modifier.width(72.dp))
+            Spacer(Modifier.width(if (hero) 54.dp else 72.dp))
             Box(
                 Modifier
                     .weight(1f)
@@ -230,6 +246,12 @@ internal fun TvTranscriptScreen(
                     else -> Column(
                         Modifier
                             .fillMaxSize()
+                            // With nothing here to press, the page itself holds the
+                            // remote, or the arrows moved about the player behind it.
+                            .then(
+                                if (!loading && (job != null || ready)) Modifier
+                                else Modifier.focusRequester(focus).focusTarget()
+                            )
                             .padding(horizontal = 24.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
@@ -241,19 +263,19 @@ internal fun TvTranscriptScreen(
                             job == TranscriptJob.Working -> {
                                 ReadAlongStatus(accent, service?.let { tr("Transcribing with {0}…", it.label) } ?: tr("Transcribing…"))
                                 Spacer(Modifier.height(22.dp))
-                                TvChip(tr("Cancel"), selected = false, accent = accent, glyph = glyph, modifier = Modifier.focusRequester(focus)) {
+                                TvChip(tr("Cancel"), selected = false, accent = accent, modifier = Modifier.focusRequester(focus)) {
                                     transcripts.cancel(episode)
                                 }
                             }
                             job is TranscriptJob.Failed -> {
                                 ReadAlongNote(failureText(job.reason, service?.label.orEmpty()))
                                 Spacer(Modifier.height(22.dp))
-                                TvChip(tr("Try again"), selected = true, accent = accent, glyph = glyph, modifier = Modifier.focusRequester(focus)) {
+                                TvChip(tr("Try again"), selected = true, accent = accent, modifier = Modifier.focusRequester(focus)) {
                                     start()
                                 }
                             }
                             ready -> {
-                                TvChip(tr("Transcribe"), selected = true, accent = accent, glyph = glyph, modifier = Modifier.focusRequester(focus)) {
+                                TvChip(tr("Transcribe"), selected = true, accent = accent, modifier = Modifier.focusRequester(focus), icon = com.glasscast.app.ui.OwnGlyphs.Transcribe) {
                                     start()
                                 }
                                 Spacer(Modifier.height(12.dp))
@@ -275,7 +297,7 @@ internal fun TvTranscriptScreen(
 @Composable
 private fun ReadAlongStatus(accent: Color, text: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        CircularProgressIndicator(strokeWidth = 2.dp, color = accent, modifier = Modifier.size(20.dp))
+        com.glasscast.app.ui.Spinner(20.dp, accent)
         Spacer(Modifier.width(12.dp))
         Text(text, style = MaterialTheme.typography.titleMedium, color = Color.White.copy(alpha = 0.78f))
     }

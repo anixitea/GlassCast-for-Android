@@ -1,5 +1,8 @@
 package com.glasscast.app.ui
 
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.semantics.semantics
+import com.glasscast.app.ui.liquid.filled
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalGraphicsContext
 import androidx.compose.ui.graphics.asImageBitmap
@@ -58,7 +61,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.MoreHoriz
-import androidx.compose.material3.Icon
+import com.glasscast.app.ui.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -95,6 +98,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.onSizeChanged
@@ -112,7 +116,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
-import com.glasscast.app.ui.liquid.frostedGlass
+import com.glasscast.app.ui.liquid.clear
+import com.glasscast.app.ui.liquid.tonePiece
 import com.glasscast.app.ui.seaglass.GlassRecipe
 import com.glasscast.app.ui.seaglass.Pigment
 import com.glasscast.app.ui.seaglass.Pigments
@@ -235,7 +240,21 @@ class MenuContent(
     val header: MenuHeader? = null,
     val quick: List<List<MenuItem>> = emptyList(),
     val wide: MenuItem? = null,
-    val groups: List<List<MenuItem>> = emptyList()
+    val groups: List<List<MenuItem>> = emptyList(),
+    /**
+     * Material Glass: the same menu as its lines, one or two choices to a
+     * line and four lines at the most. Null, it's made of the rest, one line
+     * a choice. There's no title over it (it hangs from what it's about)
+     * unless it has something to ask: [glassHeader].
+     */
+    val glass: List<List<MenuItem>>? = null,
+    val glassHeader: MenuHeader? = null,
+    /**
+     * With Simple Menu on: the same choices as round buttons in a fan
+     * (FanMenu.kt), known by their symbols, six at the most. Null where a
+     * menu has no such form: a list to pick from, or a question.
+     */
+    val fan: List<MenuItem>? = null
 )
 
 /** Settings › Appearance › Dynamic color: a menu about a show takes that show's colors. */
@@ -249,13 +268,42 @@ val LocalDynamicColor = compositionLocalOf { false }
 @Stable
 class MenuAnchor internal constructor() {
     internal var coords: LayoutCoordinates? = null
-    /** The thing's own corner; null for a round button. */
+    /** Or just a place, in the app's window (TouchedAnchor). */
+    internal var spot: Offset? = null
+    /** The thing's own corner; null for a round button. [foot] is its lower two's, where they differ (a row in a group). */
     internal var corner: Dp? = null
+    internal var foot: Dp? = null
     /** Held for its menu (2.4): how far it has swelled, 1 at rest (see holdForMenu). */
     internal val lift = Animatable(1f)
     /** [PressedAnchor]'s: the held thing's swell the moment its menu opened. */
     internal var scale = 1f
+
+    /*
+     * Material Glass: the finger that's holding, on the screen, for a menu
+     * that opens round it. The page keeps the gesture after the menu's window
+     * is up (Android gives a finger to the window it landed on until it
+     * lifts), so it passes the finger on from here: slide onto a choice and
+     * let go. [lifts] counts the times it has lifted.
+     */
+    internal var finger by mutableStateOf<Offset?>(null)
+    internal var lifts by mutableIntStateOf(0)
+    internal var following = false
+
+    /**
+     * It has gone looking since the menu opened, and not just rested where it
+     * held. Let go on nothing then, it means to be out of the menu; let go
+     * where it was, it's a menu held open, to be tapped.
+     */
+    internal var wandered = false
+    internal var pressedAt: Offset? = null
 }
+
+/**
+ * The page without the bars over it, as their blur records it. Something held
+ * low on the page is lifted from here: in the window's copy the mini player
+ * and the tab bar lie across it.
+ */
+internal val LocalPageItself = androidx.compose.runtime.staticCompositionLocalOf<dev.chrisbanes.haze.HazeState?> { null }
 
 /** The anchor of the button a menu is composed in. */
 val LocalMenuAnchor = compositionLocalOf<MenuAnchor?> { null }
@@ -274,24 +322,31 @@ internal val PressedAnchor = MenuAnchor()
 internal fun MenuAnchor.press() {
     PressedAnchor.coords = coords
     PressedAnchor.corner = corner
+    PressedAnchor.foot = foot
     PressedAnchor.scale = lift.value
+    PressedAnchor.finger = finger
+    PressedAnchor.following = finger != null
+    PressedAnchor.pressedAt = finger
+    PressedAnchor.wandered = false
 }
 
 /**
  * Marks this as where [anchor]'s menu opens from; [corner] when it isn't
- * round. Held for its menu, it's this that swells (see holdForMenu), about
- * its own middle, so its place stays the one the menu knows.
+ * round, and [foot] when its lower two are another. Held for its menu, it's
+ * this that swells (see holdForMenu), about its own middle, so its place
+ * stays the one the menu knows, and lifted it's cut to these corners.
  */
-fun Modifier.menuAnchor(anchor: MenuAnchor, corner: Dp? = null): Modifier = this
-    .onGloballyPositioned {
-        anchor.coords = it
-        anchor.corner = corner
-    }
-    .graphicsLayer {
-        val k = anchor.lift.value
-        scaleX = k
-        scaleY = k
-    }
+fun Modifier.menuAnchor(anchor: MenuAnchor, corner: Dp? = null, foot: Dp? = corner): Modifier {
+    anchor.corner = corner
+    anchor.foot = foot
+    return this
+        .onGloballyPositioned { anchor.coords = it }
+        .graphicsLayer {
+            val k = anchor.lift.value
+            scaleX = k
+            scaleY = k
+        }
+}
 
 /**
  * Tap, or hold for [anchor]'s menu, the way every held menu works (2.4,
@@ -321,7 +376,7 @@ fun Modifier.holdForMenu(
     LaunchedEffect(pressed, onHold != null) {
         if (pressed && onHold == null) {
             // Nothing to hold for: it just gives, as any card does (pressGive).
-            anchor.lift.animateTo(Motion.PRESS_SCALE, Motion.hold())
+            anchor.lift.animateTo(Motion.pressScale, Motion.fine(Motion.hold()))
         } else if (pressed) {
             // A few dp bigger, whatever its size: a cover grows by about
             // 5%, a row by 2%, never more than 6%.
@@ -331,21 +386,53 @@ fun Modifier.holdForMenu(
                 swell,
                 keyframes {
                     durationMillis = swellMs
-                    Motion.PRESS_SCALE at 90 using FastOutSlowInEasing
+                    Motion.pressScale at 90 using FastOutSlowInEasing
                 }
             )
         } else {
-            anchor.lift.animateTo(1f, Motion.release())
+            anchor.lift.animateTo(1f, Motion.fine(Motion.release()))
         }
     }
-    return this.combinedClickable(
+    val follow = if (onHold == null || (com.glasscast.app.ui.liquid.LocalLiquid.current == null && !LocalSimpleMenu.current)) Modifier else Modifier.pointerInput(anchor) {
+        val astray = Astray.toPx()
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+            fun screen(at: Offset): Offset? = anchor.coords?.takeIf { it.isAttached }?.let { it.positionOnScreen() + at }
+            anchor.finger = screen(down.position)
+            PressedAnchor.following = false
+            while (true) {
+                val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                if (PressedAnchor.following) {
+                    if (change.pressed) {
+                        val here = screen(change.position)
+                        PressedAnchor.finger = here
+                        val from = PressedAnchor.pressedAt
+                        if (here != null && from != null && (here - from).getDistance() > astray) PressedAnchor.wandered = true
+                    }
+                    change.consume()
+                }
+                if (!change.pressed) {
+                    if (PressedAnchor.following) {
+                        PressedAnchor.following = false
+                        PressedAnchor.lifts++
+                    }
+                    break
+                }
+            }
+        }
+    }
+    return this.then(follow).combinedClickable(
         interactionSource = interaction,
         indication = null,
         enabled = enabled,
-        onClick = onClick,
+        onClick = {
+            onClick()
+            haptics.touch()
+        },
         onLongClick = onHold?.let { hold ->
             {
-                haptics.play(Haptic.Expand)
+                haptics.play(Haptic.Hold)
                 // Fully swollen as it opens, so the copy of the page the
                 // menu takes has it at exactly the size it lifts at.
                 scope.launch { anchor.lift.snapTo(swell) }
@@ -360,6 +447,9 @@ fun Modifier.holdForMenu(
 /** How much a held thing swells: this much on its longer side, up to this share. */
 private val HeldSwellBy = 8.dp
 private const val HeldSwellMax = 0.06f
+
+/** How far a finger goes, once a menu's open under it, before it's more than an unsteady hold. */
+private val Astray = 34.dp
 
 /** How hard the page behind a held thing's menu blurs. */
 private val HeldBlur = 18.dp
@@ -386,9 +476,74 @@ fun GlassMenu(
     anchor: MenuAnchor? = LocalMenuAnchor.current,
     artUrl: String = content.header?.artUrl.orEmpty()
 ) {
-    TrayWindow(expanded, onDismiss, anchor, artUrl, dark) { ink, pull ->
-        var stack by remember { mutableStateOf(emptyList<MenuPage>()) }
-        LaunchedEffect(expanded) { if (expanded) stack = emptyList() }
+    val simple = LocalSimpleMenu.current
+    // Material Glass has no tray: its choices are pieces of glass that come
+    // out of the button by themselves (MeltMenu).
+    val pieces: (@Composable (TrayInk, TrayFrame, com.glasscast.app.ui.liquid.LiquidBackdrop?, Boolean, Raise) -> Unit) = { ink, frame, behind, ready, raise ->
+        MeltMenu(
+            content = content,
+            tones = ink.tones ?: com.glasscast.app.ui.liquid.glassTones(ink.accent, ink.dark),
+            glass = ink.over ?: com.glasscast.app.ui.liquid.glassTones(ink.accent, !ink.dark),
+            behind = behind,
+            ready = ready,
+            open = expanded,
+            anchor = frame.anchor,
+            anchorCorner = frame.anchorCorner,
+            held = anchor === PressedAnchor,
+            top = frame.statusBottom,
+            foot = frame.navTop,
+            raise = raise.by,
+            raised = { raise.done.value },
+            fan = simple,
+            onDismiss = onDismiss
+        )
+    }
+    // Simple Menu in the other looks: the fan in their own buttons, and the
+    // tray only for a page behind one of them (an episode's notes).
+    var reading by remember { mutableStateOf<MenuPage?>(null) }
+    LaunchedEffect(expanded) { if (expanded) reading = null }
+    val round = content.fan?.takeIf { simple && it.isNotEmpty() && reading == null }
+    val fan: (@Composable (TrayInk, TrayFrame, Offset) -> Unit)? = if (round == null) null else { ink, frame, origin ->
+        val haptics = rememberHaptics()
+        val held = anchor === PressedAnchor
+        val middle = remember(frame.anchor, held) {
+            PressedAnchor.finger?.takeIf { held }?.minus(origin) ?: frame.anchor?.center ?: Offset(0f, frame.navTop)
+        }
+        Fan(
+            items = round,
+            center = middle,
+            held = held,
+            open = expanded,
+            ready = true,
+            origin = { origin },
+            top = frame.statusBottom,
+            foot = frame.navTop,
+            ink = ink.round?.ink ?: ink.on(false),
+            hotInk = ink.round?.litInk ?: ink.on(true),
+            danger = ink.round?.danger ?: MaterialTheme.colorScheme.error,
+            button = { i, lit ->
+                val t = ink.round
+                if (t != null) Modifier.roundPiece(if (i < round.size) t.button else t.lit, t.lit, lit)
+                else Modifier.trayPiece(ink, CircleShape, on = lit.value > 0.5f, seed = 71 + i, lit = lit)
+            },
+            plate = ink.round?.let { Modifier.background(it.button, RoundedCornerShape(percent = 50)) }
+                ?: Modifier.trayPiece(ink, RoundedCornerShape(percent = 50), on = false, seed = 70, lit = remember { mutableStateOf(0f) }),
+            cross = !held,
+            crossInk = ink.round?.litInk ?: ink.on(false),
+            onChoose = { item, _ ->
+                haptics.play(Haptic.Tap)
+                val page = item.page
+                if (page != null) reading = page() else {
+                    if (!item.keepOpen) onDismiss()
+                    item.onClick()
+                }
+            },
+            onDismiss = onDismiss
+        )
+    }
+    TrayWindow(expanded, onDismiss, anchor, artUrl, dark, pieces, fan) { ink, pull ->
+        var stack by remember { mutableStateOf(listOfNotNull(reading)) }
+        LaunchedEffect(expanded) { if (expanded && reading == null) stack = emptyList() }
         val haptics = rememberHaptics()
         // The first page's height, for a page of notes to keep.
         var firstHeight by remember { mutableIntStateOf(0) }
@@ -650,7 +805,12 @@ fun GlassPanel(
             item.onClick()
         }
         Column {
-            TrayHeader(header, ink, pull, onAction = {})
+            TrayHeader(header, ink, pull, onAction = {
+                if (it.checked == null) choose(it) else {
+                    haptics.play(if (it.checked) Haptic.ToggleOff else Haptic.ToggleOn)
+                    it.onClick()
+                }
+            })
             Spacer(Modifier.height(14.dp))
             Column(
                 Modifier
@@ -680,6 +840,50 @@ fun GlassPanel(
     }
 }
 
+/**
+ * [TrayWindow] for [SheetPanel]: what's in it is the caller's, drawn in the
+ * tray's own colors all through, and `head` is the menus' own head.
+ */
+@Composable
+internal fun TrayPanel(
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    onGone: () -> Unit,
+    anchor: MenuAnchor?,
+    dark: Boolean?,
+    atTop: Boolean,
+    tall: Boolean,
+    body: @Composable (TrayColors, head: @Composable (MenuHeader, (@Composable () -> Unit)?) -> Unit) -> Unit
+) {
+    TrayWindow(expanded, onDismiss, anchor, "", dark, toTop = atTop, tall = tall, onGone = onGone) { ink, pull ->
+        val colors = remember(ink) { TrayColors(ink.tray, ink.ink, ink.muted, ink.accent, ink.tile, ink.dark) }
+        val inside: @Composable () -> Unit = {
+            CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides ink.ink) {
+                body(colors) { header, lead -> TrayHeader(header, ink, pull, lead) {} }
+            }
+        }
+        val look = com.glasscast.app.ui.liquid.LocalLiquid.current
+        if (look == null || ink.tones == null || ink.over == null) inside() else {
+            // On glass, everything a page would set in its own cards is a
+            // tint of what's under it instead.
+            val pane = remember(ink) { com.glasscast.app.ui.liquid.paneTokens(ink.tones, ink.over) }
+            CompositionLocalProvider(com.glasscast.app.ui.liquid.LocalLiquid provides pane) {
+                MaterialTheme(colorScheme = remember(pane) { com.glasscast.app.ui.liquid.liquidScheme(pane) }, typography = MaterialTheme.typography, content = inside)
+            }
+        }
+    }
+}
+
+/**
+ * Material Glass: what opened a menu near the foot of the screen comes up to
+ * make room for it underneath: how far, and how much of that it has come.
+ */
+@Stable
+private class Raise {
+    val by = mutableFloatStateOf(0f)
+    val done = Animatable(0f)
+}
+
 /** Pulling the tray's head away (down at the foot, up at the top): how far, and letting go. */
 private class TrayPull(val onPull: (Float) -> Unit, val onRelease: () -> Unit)
 
@@ -690,6 +894,7 @@ private class TrayPull(val onPull: (Float) -> Unit, val onRelease: () -> Unit)
 private data class TrayFrame(
     val anchor: Rect?,
     val anchorCorner: Float?,
+    val anchorFoot: Float?,
     val statusBottom: Float,
     val navTop: Float,
     val screenBottom: Float
@@ -701,7 +906,7 @@ private data class TrayFrame(
  * settling rather than stopping. 2.3's first springs were quicker and
  * stiffer than that, and the menus read as snappier than the rest of the app.
  */
-private val TrayOpen = spring<Float>(dampingRatio = 0.86f, stiffness = 320f)
+private val TrayOpen get() = if (Motion.lively) spring(dampingRatio = 0.64f, stiffness = 300f, visibilityThreshold = Motion.FINE) else spring(dampingRatio = 0.86f, stiffness = 320f, visibilityThreshold = Motion.FINE)
 private val TrayClose = spring<Float>(dampingRatio = 0.86f, stiffness = 320f)
 
 /** 0 below [from], 1 above [to], eased between (smoothstep). */
@@ -727,6 +932,16 @@ private fun TrayWindow(
     anchor: MenuAnchor?,
     artUrl: String,
     dark: Boolean?,
+    /** Material Glass: drawn over the page in place of the tray. Given the page to refract, and whether it's been copied yet. */
+    pieces: (@Composable (TrayInk, TrayFrame, com.glasscast.app.ui.liquid.LiquidBackdrop?, Boolean, Raise) -> Unit)? = null,
+    /** Simple Menu in the other looks: drawn over the page in place of the tray, while there is one. Given where this window is on the screen. */
+    fan: (@Composable (TrayInk, TrayFrame, Offset) -> Unit)? = null,
+    /** At the top of the screen wherever it was opened from: it's typed in, and the keyboard has the foot. */
+    toTop: Boolean = false,
+    /** May take most of the screen. */
+    tall: Boolean = false,
+    /** It has folded away. */
+    onGone: () -> Unit = {},
     body: @Composable (TrayInk, TrayPull) -> Unit
 ) {
     var showing by remember { mutableStateOf(false) }
@@ -746,6 +961,7 @@ private fun TrayWindow(
             closing = true
             grow.animateTo(0f, TrayClose)
             showing = false
+            onGone()
         }
     }
     // Opening, the choices come up once the shape has some size. Closing,
@@ -763,6 +979,27 @@ private fun TrayWindow(
         }
     }
 
+    // A page opened from the fan: the tray grows out of what the fan was round
+    // as any does, under a dim that's already there.
+    var fanned by remember { mutableStateOf(false) }
+    var regrown by remember { mutableStateOf(false) }
+    LaunchedEffect(expanded, fan != null) {
+        if (!expanded) return@LaunchedEffect
+        if (fan != null) fanned = true else if (fanned) {
+            fanned = false
+            regrown = true
+            grow.snapTo(0f)
+            grow.animateTo(1f, TrayOpen)
+        }
+    }
+    LaunchedEffect(expanded) { if (!expanded) { regrown = false; fanned = false } }
+    val dimmed: () -> Float = { if (regrown && !closing) 1f else grow.value.coerceIn(0f, 1f) }
+
+    val raise = remember { Raise() }
+    LaunchedEffect(expanded) {
+        raise.done.animateTo(if (expanded) 1f else 0f, spring(dampingRatio = 0.9f, stiffness = if (expanded) 420f else 520f, visibilityThreshold = 0.001f))
+    }
+
     val ink = trayInk(artUrl, dark)
     val density = LocalDensity.current
     val hostView = LocalView.current
@@ -775,6 +1012,10 @@ private fun TrayWindow(
     var page by remember { mutableStateOf<ImageBitmap?>(null) }
     var pageSize by remember { mutableStateOf(IntSize.Zero) }
     var liftedScale by remember { mutableFloatStateOf(1f) }
+    val pageItself = LocalPageItself.current
+    var bare by remember { mutableStateOf<ImageBitmap?>(null) }
+    var bareAt by remember { mutableStateOf(Offset.Zero) }
+    val ground = MaterialTheme.colorScheme.background
     val liftClip = remember { Path() }
     LaunchedEffect(expanded) { if (expanded) liftedScale = PressedAnchor.scale.coerceAtLeast(1f) }
 
@@ -810,6 +1051,14 @@ private fun TrayWindow(
         if (!copied) return@LaunchedEffect
         val image = copy.asImageBitmap()
         if (lifted) {
+            // Down where the bars are: the page by itself, or they'd be lifted with it.
+            // Not in the player, which is over the page and the bars both.
+            val low = PlayerDepth.floatValue < 0.01f && PressedAnchor.coords?.takeIf { it.isAttached }?.let { it.positionInRoot().y + it.size.height > h - with(density) { 190.dp.toPx() } } == true
+            val own = if (low) pageItself?.areas?.firstOrNull { it.contentLayer != null } else null
+            bare = own?.let { area ->
+                bareAt = area.positionOnScreen
+                runCatching { area.contentLayer?.takeUnless { it.isReleased }?.toImageBitmap() }.getOrNull()
+            }
             pageSize = IntSize(w, h)
             page = image
         }
@@ -819,7 +1068,9 @@ private fun TrayWindow(
             drawImage(image, dstSize = IntSize(w, h), filterQuality = FilterQuality.Low)
         }
         behind.size = IntSize(w, h)
-        behind.ground = ink.tray
+        // The page's own color, which is what's down its side: the glass
+        // looks for what's different from it (MELT_AGSL's busy).
+        behind.ground = (2..7).map { copy.getPixel(1, copy.height * it / 10) }.groupingBy { it }.eachCount().maxBy { it.value }.key.let { Color(it).copy(alpha = 1f) }
         behind.ready = true
         behindReady = true
     }
@@ -842,14 +1093,17 @@ private fun TrayWindow(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
+        // The picture behind the page (ui/scenery) is behind the page, not in here.
+        CompositionLocalProvider(com.glasscast.app.ui.scenery.LocalScenery provides null) {
         val view = LocalView.current
         DisposableEffect(view) {
             (view.parent as? DialogWindowProvider)?.window?.let { coverScreen(it, view, hostLightBars) }
             onDispose { }
         }
         var frame by remember { mutableStateOf<TrayFrame?>(null) }
+        var windowAt by remember { mutableStateOf(Offset.Zero) }
         // Opened from the top half: settle under the button, if there's room.
-        val atTop = frame?.let { f ->
+        val atTop = toTop || frame?.let { f ->
             val a = f.anchor
             a != null && a.center.y < f.screenBottom / 2f &&
                 f.navTop - a.bottom > with(density) { 260.dp.toPx() }
@@ -880,15 +1134,20 @@ private fun TrayWindow(
                     // Everything in this window's terms: the button (in the
                     // app's window), the status bar, the foot of the screen.
                     val origin = box.positionOnScreen()
+                    windowAt = origin
                     val from = anchor?.coords?.takeIf { it.isAttached }?.let { c ->
                         Rect(c.positionOnScreen() - origin, Size(c.size.width.toFloat(), c.size.height.toFloat()))
-                    } ?: frame?.anchor
+                    } ?: frame?.anchor ?: anchor?.spot?.let { s ->
+                        val on = IntArray(2).also { hostView.rootView.getLocationOnScreen(it) }
+                        Rect(Offset(s.x + on[0] - origin.x, s.y + on[1] - origin.y), with(density) { 24.dp.toPx() })
+                    }
                     val at = IntArray(2).also { hostView.rootView.getLocationOnScreen(it) }
                     behind.origin = Offset(at[0] - origin.x, at[1] - origin.y)
                     val foot = (at[1] + hostView.rootView.height - origin.y).coerceAtMost(box.size.height.toFloat())
                     val next = TrayFrame(
                         anchor = from,
                         anchorCorner = anchor?.corner?.let { with(density) { it.toPx() } },
+                        anchorFoot = anchor?.foot?.let { with(density) { it.toPx() } },
                         statusBottom = (statusTop - origin.y).coerceAtLeast(0f),
                         navTop = foot - navBottom,
                         screenBottom = foot
@@ -903,7 +1162,7 @@ private fun TrayWindow(
                     Modifier
                         .fillMaxSize()
                         .graphicsLayer {
-                            alpha = grow.value.coerceIn(0f, 1f)
+                            alpha = dimmed()
                             val r = HeldBlur.toPx()
                             renderEffect = BlurEffect(r, r, TileMode.Clamp)
                         }
@@ -917,11 +1176,13 @@ private fun TrayWindow(
             Box(
                 Modifier
                     .fillMaxSize()
-                    .graphicsLayer { alpha = grow.value.coerceIn(0f, 1f) }
+                    .graphicsLayer { alpha = dimmed() }
                     .background(
                         Color.Black.copy(
                             alpha = when {
                                 pageImage != null -> if (ink.dark) 0.30f else 0.14f
+                                // Pieces of glass over a page that's still there.
+                                ink.glass -> if (ink.dark) 0.26f else 0.10f
                                 ink.dark -> 0.46f
                                 else -> 0.30f
                             }
@@ -941,27 +1202,45 @@ private fun TrayWindow(
                             alpha = if (closing) ease(0f, 0.25f, grow.value) else 1f
                         }
                         .drawBehind {
-                            val a = frame?.anchor ?: return@drawBehind
+                            val up = raise.by.floatValue * raise.done.value
+                            val a = frame?.anchor?.translate(0f, -up) ?: return@drawBehind
                             val s0 = liftedScale
                             val q = grow.value.coerceIn(0f, 1f)
                             val k = if (closing) mix(1f, s0, q) else s0
                             val corner = (frame?.anchorCorner ?: (min(a.width, a.height) / 2f)) * k
                             val c = a.center
-                            val hw = a.width * k / 2f
-                            val hh = a.height * k / 2f
+                            // Half a dp inside it: its own edge is already
+                            // blended with the page it's cut from, and that
+                            // came along as a pale line round it.
+                            // (Sea Glass's cards have a hairline there, and paper behind them.)
+                            val trim = if (ink.sea != null) 0f else 0.5.dp.toPx()
+                            val hw = a.width * k / 2f - trim
+                            val hh = a.height * k / 2f - trim
                             liftClip.reset()
-                            liftClip.addRoundRect(RoundRect(c.x - hw, c.y - hh, c.x + hw, c.y + hh, CornerRadius(corner)))
+                            val high = CornerRadius((corner - trim).coerceAtLeast(0f))
+                            val low = CornerRadius(((frame?.anchorFoot?.times(k) ?: corner) - trim).coerceAtLeast(0f))
+                            liftClip.addRoundRect(RoundRect(Rect(c.x - hw, c.y - hh, c.x + hw, c.y + hh), high, high, low, low))
                             clipPath(liftClip) {
                                 scale(k / s0, pivot = c) {
-                                    val o = behind.origin
-                                    drawImage(pageImage, dstOffset = IntOffset(o.x.roundToInt(), o.y.roundToInt()), dstSize = pageSize)
+                                    val sharp = bare
+                                    if (sharp != null) {
+                                        drawRect(ground)
+                                        drawImage(sharp, topLeft = Offset(bareAt.x - windowAt.x, bareAt.y - windowAt.y - up))
+                                    } else {
+                                        val o = behind.origin
+                                        drawImage(pageImage, dstOffset = IntOffset(o.x.roundToInt(), (o.y - up).roundToInt()), dstSize = pageSize)
+                                    }
                                 }
                             }
                         }
                 )
             }
             val f = frame
-            if (f != null) {
+            if (f != null && ink.glass && pieces != null) {
+                pieces(ink, f, if (behindReady) behind else null, behindReady || !glassWanted, raise)
+            } else if (f != null && fan != null) {
+                fan(ink, f, windowAt)
+            } else if (f != null) {
                 Layout(
                     content = {
                         Box(
@@ -985,9 +1264,11 @@ private fun TrayWindow(
                     val w = (constraints.maxWidth - side * 2).coerceAtMost(520.dp.roundToPx()).coerceAtLeast(0)
                     // The tab bar's foot: it stands 8dp over the gesture bar in every look.
                     val foot = f.navTop - 8.dp.toPx()
-                    val tallest = f.screenBottom * 0.55f
-                    val topY = if (atTop) f.anchor!!.bottom + 10.dp.toPx() else 0f
-                    val room = if (atTop) foot - topY else foot - (f.statusBottom + 16.dp.toPx())
+                    val tallest = f.screenBottom * if (tall) 0.80f else 0.55f
+                    val ceiling = f.statusBottom + (if (toTop) 10.dp else 16.dp).toPx()
+                    val topY = if (toTop) ceiling else if (atTop) f.anchor!!.bottom + 10.dp.toPx() else 0f
+                    // One that may be tall comes up over what opened it rather than being cut short.
+                    val room = if (atTop && !tall) foot - topY else foot - ceiling
                     val tray = measurables.first().measure(
                         Constraints(minWidth = w, maxWidth = w, minHeight = 0, maxHeight = minOf(tallest, room).roundToInt().coerceAtLeast(0))
                     )
@@ -997,7 +1278,7 @@ private fun TrayWindow(
                     layout(constraints.maxWidth, constraints.maxHeight) {
                         val x = (constraints.maxWidth - w) / 2
                         val h = tray.height.toFloat()
-                        val y = (if (atTop) topY else foot - h).roundToInt()
+                        val y = (if (atTop) minOf(topY, foot - h).coerceAtLeast(ceiling) else foot - h).roundToInt()
                         val target = Rect(x.toFloat(), y.toFloat(), x + w.toFloat(), y + h)
                         // No button to grow from: a small pill at the tray's foot.
                         val from = f.anchor ?: Rect(target.center.x - nub, target.bottom - nub * 2, target.center.x + nub, target.bottom)
@@ -1024,13 +1305,15 @@ private fun TrayWindow(
                             shape = MorphShape((w - rw) / 2f, if (atTop) 0f else h - rh, rw, rh, mix(fromCorner, corner, q))
                             clip = true
                             alpha = bodyAlpha(g, small)
-                            shadowElevation = lift * q * if (ink.dark) 0.5f else 1f
+                            // Glass is flat, and the dim already lifts it off the page.
+                            shadowElevation = if (ink.glass) 0f else lift * q * if (ink.dark) 0.5f else 1f
                             ambientShadowColor = Color.Black.copy(alpha = 0.4f)
                             spotShadowColor = Color.Black.copy(alpha = 0.4f)
                         }
                     }
                 }
             }
+        }
         }
     }
 }
@@ -1126,7 +1409,13 @@ private class TrayInk(
     val colored: Pigment = Pigments.FogLight,
     /** Sea Glass: the cover's color washed over the paper, and into each tile. */
     val wash: SeaWash? = null,
-    val tileWash: Color = Color.Transparent
+    val tileWash: Color = Color.Transparent,
+    /** Material Glass: the tones all of these come from. */
+    val tones: com.glasscast.app.ui.liquid.GlassTones? = null,
+    /** And the other way round, as the bars are: what a menu's choices are made of. */
+    val over: com.glasscast.app.ui.liquid.GlassTones? = null,
+    /** Original: Simple Menu's round buttons. */
+    val round: com.glasscast.app.ui.liquid.RoundTones? = null
 ) {
     /** What reads on a button. */
     fun on(lit: Boolean): Color = if (sea != null) (if (lit) colored.ink else clear.ink) else ink
@@ -1141,6 +1430,9 @@ private fun trayInk(artUrl: String, forceDark: Boolean?): TrayInk {
     val cover = LocalDynamicColor.current && artUrl.isNotBlank()
     val (art, _) = rememberArtworkColors(if (cover) artUrl else "")
     val dark = forceDark ?: (tokens?.dark ?: liquid?.dark ?: com.glasscast.app.ui.theme.LocalIsDark.current)
+    val round = remember(art.meshAccent, cover, dark, scheme.primary) {
+        com.glasscast.app.ui.liquid.roundTones(if (cover) art.meshAccent else scheme.primary, scheme.primary, dark)
+    }
     return when {
         // Sea Glass: paper washed with the cover's glass, glass buttons, the
         // show page's cards for tiles. Without a cover, plain paper and
@@ -1169,18 +1461,25 @@ private fun trayInk(artUrl: String, forceDark: Boolean?): TrayInk {
         // Glass: a frosted pane (a breath of the cover in it), tiles and
         // buttons as clearer glass in it.
         liquid != null -> {
-            val base = if (dark) Color(0xFF1F1F22) else Color(0xFFF7F7F9)
+            val t = remember(art.meshAccent, cover, dark, liquid) {
+                if (cover) com.glasscast.app.ui.liquid.glassTones(art.meshAccent, dark) else liquid.tones(dark)
+            }
+            val over = remember(art.meshAccent, cover, dark, liquid) {
+                if (cover) com.glasscast.app.ui.liquid.glassTones(art.meshAccent, !dark) else liquid.tones(!dark)
+            }
             TrayInk(
-                tray = if (cover) lerp(base, art.meshBase, if (dark) 0.34f else 0.14f) else base,
-                tile = if (dark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.045f),
-                button = if (dark) Color.White.copy(alpha = 0.13f) else Color.Black.copy(alpha = 0.075f),
-                buttonOn = if (dark) Color.White.copy(alpha = 0.26f) else Color.Black.copy(alpha = 0.15f),
-                ink = if (dark) Color.White else Color.Black,
-                muted = if (dark) Color.White.copy(alpha = 0.6f) else Color.Black.copy(alpha = 0.55f),
-                accent = com.glasscast.app.ui.liquid.legibleAccent(if (cover) art.meshAccent else liquid.accent, dark),
+                tray = t.container,
+                tile = t.onContainer.copy(alpha = 0.07f),
+                button = t.onContainer.copy(alpha = 0.10f),
+                buttonOn = t.onContainer.copy(alpha = 0.24f),
+                ink = t.onContainer,
+                muted = t.onContainer.copy(alpha = 0.72f),
+                accent = t.primary,
                 hairline = null,
                 dark = dark,
-                glass = true
+                glass = true,
+                tones = t,
+                over = over
             )
         }
         // Original, at night: the cover's hue, deep and quiet; a near-black
@@ -1197,7 +1496,8 @@ private fun trayInk(artUrl: String, forceDark: Boolean?): TrayInk {
                 accent = if (cover) art.menuAccentDark else com.glasscast.app.ui.liquid.legibleAccent(scheme.primary, true),
                 hairline = null,
                 dark = true,
-                glass = false
+                glass = false,
+                round = round
             )
         }
         // Original, by day: a pale wash of the cover, its tiles and buttons a
@@ -1214,7 +1514,8 @@ private fun trayInk(artUrl: String, forceDark: Boolean?): TrayInk {
                 accent = art.menuAccentLight,
                 hairline = null,
                 dark = false,
-                glass = false
+                glass = false,
+                round = round
             )
         }
         else -> TrayInk(
@@ -1227,7 +1528,8 @@ private fun trayInk(artUrl: String, forceDark: Boolean?): TrayInk {
             accent = com.glasscast.app.ui.liquid.legibleAccent(scheme.primary, false),
             hairline = null,
             dark = false,
-            glass = false
+            glass = false,
+            round = round
         )
     }
 }
@@ -1247,7 +1549,7 @@ private fun trayMaterial(ink: TrayInk, behind: com.glasscast.app.ui.liquid.Liqui
                 ink.wash?.let { drawSeaWash(it, sea.dark, Offset(size.width * 0.2f, 0f), size.width * 0.95f) }
             }
             .border(0.75.dp, sea.hairline, shape)
-        ink.glass -> Modifier.frostedGlass(ink.tray, ink.dark, TrayCorner, finish = false).clip(shape)
+        ink.glass -> Modifier.tonePiece(ink.tray.copy(alpha = 0.97f), TrayCorner, light = 0.7f).clip(shape)
         else -> Modifier
             .clip(shape)
             .background(ink.tray)
@@ -1256,17 +1558,15 @@ private fun trayMaterial(ink: TrayInk, behind: com.glasscast.app.ui.liquid.Liqui
 }
 
 /**
- * Glass's tray over what's behind it: a heavy blur (nothing under it reads),
- * the colors pushed so a cover behind comes through as color, a veil of the
- * pane's own color over that, a bright rim and the edge bending a little.
+ * Glass's tray over what's behind it, for something to read or fill in: more
+ * blur than a menu's pieces, so nothing under it competes with the words, and
+ * no more color than it needs, so what's under it still comes through.
  */
 private fun trayGlass(ink: TrayInk) = com.glasscast.app.ui.liquid.LiquidMaterial(
-    tint = ink.tray.copy(alpha = if (ink.dark) 0.56f else 0.52f),
-    blur = 16.dp,
-    spec = if (ink.dark) 1.5f else 1.35f,
-    dispersion = 0.12f,
-    saturation = 1.6f,
-    refraction = 1f
+    tint = ink.tray,
+    strength = com.glasscast.app.ui.liquid.GlassFinish.Color + 0.06f,
+    ink = ink.ink,
+    blur = com.glasscast.app.ui.liquid.GlassFinish.trayBlur
 )
 
 /**
@@ -1293,11 +1593,10 @@ private fun Modifier.trayPiece(
             glow = { lit.value }
         )
     } else if (ink.glass) {
-        // Glass: each button a capsule of glass in the pane, with its rim
-        // of light and a breath of shadow under it.
+        // Glass: the pane is glass, and its buttons are pieces of it set into the pane.
         val capsule = RoundedCornerShape(percent = 50)
         this
-            .frostedGlass(if (on) ink.buttonOn else ink.button, ink.dark, finish = false)
+            .tonePiece(if (on) ink.buttonOn else ink.button)
             .clip(capsule)
             .drawBehind {
                 val a = lit.value * 0.10f
@@ -1313,6 +1612,13 @@ private fun Modifier.trayPiece(
                 if (a > 0f) drawRect(ink.ink.copy(alpha = a))
             }
     }
+}
+
+/** Original's round menu button: [color], turning to [to] under the finger, and squarer, as Material's buttons do. */
+private fun Modifier.roundPiece(color: Color, to: Color, lit: State<Float>): Modifier = drawBehind {
+    val q = lit.value.coerceIn(0f, 1f)
+    val round = size.minDimension / 2f
+    drawRoundRect(lerp(color, to, q), cornerRadius = CornerRadius(round + (round * 0.66f - round) * q))
 }
 
 /** Pressed, or slid onto: 1, eased in quickly and out more slowly. */
@@ -1336,6 +1642,7 @@ private fun TrayHeader(
     header: MenuHeader,
     ink: TrayInk,
     pull: TrayPull,
+    lead: (@Composable () -> Unit)? = null,
     onAction: (MenuItem) -> Unit
 ) {
     Row(
@@ -1353,7 +1660,10 @@ private fun TrayHeader(
             .padding(start = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (header.artUrl.isNotBlank()) {
+        if (lead != null) {
+            lead()
+            Spacer(Modifier.width(13.dp))
+        } else if (header.artUrl.isNotBlank()) {
             Artwork(url = header.artUrl, sizeDp = 54.dp, corner = 12.dp)
             Spacer(Modifier.width(13.dp))
         }
@@ -1380,6 +1690,22 @@ private fun TrayHeader(
             val on = action.checked == true
             val interaction = remember { MutableInteractionSource() }
             val k = rememberPressScale(interaction, 0.84f)
+            // Turned on or off, its symbol swings, as a bell does.
+            val swing = remember { Animatable(0f) }
+            val first = remember { action.checked }
+            var turned by remember { mutableStateOf(false) }
+            LaunchedEffect(action.checked) {
+                if (action.checked != first) turned = true
+                if (turned && action.checked != null) swing.animateTo(0f, keyframes {
+                    durationMillis = 620
+                    16f at 90 using FastOutSlowInEasing
+                    -12f at 230 using FastOutSlowInEasing
+                    7f at 370 using FastOutSlowInEasing
+                    -3f at 500 using FastOutSlowInEasing
+                })
+            }
+            val glass = if (action.checked == null) null else ink.tones
+            Spacer(Modifier.width(8.dp))
             Box(
                 Modifier
                     .size(44.dp)
@@ -1388,16 +1714,24 @@ private fun TrayHeader(
                         scaleX = s
                         scaleY = s
                     }
-                    .clip(CircleShape)
-                    .background(if (on) ink.button else Color.Transparent)
-                    .clickable(interaction, indication = null, role = Role.Button) { onAction(action) },
+                    .then(
+                        if (glass != null) Modifier.tonePiece(if (on) glass.filled() else glass.clear()).clip(CircleShape)
+                        else Modifier.clip(CircleShape).background(if (on) ink.button else Color.Transparent)
+                    )
+                    .clickable(interaction, indication = null, role = if (action.checked == null) Role.Button else Role.Switch) { onAction(action) }
+                    .semantics { if (action.checked != null) toggleableState = androidx.compose.ui.state.ToggleableState(on) },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     action.icon ?: Icons.Filled.Check,
                     contentDescription = action.label,
-                    tint = if (on) ink.accent else ink.ink,
-                    modifier = Modifier.size(24.dp)
+                    tint = if (glass != null) (if (on) glass.onPrimary else glass.onContainer) else if (on) ink.accent else ink.ink,
+                    modifier = Modifier
+                        .size(if (action.checked != null) 25.dp else 24.dp)
+                        .graphicsLayer {
+                            rotationZ = swing.value
+                            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.1f)
+                        }
                 )
             }
         }
@@ -1533,9 +1867,9 @@ private fun MenuTile(
                         glow = { glow.value }
                     )
                 } else if (ink.glass) {
-                    // Glass: a pane of clearer glass, with its rim.
+                    // Glass: a clearer piece of it.
                     Modifier
-                        .frostedGlass(ink.tile, ink.dark, TileCorner, finish = false)
+                        .tonePiece(ink.tile, TileCorner)
                         .clip(shape)
                 } else {
                     Modifier
@@ -1671,14 +2005,10 @@ fun MoreButton(
                 scaleY = k
             }
             .then(
-                if (liquid != null) {
-                    Modifier.frostedGlass(
-                        if (liquid.dark) Color(0xFF2C2C2E).copy(alpha = 0.78f) else Color.White.copy(alpha = 0.82f),
-                        liquid.dark
-                    )
-                } else {
-                    Modifier
-                }
+                // Set into the card it's on, as its length is.
+                if (liquid != null) Modifier.tonePiece(liquid.tones.clear(), light = 0.7f)
+                else if (inGroups()) Modifier.background(tint.copy(alpha = 0.10f), CircleShape)
+                else Modifier
             )
             .drawBehind {
                 if (disc > 0f) drawRoundRect(tint.copy(alpha = 0.13f * disc), cornerRadius = CornerRadius(this.size.minDimension / 2f))

@@ -6,53 +6,68 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.gestures.BringIntoViewSpec
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusEventModifierNode
 import androidx.compose.ui.focus.FocusState
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.node.DrawModifierNode
-import androidx.compose.ui.node.ModifierNodeElement
-import androidx.compose.ui.node.invalidateDraw
-import androidx.compose.ui.focus.FocusEventModifierNode
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.GlobalPositionAwareModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import com.glasscast.app.ui.liquid.drawTonePiece
+import com.glasscast.app.ui.scenery.SceneryState
+import com.glasscast.app.ui.scenery.frost
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * The focus vocabulary: on a TV there is no finger, so the interface has to
- * say "you are here" for every item, continuously. The focused item **grows**
- * and gains a **ring** in the cover's pale accent; list rows, which can't grow
- * without disturbing the layout, **fill** instead.
+ * say "you are here" for every item, continuously. The one the remote is on
+ * **grows**, a tile more than a row, and **turns** to a brighter card of the
+ * page's color ([tvLift]). Outside Material Glass it has a ring as well.
  *
  * ## Why this is a Modifier.Node
  *
@@ -70,80 +85,126 @@ import kotlinx.coroutines.delay
  * re-lays-out anything. The outline is cached per size and shape.
  */
 @Composable
-fun Modifier.tvFocusable(
-    shape: Shape = RoundedCornerShape(14.dp),
+internal fun Modifier.tvFocusable(
+    shape: Shape = RoundedCornerShape(TvTileCorner),
     accent: Color,
-    scale: Float = 1.07f,
+    scale: Float = 1.05f,
     enabled: Boolean = true,
+    /** Its color at rest ([tvCard]), or nothing until the remote is on it. */
+    rest: Color = Color.Transparent,
+    /** What it does with the remote on it: the page's own, unless it's in a show's color. */
+    lift: TvLift = tvLift(accent),
     /** Holding select opens this instead of clicking. See [holdSelect]. */
     onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit
-): Modifier {
-    val interaction = remember { MutableInteractionSource() }
-    return this
-        .then(if (onLongClick != null && enabled) Modifier.holdSelect(onClick, onLongClick) else Modifier)
-        .then(FocusIndicationElement(shape, accent, scale, 3.dp, Color.Transparent, glass = tvLiquid()))
-        .clip(shape)
-        .focusable(enabled = enabled, interactionSource = interaction)
-        .clickable(
-            enabled = enabled,
-            interactionSource = interaction,
-            // No ripple: a touch idiom, and on a focused-but-unclicked item it
-            // reads as a second, competing highlight.
-            indication = null,
-            onClick = onClick
-        )
-}
+): Modifier = picksUp(shape, scale, 2.5.dp, enabled, rest, lift, onLongClick, onClick)
 
-/**
- * A focusable row, where growing would disturb the layout. A fill and the
- * ring carry focus instead.
- */
+/** A focusable row: it hardly grows, there being another right above and below it. */
 @Composable
-fun Modifier.tvFocusableRow(
+internal fun Modifier.tvFocusableRow(
     accent: Color,
-    surface: Color,
-    shape: Shape = RoundedCornerShape(12.dp),
+    shape: Shape = RoundedCornerShape(20.dp),
     enabled: Boolean = true,
+    /** Its color at rest (see [tvFocusable]). */
+    rest: Color = Color.Transparent,
+    lift: TvLift = tvLift(accent),
     /** Holding select opens this, while still held — as on Discover. See [holdSelect]. */
     onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit
+): Modifier = picksUp(shape, 1.012f, 2.dp, enabled, rest, lift, onLongClick, onClick)
+
+@Composable
+private fun Modifier.picksUp(
+    shape: Shape, scale: Float, ringWidth: Dp, enabled: Boolean, rest: Color, lift: TvLift, onLongClick: (() -> Unit)?, onClick: () -> Unit
 ): Modifier {
+    // Material Glass's cards let a picture behind the page through, blurred.
+    val scenery = if (tvLiquid()) com.glasscast.app.ui.scenery.LocalScenery.current else null
+    val drawn = FocusIndicationElement(shape, scale, ringWidth, lift, rest, scenery)
+    // A little TV in Settings: it's there to be looked at.
+    if (LocalTvShown.current) return this.then(drawn).clip(shape)
     val interaction = remember { MutableInteractionSource() }
     return this
         .then(if (onLongClick != null && enabled) Modifier.holdSelect(onClick, onLongClick) else Modifier)
-        .then(FocusIndicationElement(shape, accent, 1f, 2.dp, surface.copy(alpha = 0.12f), glass = tvLiquid()))
+        .tvKeepsFocus()
+        .then(drawn)
         .clip(shape)
-        .focusable(enabled = enabled, interactionSource = interaction)
-        .clickable(
-            enabled = enabled,
-            interactionSource = interaction,
-            indication = null,
-            onClick = onClick
-        )
+        // No ripple: a touch idiom, and on a focused-but-unclicked item it
+        // reads as a second, competing highlight.
+        .tvPress(interaction, enabled, onClick)
 }
+
+/** What's being pressed. */
+private class Pressed { var by: PressInteraction.Press? = null }
+
+/**
+ * A stop for the remote, that OK presses.
+ *
+ * It isn't a clickable inside a focusable, which is what these all were. A
+ * clickable is a stop of its own: OK took the remote into it and only then
+ * pressed it, and the first Back after that just brought it out again. This is
+ * the one stop. A press is OK going down here and coming up here, so letting
+ * go of the button that opened a menu isn't one.
+ */
+@Composable
+internal fun Modifier.tvPress(interaction: MutableInteractionSource, enabled: Boolean = true, onClick: () -> Unit): Modifier {
+    val click by rememberUpdatedState(onClick)
+    val pressed = remember { Pressed() }
+    fun over(clicked: Boolean) {
+        val by = pressed.by ?: return
+        pressed.by = null
+        interaction.tryEmit(if (clicked) PressInteraction.Release(by) else PressInteraction.Cancel(by))
+        if (clicked) click()
+    }
+    return this
+        .onFocusChanged { if (!it.hasFocus) over(clicked = false) }
+        .focusable(enabled = enabled, interactionSource = interaction)
+        .onKeyEvent { e ->
+            if (!enabled || !e.isSelectKey()) return@onKeyEvent false
+            if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) {
+                over(clicked = false)
+                PressInteraction.Press(Offset.Zero).let {
+                    pressed.by = it
+                    interaction.tryEmit(it)
+                }
+            } else if (e.type == KeyEventType.KeyUp) over(clicked = true)
+            true
+        }
+        // For a mouse, or a phone that has the screen.
+        .pointerInput(enabled) { if (enabled) detectTapGestures { click() } }
+        .semantics(mergeDescendants = true) {
+            onClick { click(); true }
+            if (!enabled) disabled()
+        }
+}
+
+/**
+ * A card with controls of its own on it, a row of choices: the remote is on
+ * one of those and never on the card. It turns brighter all the same, so the
+ * row it's on is found as fast as any other.
+ */
+@Composable
+internal fun Modifier.tvCardAround(shape: Shape, accent: Color, rest: Color): Modifier {
+    val scenery = if (tvLiquid()) com.glasscast.app.ui.scenery.LocalScenery.current else null
+    return this.then(FocusIndicationElement(shape, 1f, 0.dp, tvLift(accent).copy(ring = Color.Transparent), rest, scenery))
+}
+
+/** Inside one of Settings' little TVs, which are the app's own pages but nothing the remote can be on. */
+internal val LocalTvShown = staticCompositionLocalOf { false }
 
 private data class FocusIndicationElement(
     val shape: Shape,
-    val accent: Color,
     val scale: Float,
     val ringWidth: Dp,
-    val fill: Color,
-    /** The Glass look: focus is glass catching the light, not a ring (see [FocusIndicationNode.drawGlass]). */
-    val glass: Boolean = false
+    val lift: TvLift,
+    val rest: Color,
+    val scenery: SceneryState?
 ) : ModifierNodeElement<FocusIndicationNode>() {
-    override fun create() = FocusIndicationNode(shape, accent, scale, ringWidth, fill, glass)
-    override fun update(node: FocusIndicationNode) = node.update(shape, accent, scale, ringWidth, fill, glass)
+    override fun create() = FocusIndicationNode(this)
+    override fun update(node: FocusIndicationNode) = node.become(this)
 }
 
-private class FocusIndicationNode(
-    private var shape: Shape,
-    private var accent: Color,
-    private var growTo: Float,
-    private var ringWidth: Dp,
-    private var fill: Color,
-    private var glass: Boolean
-) : Modifier.Node(), FocusEventModifierNode, DrawModifierNode {
+private class FocusIndicationNode(private var look: FocusIndicationElement) :
+    Modifier.Node(), FocusEventModifierNode, DrawModifierNode, GlobalPositionAwareModifierNode {
 
     private val level = Animatable(0f)
     private var focused = false
@@ -151,20 +212,28 @@ private class FocusIndicationNode(
     private var outline: Outline? = null
     private var outlineSize = Size.Unspecified
     private var outlineDirection: LayoutDirection? = null
+    private val cut = Path()
 
-    fun update(shape: Shape, accent: Color, scale: Float, ringWidth: Dp, fill: Color, glass: Boolean) {
-        if (shape != this.shape) outline = null
-        this.shape = shape
-        this.accent = accent
-        this.growTo = scale
-        this.ringWidth = ringWidth
-        this.fill = fill
-        this.glass = glass
+    /** Where it is on the picture behind the page, if there's one it lets through. */
+    private var at = Offset.Zero
+
+    fun become(look: FocusIndicationElement) {
+        if (look.shape != this.look.shape) outline = null
+        this.look = look
         invalidateDraw()
     }
 
+    override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
+        val frame = look.scenery?.frame?.takeIf { it.isAttached } ?: return
+        val now = frame.localPositionOf(coordinates, Offset.Zero)
+        if (now != at) {
+            at = now
+            invalidateDraw()
+        }
+    }
+
     override fun onFocusEvent(focusState: FocusState) {
-        val now = focusState.isFocused
+        val now = focusState.hasFocus
         if (now == focused) return
         focused = now
         coroutineScope.launch {
@@ -182,103 +251,45 @@ private class FocusIndicationNode(
         // Read here, and only here: this is what keeps a focus change out of
         // composition and layout entirely.
         val p = level.value
-        if (p <= 0.001f) {
+        val rest = look.rest
+        if (p <= 0.001f && rest.alpha == 0f) {
             drawContent()
             return
         }
         if (outline == null || outlineSize != size || outlineDirection != layoutDirection) {
-            outline = shape.createOutline(size, layoutDirection, this)
+            outline = look.shape.createOutline(size, layoutDirection, this)
             outlineSize = size
             outlineDirection = layoutDirection
         }
-        val shapeOutline = outline!!
-        val grow = 1f + (growTo - 1f) * p
-        if (glass) {
-            scale(grow) { this@draw.drawGlass(shapeOutline, p) }
-            return
+        val shown = outline!!
+        val round = when (shown) {
+            is Outline.Rounded -> shown.roundRect
+            is Outline.Rectangle -> RoundRect(shown.rect)
+            is Outline.Generic -> RoundRect(0f, 0f, size.width, size.height)
         }
-        scale(grow) {
-            if (fill.alpha > 0f) drawOutline(shapeOutline, fill.copy(alpha = fill.alpha * p))
-            this@draw.drawContent()
-            drawOutline(
-                shapeOutline,
-                accent.copy(alpha = p),
-                style = Stroke(width = ringWidth.toPx() * p)
-            )
-        }
-    }
-
-    /**
-     * Glass focus. A row lights up as a pane of glass under it (a body with
-     * a breath of the cover's color, light along its top, a rim of light);
-     * a cover or a card, which fills its shape, rises with a soft shadow
-     * under it and catches the light: a sheen over its top, a glare in its
-     * top left and a bright rim, as tvOS lifts a poster. No ring.
-     */
-    private fun ContentDrawScope.drawGlass(shapeOutline: Outline, p: Float) {
-        if (fill.alpha > 0f) {
-            drawOutline(shapeOutline, androidx.compose.ui.graphics.lerp(Color.White, accent, 0.25f).copy(alpha = 0.14f * p))
-            drawOutline(
-                shapeOutline,
-                androidx.compose.ui.graphics.Brush.verticalGradient(
-                    0f to Color.White.copy(alpha = 0.12f * p),
-                    0.5f to Color.White.copy(alpha = 0f),
-                    startY = 0f,
-                    endY = size.height
-                )
-            )
-            this.drawContent()
-            drawOutline(
-                shapeOutline,
-                androidx.compose.ui.graphics.Brush.linearGradient(
-                    0f to Color.White.copy(alpha = 0.6f * p),
-                    0.5f to Color.White.copy(alpha = 0.05f * p),
-                    1f to Color.White.copy(alpha = 0.25f * p),
-                    start = androidx.compose.ui.geometry.Offset.Zero,
-                    end = androidx.compose.ui.geometry.Offset(size.width, size.height)
-                ),
-                style = Stroke(width = 1.5.dp.toPx())
-            )
-            return
-        }
-        val drop = 4.dp.toPx()
-        for (i in 1..3) {
-            translate(0f, drop * i * 0.8f) {
-                drawOutline(shapeOutline, Color.Black.copy(alpha = 0.16f * p / i))
+        cut.reset()
+        cut.addRoundRect(round)
+        scale(1f + (look.scale - 1f) * p) {
+            // Its color at rest, turning to a brighter one that rises under it.
+            if (rest.alpha > 0f && p < 0.999f) {
+                val behind = look.scenery
+                if (behind != null) clipPath(cut) {
+                    frost(behind, at)
+                    drawRect(rest, alpha = THROUGH)
+                } else drawPath(cut, rest)
             }
+            if (p > 0.001f) {
+                if (look.lift.glass) drawTonePiece(round, look.lift.fill, soft = true, strength = p)
+                else drawPath(cut, look.lift.fill, alpha = p)
+            }
+            this@draw.drawContent()
+            if (look.lift.ring.alpha > 0f && p > 0.001f) drawOutline(shown, look.lift.ring, alpha = p, style = Stroke(width = look.ringWidth.toPx() * p))
         }
-        this.drawContent()
-        drawOutline(
-            shapeOutline,
-            androidx.compose.ui.graphics.Brush.verticalGradient(
-                0f to Color.White.copy(alpha = 0.22f * p),
-                0.42f to Color.White.copy(alpha = 0f),
-                startY = 0f,
-                endY = size.height
-            )
-        )
-        drawOutline(
-            shapeOutline,
-            androidx.compose.ui.graphics.Brush.radialGradient(
-                0f to Color.White.copy(alpha = 0.20f * p),
-                1f to Color.White.copy(alpha = 0f),
-                center = androidx.compose.ui.geometry.Offset(size.width * 0.15f, size.height * 0.12f),
-                radius = maxOf(size.minDimension * 0.75f, 1f)
-            )
-        )
-        drawOutline(
-            shapeOutline,
-            androidx.compose.ui.graphics.Brush.linearGradient(
-                0f to Color.White.copy(alpha = 0.9f * p),
-                0.5f to Color.White.copy(alpha = 0.15f * p),
-                1f to Color.White.copy(alpha = 0.45f * p),
-                start = androidx.compose.ui.geometry.Offset.Zero,
-                end = androidx.compose.ui.geometry.Offset(size.width, size.height)
-            ),
-            style = Stroke(width = 2.5.dp.toPx() * p)
-        )
     }
 }
+
+/** How much of a card is its color, where the rest is the picture behind it. */
+private const val THROUGH = 0.62f
 
 // ------------------------------------------------------------ scrolling
 

@@ -54,6 +54,7 @@ class TvActivity : ComponentActivity() {
         // screen a hitch.
         if (app.settings.look.value == com.glasscast.app.data.Look.SEA_GLASS) {
             lifecycleScope.launch(Dispatchers.Default) { com.glasscast.app.ui.seaglass.GlassBody.warm() }
+            lifecycleScope.launch(Dispatchers.IO) { com.glasscast.app.ui.theme.SeaFaces.ready(applicationContext) }
         }
 
         setContent {

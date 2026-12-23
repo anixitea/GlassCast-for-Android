@@ -6,12 +6,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.glasscast.app.ui.liquid.LiquidMaterial
+import com.glasscast.app.ui.liquid.liquidGlass
+import androidx.compose.foundation.shape.RoundedCornerShape
 
 /**
- * Panels on TV are solid. The blur is gone, and that is the single biggest
- * performance decision in this build.
+ * Panels on TV are solid (but Material Glass's; see below). The blur is gone,
+ * and that is the single biggest performance decision in this build.
  *
  * Haze works by copying the content behind a panel into a layer and blurring
  * it. On a phone that layer is a few hundred thousand pixels. On a 4K
@@ -26,14 +29,18 @@ import androidx.compose.ui.unit.dp
  */
 @Composable
 fun Modifier.tvPanel(
-    shape: Shape,
+    corner: Dp,
     container: Color,
     border: Boolean = true
-): Modifier = if (tvLiquid()) {
-    // Glass: a pane of the TV's drawn glass (TvClear.kt), its rim the border.
-    this.tvGlassPane(shape, container).clip(shape)
-} else {
-    this
+): Modifier {
+    val shape = RoundedCornerShape(corner)
+    // Material Glass: the phone's own glass, over what it covers ([LocalTvBehind]).
+    // Here that's held still while the panel's up, so it's worked out once.
+    val tones = tvTones()
+    if (tones != null) return this
+        .liquidGlass(LocalTvBehind.current, LiquidMaterial.slab(tones).copy(shadow = true), corner, dark = true)
+        .clip(shape)
+    return this
         .clip(shape)
         .background(container)
         .then(

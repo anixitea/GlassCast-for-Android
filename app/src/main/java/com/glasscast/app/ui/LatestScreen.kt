@@ -1,7 +1,8 @@
 package com.glasscast.app.ui
 
+import dev.chrisbanes.haze.hazeSource
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,12 +19,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
+import com.glasscast.app.ui.liquid.liquidBackdrop
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -36,10 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.border
-import androidx.compose.ui.graphics.Color
-import com.glasscast.app.ui.seaglass.chromePill
 import com.glasscast.app.ui.seaglass.rowCard
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -65,8 +61,8 @@ fun LatestScreen(
     refreshing: Boolean,
     onRefresh: () -> Unit,
     onPlay: (Episode) -> Unit,
-    onPlayNext: (Episode) -> Unit = {},
-    onAddToQueue: (Episode) -> Unit = {},
+    /** An episode swiped left: downloads it, or cancels or removes its download. */
+    onDownload: (Episode) -> Unit = {},
     onTogglePlayed: (Episode) -> Unit = {},
     playingGuid: String? = null,
     isPlaying: Boolean = false,
@@ -92,126 +88,132 @@ fun LatestScreen(
             .let { list -> if (downloadedOnly) list.filter { downloads[it.guid]?.state == com.glasscast.app.data.DownloadState.DONE } else list }
     }
 
-    Column(Modifier.fillMaxSize()) {
-        Column(Modifier.padding(horizontal = 20.dp)) {
-            Spacer(Modifier.statusBarsPadding().height(20.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = tr("Latest"),
-                    style = MaterialTheme.typography.displaySmall,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.weight(1f)
+    val list = rememberLazyListState()
+    val collapse = rememberTitleCollapse(list)
+    val pageHaze = rememberPageHaze()
+    // Material Glass: what the small title's pill looks through to.
+    val pageGlass = com.glasscast.app.ui.liquid.rememberPageBackdrop(MaterialTheme.colorScheme.background)
+    OnTabAgain(list)
+    Box(Modifier.fillMaxSize()) {
+        val pullState = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
+        androidx.compose.material3.pulltorefresh.PullToRefreshBox(
+            isRefreshing = refreshing,
+            onRefresh = {
+                haptics.play(Haptic.Select)
+                onRefresh()
+            },
+            state = pullState,
+            modifier = Modifier.fillMaxSize(),
+            indicator = {
+                CookieRefreshIndicator(
+                    state = pullState,
+                    refreshing = refreshing,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .statusBarsPadding()
                 )
-                // Refreshing belongs where the new episodes appear, not only on
-                // the Library tab — this is the screen you check for them.
-                Box(
-                    Modifier
-                        .size(42.dp)
-                        .chromePill(Color.Transparent, seed = 14)
-                        .clip(CircleShape)
-                        .clickable(enabled = !refreshing) {
-                            haptics.play(Haptic.Tap)
-                            onRefresh()
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (refreshing) {
-                        CircularProgressIndicator(
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(19.dp)
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Filled.Refresh,
-                            contentDescription = tr("Refresh all shows"),
-                            tint = MaterialTheme.colorScheme.onBackground,
-                            modifier = Modifier.size(22.dp)
+            }
+        ) {
+            LazyColumn(
+                state = list,
+                contentPadding = PaddingValues(bottom = bottomInset + 24.dp),
+                modifier = Modifier.followTheme().fillMaxSize().hazeSource(pageHaze).liquidBackdrop(pageGlass).readableWidth()
+            ) {
+                item(key = "header") {
+                    LatestHeader(
+                        unplayed = if (all.isEmpty()) null else all.count { !it.effectivelyPlayed },
+                        shows = feeds.size,
+                        titleModifier = Modifier.bigTitleFade { collapse.value },
+                        hidePlayed = hidePlayed,
+                        onHidePlayed = { onHidePlayedChange(!hidePlayed) },
+                        downloadedOnly = if (downloads.values.any { it.state == com.glasscast.app.data.DownloadState.DONE }) downloadedOnly else null,
+                        onDownloadedOnly = { downloadedOnly = !downloadedOnly }
+                    )
+                }
+                itemsIndexed(latest, key = { _, it -> it.guid }) { index, episode ->
+                    EpisodeSwipes(
+                        accent = MaterialTheme.colorScheme.primary,
+                        download = downloads[episode.guid],
+                        onDownload = { onDownload(episode) },
+                        played = episode.effectivelyPlayed,
+                        onTogglePlayed = { onTogglePlayed(episode) },
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = rowGap())
+                    ) {
+                        LatestRow(
+                            episode = episode,
+                            feed = feedsByUrl[episode.feedUrl],
+                            playing = episode.guid == playingGuid,
+                            isPlaying = isPlaying,
+                            download = downloads[episode.guid],
+                            first = index == 0,
+                            last = index == latest.lastIndex,
+                            onClick = { onPlay(episode) }
                         )
                     }
                 }
             }
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = if (all.isEmpty()) "Nothing yet"
-                else tr("{0} unplayed across {1} shows", all.count { !it.effectivelyPlayed }, feeds.size),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Pill(
-                    label = tr("Hide played"),
-                    active = hidePlayed,
-                    onClick = { onHidePlayedChange(!hidePlayed) }
-                )
-                if (downloads.values.any { it.state == com.glasscast.app.data.DownloadState.DONE }) {
-                    Pill(
-                        label = tr("Downloaded"),
-                        active = downloadedOnly,
-                        onClick = { downloadedOnly = !downloadedOnly }
-                    )
-                }
-            }
-            Spacer(Modifier.height(14.dp))
         }
+        PageTop(tr("Latest"), list, collapse, pageHaze, pageGlass)
+        // Refreshing belongs where the new episodes appear, not only on
+        // the Library tab: this is the screen you check for them.
+        PageButtons(pageGlass, one = true) {
+            BarButton(Icons.Filled.Refresh, tr("Refresh all shows"), spinning = refreshing, enabled = !refreshing) {
+                haptics.play(Haptic.Tap)
+                onRefresh()
+            }
+        }
+    }
+}
 
-        val pullState = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
-        androidx.compose.material3.pulltorefresh.PullToRefreshBox(
-        isRefreshing = refreshing,
-        onRefresh = {
-            haptics.play(Haptic.Select)
-            onRefresh()
-        },
-        state = pullState,
-        modifier = Modifier.fillMaxSize(),
-        indicator = {
-            CookieRefreshIndicator(
-                state = pullState,
-                refreshing = refreshing,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .statusBarsPadding()
-            )
+/** Latest's title, how much is waiting, and what the list leaves out. */
+@Composable
+private fun LatestHeader(
+    /** Null with nothing in the list at all. */
+    unplayed: Int?,
+    shows: Int,
+    titleModifier: Modifier,
+    hidePlayed: Boolean,
+    onHidePlayed: () -> Unit,
+    /** Null while nothing's downloaded, when there's nothing to choose. */
+    downloadedOnly: Boolean?,
+    onDownloadedOnly: () -> Unit
+) {
+    Column(Modifier.padding(horizontal = 20.dp)) {
+        Spacer(Modifier.statusBarsPadding().height(PageTitleTop))
+        Text(
+            text = tr("Latest"),
+            style = MaterialTheme.typography.displaySmall,
+            color = MaterialTheme.colorScheme.onBackground,
+            modifier = titleModifier
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = if (unplayed == null) tr("Nothing yet") else tr("{0} unplayed across {1} shows", unplayed, shows),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Pill(label = tr("Hide played"), active = hidePlayed, icon = OwnGlyphs.HidePlayed, onClick = onHidePlayed)
+            if (downloadedOnly != null) Pill(label = tr("Downloaded"), active = downloadedOnly, icon = com.glasscast.app.ui.liquid.LiquidIcons.Downloads, onClick = onDownloadedOnly)
         }
-        ) {
-        LazyColumn(
-            contentPadding = PaddingValues(bottom = bottomInset + 24.dp),
-            modifier = Modifier.readableWidth()
-        ) {
-            items(latest, key = { it.guid }) { episode ->
-                SwipeToQueue(
-                    accent = MaterialTheme.colorScheme.primary,
-                    onAddToQueue = { onAddToQueue(episode) },
-                    played = episode.effectivelyPlayed,
-                    onTogglePlayed = { onTogglePlayed(episode) },
-                    // Frosted Glass: a little more air, for the cards' shadows.
-                    modifier = if (com.glasscast.app.ui.liquid.LocalLiquid.current != null) Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
-                    else Modifier.padding(horizontal = 12.dp, vertical = 3.dp)
-                ) {
-                    LatestRow(
-                        episode = episode,
-                        feed = feedsByUrl[episode.feedUrl],
-                        playing = episode.guid == playingGuid,
-                        isPlaying = isPlaying,
-                        download = downloads[episode.guid],
-                        onClick = { onPlay(episode) }
-                    )
-                }
-            }
-        }
-        }
+        Spacer(Modifier.height(14.dp))
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun LatestRow(
+internal fun LatestRow(
     episode: Episode,
     feed: Feed?,
     playing: Boolean,
     isPlaying: Boolean,
     download: com.glasscast.app.data.DownloadEntry? = null,
+    /** Where it is in the list: the ends of a group are round. */
+    first: Boolean = false,
+    last: Boolean = false,
+    /** In History: when you played it, said in place of when it came out. Heard ones aren't dimmed there, they all are. */
+    heard: String? = null,
     onClick: () -> Unit
 ) {
     // The ⋯ menu, opened from its button or by holding the row (2.3). Held,
@@ -225,7 +227,7 @@ private fun LatestRow(
     // Sea Glass: a paper card, its show's glass color washed in from the
     // cover's side and fading across.
     val tokens = com.glasscast.app.ui.seaglass.LocalSea.current
-    val wash by androidx.compose.animation.animateColorAsState(showColors.elevated, androidx.compose.animation.core.tween(400), label = "rowWash")
+    val wash by androidx.compose.animation.animateColorAsState(rowColor(showColors), androidx.compose.animation.core.tween(400), label = "rowWash")
     val played = episode.effectivelyPlayed
     val art = episode.imageUrl.ifBlank { feed?.imageUrl.orEmpty() }
     val started = episode.positionMs > 1_000 && !played && episode.durationMs > 0
@@ -236,7 +238,7 @@ private fun LatestRow(
         Modifier
             .fillMaxWidth()
             .menuAnchor(row, 20.dp)
-            .rowCard(if (tokens != null) showColors.meshAccent else wash)
+            .then(groupedRow(wash, playing, first, last, row) ?: Modifier.rowCard(wash))
             .holdForMenu(row, onClick = onClick, onHold = if (hasMenu) ({
                 held = true
                 menuOpen = true
@@ -247,12 +249,12 @@ private fun LatestRow(
     Row(
         Modifier
             .weight(1f)
-            .alpha(if (played && !playing) 0.55f else 1f),
+            .alpha(if (played && !playing && heard == null) 0.55f else 1f),
         horizontalArrangement = Arrangement.spacedBy(13.dp)
     ) {
         // Cover on every row, unlike the show page — here the list spans shows,
         // so the artwork is what tells you which one you're looking at.
-        Artwork(url = art, sizeDp = 56.dp, corner = if (com.glasscast.app.ui.liquid.LocalLiquid.current != null) 9.dp else 11.dp)
+        Artwork(url = art, sizeDp = 56.dp, corner = 14.dp)
 
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -266,8 +268,8 @@ private fun LatestRow(
                 }
                 Text(
                     text = buildString {
-                        append(formatDate(episode.pubDate).uppercase())
-                        feed?.title?.takeIf { it.isNotBlank() }?.let { append(" · ${it.uppercase()}") }
+                        append((heard ?: formatDate(episode.pubDate)).uppercase())
+                        feed?.title?.takeIf { it.isNotBlank() }?.let { if (isNotEmpty()) append(" · "); append(it.uppercase()) }
                     },
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -277,7 +279,7 @@ private fun LatestRow(
             }
             Spacer(Modifier.height(3.dp))
             Text(
-                text = episode.title,
+                text = marked(episode.title),
                 style = com.glasscast.app.ui.seaglass.rowTitleStyle(),
                 color = MaterialTheme.colorScheme.onBackground,
                 maxLines = 2,
@@ -322,6 +324,7 @@ private fun LatestRow(
                             menuOpen = it
                         },
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        place = MenuPlace.LIST,
                         size = 32.dp,
                         anchor = if (held) PressedAnchor else null
                     )

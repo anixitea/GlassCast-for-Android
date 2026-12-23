@@ -1,5 +1,6 @@
 package com.glasscast.app.tv
 
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -42,6 +43,11 @@ import com.glasscast.app.ui.tr
  * tile of four covers in the grid, and a page of the folder's shows.
  */
 
+/** A tile in the grid. It has room inside its edge, for what comes up under it to show round the cover. */
+@Composable
+private fun Modifier.tvTile(colors: ArtworkColors, onClick: () -> Unit): Modifier =
+    this.tvFocusable(accent = colors.chromeButton, onClick = onClick).padding(TvTilePad)
+
 /** A show in the TV's grid: its cover with its unplayed count, its name and who makes it. */
 @Composable
 internal fun TvShowTile(
@@ -51,12 +57,12 @@ internal fun TvShowTile(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    Column(modifier.tvFocusable(accent = colors.chromeButton, onClick = onClick)) {
+    Column(modifier.tvTile(colors, onClick)) {
         Box {
             // Decoded near the size it's shown: a tile on the Streamer's
             // 1080p interface is about 140dp wide. At 260dp every cover
             // cost four times the pixels to decode and keep in memory.
-            Artwork(url = feed.imageUrl, sizeDp = 180.dp, corner = 16.dp, fill = true)
+            Artwork(url = feed.imageUrl, sizeDp = 180.dp, corner = TvCoverCorner, fill = true)
             UnplayedBadge(
                 count = unplayed,
                 small = false,
@@ -99,11 +105,11 @@ internal fun TvFolderTile(
     coverUrl: String = "",
     onClick: () -> Unit
 ) {
-    Column(modifier.tvFocusable(accent = colors.chromeButton, onClick = onClick)) {
+    Column(modifier.tvTile(colors, onClick)) {
         Box {
             FolderCovers(
                 feeds = feeds,
-                corner = 16.dp,
+                corner = TvCoverCorner,
                 coverUrl = coverUrl,
                 fill = colors.content.copy(alpha = 0.10f),
                 modifier = Modifier
@@ -158,20 +164,24 @@ fun TvFolderScreen(
         )
         return
     }
+    val kept = LocalTvKept.current
+    val page = TvKept.LIBRARY + ":" + name
+    val home = remember(feeds) { feeds.indexOfFirst { it.url == kept.opened(page) }.coerceAtLeast(0) }
     LazyVerticalGrid(
-        columns = GridCells.Fixed(5),
+        state = kept.grid(page),
+        columns = GridCells.Fixed(TV_COLUMNS),
         contentPadding = PaddingValues(
-            start = TvSpacing.overscanH,
-            end = TvSpacing.overscanH,
+            start = TvTileMargin,
+            end = TvTileMargin,
             top = TvSpacing.overscanV,
             bottom = TvSpacing.overscanV + 16.dp
         ),
-        horizontalArrangement = Arrangement.spacedBy(TvSpacing.tileGap),
-        verticalArrangement = Arrangement.spacedBy(TvSpacing.tileGap),
+        horizontalArrangement = Arrangement.spacedBy(TvTileGap),
+        verticalArrangement = Arrangement.spacedBy(TvTileGap),
         modifier = Modifier.fillMaxSize()
     ) {
         item(span = { GridItemSpan(maxLineSpan) }, key = "heading") {
-            Column(Modifier.padding(bottom = 20.dp)) {
+            Column(Modifier.padding(start = TvSpacing.overscanH - TvTileMargin, bottom = 20.dp)) {
                 Text(
                     text = name,
                     style = MaterialTheme.typography.displaySmall,
@@ -192,8 +202,12 @@ fun TvFolderScreen(
                 feed = feed,
                 unplayed = unplayed(feed),
                 colors = colors,
-                modifier = if (index == 0) Modifier.focusRequester(focusRequester) else Modifier,
-                onClick = { onOpenFeed(feed) }
+                modifier = (if (index % TV_COLUMNS == 0) Modifier.tvLeftIsRail() else Modifier)
+                    .then(if (index == home) Modifier.focusRequester(focusRequester) else Modifier),
+                onClick = {
+                    kept.open(page, feed.url)
+                    onOpenFeed(feed)
+                }
             )
         }
     }

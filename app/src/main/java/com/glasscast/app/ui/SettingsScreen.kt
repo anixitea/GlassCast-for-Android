@@ -1,15 +1,21 @@
 package com.glasscast.app.ui
 
+import com.glasscast.app.ui.liquid.tonePiece
+import com.glasscast.app.ui.liquid.liquidBackdrop
+import com.glasscast.app.ui.liquid.liquidGlass
 import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.outlined.Wallpaper
 import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material.icons.outlined.Podcasts
 import androidx.compose.material.icons.outlined.Subtitles
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.PlayCircle
+import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideOutHorizontally
@@ -73,10 +79,12 @@ import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material3.Icon
+import com.glasscast.app.ui.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -87,15 +95,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -114,7 +117,9 @@ import com.glasscast.app.data.ThemeMode
 import com.glasscast.app.data.Look
 import com.glasscast.app.ui.seaglass.seaGlass
 import com.glasscast.app.ui.seaglass.chromePill
-import dev.chrisbanes.haze.HazeState
+import com.glasscast.app.ui.scenery.cardOnPicture
+import com.glasscast.app.ui.scenery.hasPicture
+import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.launch
 
 /**
@@ -130,7 +135,7 @@ import kotlinx.coroutines.launch
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun SettingsScreen(
+internal fun SettingsScreen(
     settings: Settings,
     appVersion: String,
     onCheckUpdates: () -> Unit,
@@ -140,7 +145,8 @@ fun SettingsScreen(
     onOpenSync: () -> Unit,
     syncConnected: Boolean,
     bottomInset: Dp,
-    hazeState: HazeState,
+    /** Library as it is, for Appearance's little phones. */
+    library: LittleLibrary,
     /** Replays the welcome tour (2.3). */
     onShowTour: () -> Unit = {}
 ) {
@@ -148,6 +154,10 @@ fun SettingsScreen(
     val look by settings.look.collectAsStateWithLifecycle()
     val glassLiquid by settings.glassLiquid.collectAsStateWithLifecycle()
     val dynamicColor by settings.dynamicColor.collectAsStateWithLifecycle()
+    val background by settings.background.collectAsStateWithLifecycle()
+    // The sky behind the pages settles the app's color, and light or dark, while it's there.
+    val weatherColoring by settings.weatherColoring.collectAsStateWithLifecycle()
+    val skied = background == com.glasscast.app.data.Background.WEATHER
     val customColorOn by settings.customColorOn.collectAsStateWithLifecycle()
     val customColor by settings.customColor.collectAsStateWithLifecycle()
     val adaptiveTabBar by settings.adaptiveTabBar.collectAsStateWithLifecycle()
@@ -164,6 +174,8 @@ fun SettingsScreen(
     val skipAds by settings.skipAds.collectAsStateWithLifecycle()
     val skipIntros by settings.skipIntros.collectAsStateWithLifecycle()
     val waveLine by settings.waveLine.collectAsStateWithLifecycle()
+    val simplePlayer by settings.simplePlayer.collectAsStateWithLifecycle()
+    val simpleMenu by settings.simpleMenu.collectAsStateWithLifecycle()
     val fullCover by settings.fullCover.collectAsStateWithLifecycle()
     val keepPlayed by settings.keepPlayed.collectAsStateWithLifecycle()
     val keepDownloads by settings.keepDownloads.collectAsStateWithLifecycle()
@@ -189,6 +201,7 @@ fun SettingsScreen(
     // Liquid Glass: Settings is a grouped page, gray by day with white cards.
     val liquid = com.glasscast.app.ui.liquid.LocalLiquid.current
     val pageGround = liquid?.grouped ?: MaterialTheme.colorScheme.background
+    val pictured = hasPicture()
 
     // Pages (2.5): a short list of what there is to set, each opening a page
     // of its own, the way iOS Settings does, instead of every setting on one
@@ -202,8 +215,8 @@ fun SettingsScreen(
     val secretNames by app.secrets.names.collectAsStateWithLifecycle()
 
     @Composable
-    fun Page(title: String, onBack: (() -> Unit)?, content: @Composable ColumnScope.() -> Unit) =
-        SettingsPageFrame(title, onBack, pageGround, liquid != null, hazeState, bottomInset, content)
+    fun Page(title: String, onBack: (() -> Unit)?, backTo: String = tr("Settings"), content: @Composable ColumnScope.() -> Unit) =
+        SettingsPageFrame(title, onBack, backTo, pageGround, liquid != null && !pictured, bottomInset, content)
 
     AnimatedContent(
         targetState = page,
@@ -229,7 +242,7 @@ fun SettingsScreen(
                         value = when (look) {
                             Look.ORIGINAL -> tr("Original")
                             Look.SEA_GLASS -> tr("Sea Glass")
-                            Look.LIQUID_GLASS -> tr("Glass")
+                            Look.LIQUID_GLASS -> tr("Material Glass")
                         }
                     ) { open(SettingsPage.APPEARANCE) }
                     GroupDivider()
@@ -320,16 +333,31 @@ fun SettingsScreen(
 
             SettingsPage.APPEARANCE -> Page(tr("Appearance"), back) {
                     SettingsGroup(null) {
-                        // The look first: Original, Sea Glass or Liquid Glass, each
-                        // drawn as a little phone in that look (Sea Glass's with real
-                        // glass on it), then the brightness in whichever was picked.
-                        // All of them in the accent and with the bar as it is now.
-                        val miniKit = rememberMiniKit(MaterialTheme.colorScheme.primary, adaptiveTabBar)
+                        // The look first: Original, Sea Glass or Material Glass, each
+                        // as a little phone with the app in it as it is now
+                        // (LittlePhone), then the brightness in whichever was picked.
+                        // One phone at a time, once the page has come in.
+                        var phones by remember { mutableIntStateOf(0) }
+                        val phoneContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
+                        LaunchedEffect(Unit) {
+                            // (Sea Glass's has its type to read first.)
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.glasscast.app.ui.theme.SeaFaces.ready(phoneContext) }
+                            kotlinx.coroutines.delay(260)
+                            repeat(Look.entries.size + 4) {
+                                androidx.compose.runtime.withFrameNanos {}
+                                phones++
+                            }
+                        }
+                        val chosenDark = when (theme) {
+                            ThemeMode.SYSTEM -> androidx.compose.foundation.isSystemInDarkTheme()
+                            ThemeMode.LIGHT -> false
+                            ThemeMode.DARK -> true
+                        }
                         Row(
                             Modifier
                                 .fillMaxWidth()
-                                .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                .padding(start = 8.dp, end = 8.dp, top = 10.dp, bottom = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             Look.entries.forEach { option ->
                                 LookTile(
@@ -337,10 +365,12 @@ fun SettingsScreen(
                                     label = when (option) {
                                         Look.ORIGINAL -> tr("Original")
                                         Look.SEA_GLASS -> tr("Sea Glass")
-                                        Look.LIQUID_GLASS -> tr("Glass")
+                                        Look.LIQUID_GLASS -> tr("Material Glass")
                                     },
                                     selected = option == look,
-                                    kit = miniKit,
+                                    dark = chosenDark,
+                                    library = library,
+                                    ready = phones > option.ordinal,
                                     modifier = Modifier.weight(1f),
                                     onClick = {
                                         if (option == Look.SEA_GLASS) {
@@ -350,7 +380,7 @@ fun SettingsScreen(
                                         }
                                         if (option == Look.LIQUID_GLASS) {
                                             clearScope.launch(kotlinx.coroutines.Dispatchers.Default) {
-                                                com.glasscast.app.ui.liquid.LensShader.warm()
+                                                com.glasscast.app.ui.liquid.MeltShader.warm()
                                             }
                                         }
                                         settings.setLook(option)
@@ -358,7 +388,7 @@ fun SettingsScreen(
                                 )
                             }
                         }
-                        // Glass comes frosted or liquid (clear), as Apple's does.
+                        // Its edge comes frosted or liquid (GlassFinish).
                         if (look == Look.LIQUID_GLASS) {
                             GroupDivider()
                             GroupRow(
@@ -378,17 +408,21 @@ fun SettingsScreen(
                             )
                         }
                         GroupDivider()
+                        // With the weather behind the pages it's light or dark by the sky, and this waits.
+                        val bySky = skied && hasPicture()
                         Row(
                             Modifier
                                 .fillMaxWidth()
-                                .padding(12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                .padding(start = 8.dp, end = 8.dp, top = 10.dp, bottom = 12.dp)
+                                .graphicsLayer { alpha = if (bySky) 0.42f else 1f },
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             ThemeMode.entries.forEach { mode ->
                                 ThemeTile(
                                     mode = mode,
                                     look = look,
-                                    kit = miniKit,
+                                    library = library,
+                                    ready = { phones > Look.entries.size + it },
                                     label = when (mode) {
                                         ThemeMode.SYSTEM -> tr("System")
                                         ThemeMode.LIGHT -> tr("Light")
@@ -400,6 +434,15 @@ fun SettingsScreen(
                                 )
                             }
                         }
+                        if (bySky) Text(
+                            text = tr("Set by the weather"),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 12.dp)
+                        )
+                        GroupDivider()
+                        // What's behind the pages (2.7), a page of its own: there's a lot to look at.
+                        SettingsNav(Icons.Outlined.Wallpaper, Badge.Green, tr("Background"), value = nameOf(background)) { open(SettingsPage.BACKGROUND) }
                         GroupDivider()
                         AppIconRow()
                         GroupDivider()
@@ -407,8 +450,11 @@ fun SettingsScreen(
                             icon = Icons.Outlined.Palette,
                             color = Badge.Purple,
                             label = tr("Dynamic Color"),
-                            checked = dynamicColor,
-                            onChange = settings::setDynamicColor
+                            checked = dynamicColor && !(skied && weatherColoring),
+                            onChange = { on ->
+                                if (on) settings.setWeatherColoring(false)
+                                settings.setDynamicColor(on)
+                            }
                         )
                         GroupDivider()
                         GroupSwitch(
@@ -419,17 +465,17 @@ fun SettingsScreen(
                             onChange = settings::setAdaptiveTabBar
                         )
                         // Pure black behind dark mode, for OLED screens (2.5).
-                        // Glass is black already, so it isn't offered there.
-                        if (look != Look.LIQUID_GLASS) {
-                            GroupDivider()
-                            GroupSwitch(
-                                icon = Icons.Outlined.DarkMode,
-                                color = Badge.Gray,
-                                label = tr("AMOLED Black"),
-                                checked = amoledBlack,
-                                onChange = settings::setAmoledBlack
-                            )
-                        }
+                        GroupDivider()
+                        GroupSwitch(
+                            icon = Icons.Outlined.DarkMode,
+                            color = Badge.Gray,
+                            label = tr("AMOLED Black"),
+                            // It's dark mode's page, so there's nothing for it to do in light
+                            // mode, or behind the weather, where the sky is the page.
+                            enabled = !bySky && theme != ThemeMode.LIGHT,
+                            checked = amoledBlack,
+                            onChange = settings::setAmoledBlack
+                        )
                         // Last: a color of its own, once the rest is settled.
                         GroupDivider()
                         // The row opens the picker; the switch turns the color on and
@@ -450,9 +496,10 @@ fun SettingsScreen(
                                 )
                                 Spacer(Modifier.width(12.dp))
                                 AppSwitch(
-                                    checked = customColorOn,
+                                    checked = customColorOn && !(skied && weatherColoring),
                                     onCheckedChange = { on ->
                                         haptics.play(if (on) Haptic.ToggleOn else Haptic.ToggleOff)
+                                        if (on) settings.setWeatherColoring(false)
                                         settings.setCustomColorOn(on)
                                     }
                                 )
@@ -460,7 +507,23 @@ fun SettingsScreen(
                         )
                     }
                     // How the player looks (2.3).
-                    SettingsGroup(tr("PLAYER")) {
+                    SettingsGroup(tr("Player")) {
+                        GroupSwitch(
+                            icon = Icons.Outlined.PlayCircle,
+                            color = Badge.Purple,
+                            label = tr("Simple Player"),
+                            checked = simplePlayer,
+                            onChange = settings::setSimplePlayer
+                        )
+                        GroupDivider()
+                        GroupSwitch(
+                            icon = Icons.Outlined.TouchApp,
+                            color = Badge.Orange,
+                            label = tr("Simple Menu"),
+                            checked = simpleMenu,
+                            onChange = settings::setSimpleMenu
+                        )
+                        GroupDivider()
                         GroupSwitch(
                             icon = Icons.Outlined.GraphicEq,
                             color = Badge.Teal,
@@ -479,7 +542,7 @@ fun SettingsScreen(
                     }
                     // Haptics (2.6.5): off, or as hard as this phone needs.
                     // Some motors play the same tick far softer than others.
-                    SettingsGroup(tr("HAPTICS")) {
+                    SettingsGroup(tr("Haptics")) {
                         GroupSwitch(
                             icon = Icons.Outlined.Vibration,
                             color = Badge.Orange,
@@ -513,6 +576,8 @@ fun SettingsScreen(
                     }
 
             }
+
+            SettingsPage.BACKGROUND -> Page(tr("Background"), back, backTo = tr("Appearance")) { BackgroundPage(settings, look) }
 
             SettingsPage.PLAYBACK -> Page(tr("Playback"), back) {
                     SettingsGroup(null) {
@@ -581,7 +646,7 @@ fun SettingsScreen(
                         FlowRow(
                             Modifier
                                 .fillMaxWidth()
-                                .padding(start = 62.dp, end = 16.dp, bottom = 14.dp),
+                                .padding(start = labelStart(), end = 16.dp, bottom = 14.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
@@ -594,7 +659,7 @@ fun SettingsScreen(
                         FlowRow(
                             Modifier
                                 .fillMaxWidth()
-                                .padding(start = 62.dp, end = 16.dp, bottom = 14.dp),
+                                .padding(start = labelStart(), end = 16.dp, bottom = 14.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
@@ -612,7 +677,7 @@ fun SettingsScreen(
                         FlowRow(
                             Modifier
                                 .fillMaxWidth()
-                                .padding(start = 62.dp, end = 16.dp, bottom = 14.dp),
+                                .padding(start = labelStart(), end = 16.dp, bottom = 14.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
@@ -664,7 +729,7 @@ fun SettingsScreen(
                     }
                     if (hiddenFromDiscover.isNotEmpty()) {
                         var hiddenOpen by remember { mutableStateOf(false) }
-                        SettingsGroup(tr("DISCOVER")) {
+                        SettingsGroup(tr("Discover")) {
                             GroupRow(
                                 icon = Icons.Outlined.VisibilityOff,
                                 color = Badge.Pink,
@@ -680,7 +745,7 @@ fun SettingsScreen(
                                 }
                             )
                             AnimatedVisibility(visible = hiddenOpen) {
-                                Column(Modifier.padding(start = 62.dp, end = 16.dp, bottom = 10.dp)) {
+                                Column(Modifier.padding(start = labelStart(), end = 16.dp, bottom = 10.dp)) {
                                     hiddenFromDiscover.sortedBy { (hiddenInfo[it]?.title ?: it).lowercase() }.forEach { url ->
                                         val info = hiddenInfo[url]
                                         Row(
@@ -754,7 +819,7 @@ fun SettingsScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error,
                                 modifier = Modifier
-                                    .padding(start = 62.dp, end = 16.dp, bottom = 12.dp)
+                                    .padding(start = labelStart(), end = 16.dp, bottom = 12.dp)
                                     .clickable { askForNotifications() }
                             )
                         }
@@ -765,7 +830,7 @@ fun SettingsScreen(
             }
 
             SettingsPage.SYNC -> Page(tr("Sync & Backup"), back) {
-                SettingsGroup(tr("SYNC")) {
+                SettingsGroup(tr("Sync")) {
                         GroupRow(
                             icon = Icons.Outlined.ImportExport,
                             color = Badge.Green,
@@ -843,6 +908,7 @@ fun SettingsScreen(
 private enum class SettingsPage(val parent: SettingsPage?) {
     MAIN(null),
     APPEARANCE(MAIN),
+    BACKGROUND(APPEARANCE),
     PLAYBACK(MAIN),
     TRANSCRIPTS(MAIN),
     DOWNLOADS(MAIN),
@@ -865,16 +931,21 @@ private fun <T> settingsPageSpring() = spring<T>(dampingRatio = 0.92f, stiffness
 private fun SettingsPageFrame(
     title: String,
     onBack: (() -> Unit)?,
+    backTo: String,
     pageGround: Color,
     opaque: Boolean,
-    hazeState: HazeState,
     bottomInset: Dp,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val scroll = rememberScrollState()
     val collapse = rememberTitleCollapse({ 0 }, { scroll.value })
+    // Its tab tapped again: back to the list of settings, or up to the top of it.
+    OnTabAgain(scroll, leave = { (onBack != null).also { if (it) onBack?.invoke() } })
     val scrolled by remember { derivedStateOf { scroll.value > 0 } }
     val liquid = com.glasscast.app.ui.liquid.LocalLiquid.current
+    // The way back and the small title are glass over the page, so they need the page to look through to.
+    val pageGlass = com.glasscast.app.ui.liquid.rememberPageBackdrop(pageGround)
+    val pageHaze = rememberPageHaze()
     Box(
         Modifier
             .fillMaxSize()
@@ -883,13 +954,15 @@ private fun SettingsPageFrame(
         Column(
             Modifier
                 .fillMaxSize()
+                .hazeSource(pageHaze)
+                .liquidBackdrop(pageGlass)
                 .verticalScroll(scroll)
                 .padding(horizontal = 20.dp)
                 .padding(bottom = bottomInset + 24.dp)
                 .widthIn(max = 720.dp)
                 .align(Alignment.TopCenter)
         ) {
-            Spacer(Modifier.statusBarsPadding().height(56.dp))
+            Spacer(Modifier.statusBarsPadding().height(PageTitleTop))
             Text(
                 text = title,
                 style = MaterialTheme.typography.displaySmall,
@@ -900,7 +973,7 @@ private fun SettingsPageFrame(
         }
 
         TopGlassFade(
-            hazeState = hazeState,
+            hazeState = pageHaze,
             pageColor = pageGround,
             modifier = Modifier.align(Alignment.TopCenter),
             active = scrolled
@@ -916,42 +989,23 @@ private fun SettingsPageFrame(
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (onBack != null) {
-                SettingsBackPill(onBack)
+                SettingsBackPill(backTo, onBack, pageGlass)
                 Spacer(Modifier.width(8.dp))
             }
-            Box(
-                Modifier
-                    .graphicsLayer {
-                        val shown = ((collapse.value - 0.55f) / 0.45f).coerceIn(0f, 1f)
-                        alpha = shown
-                        translationY = (1f - shown) * 8.dp.toPx()
-                    }
-                    // Liquid Glass: Apple's bar title, plain on the page's fade, no pill.
-                    .then(
-                        if (liquid != null) Modifier.padding(horizontal = 8.dp, vertical = 11.dp)
-                        else Modifier.chromePill(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f), seed = 12).padding(horizontal = 20.dp, vertical = 11.dp)
-                    )
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1
-                )
-            }
+            TitlePill(title, collapse, pageGlass)
         }
     }
 }
 
-/** Back to the list: a chevron and "Settings", in the bar's pill (plain and tinted in Liquid Glass, as iOS). */
+/** Back to the list: a chevron and "Settings", in the bar's pill (glass over the page in Material Glass). */
 @Composable
-private fun SettingsBackPill(onBack: () -> Unit) {
+private fun SettingsBackPill(to: String, onBack: () -> Unit, page: com.glasscast.app.ui.liquid.LiquidBackdrop?) {
     val liquid = com.glasscast.app.ui.liquid.LocalLiquid.current
-    val tint = if (liquid != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+    val tint = liquid?.tones?.onContainer ?: MaterialTheme.colorScheme.onSurface
     Row(
         Modifier
             .then(
-                if (liquid != null) Modifier
+                if (liquid != null) Modifier.liquidGlass(page, com.glasscast.app.ui.liquid.LiquidMaterial.regular(liquid.tones), dark = liquid.dark)
                 else Modifier.chromePill(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f), seed = 13)
             )
             .clip(RoundedCornerShape(percent = 50))
@@ -960,7 +1014,7 @@ private fun SettingsBackPill(onBack: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(Icons.Rounded.ChevronLeft, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
-        Text(text = tr("Settings"), style = MaterialTheme.typography.titleMedium, color = tint)
+        Text(text = to, style = MaterialTheme.typography.titleMedium, color = tint)
     }
 }
 
@@ -991,7 +1045,7 @@ private fun SettingsNav(icon: ImageVector, color: Color, label: String, value: S
 
 /** The badge colors: Apple's system palette, which reads in light and dark alike. */
 /** Jonathan's Buy Me a Coffee page, from Settings > About. */
-private const val BUY_ME_A_COFFEE = "https://buymeacoffee.com/theglassmaker"
+internal const val BUY_ME_A_COFFEE = "https://buymeacoffee.com/theglassmaker"
 
 /**
  * Under Skip ads: how many downloaded episodes it has listened through, the
@@ -1020,7 +1074,7 @@ private fun SkipAdsStatus() {
         text = text,
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = 62.dp, end = 16.dp, bottom = 12.dp)
+        modifier = Modifier.padding(start = labelStart(), end = 16.dp, bottom = 12.dp)
     )
 }
 
@@ -1040,20 +1094,6 @@ internal object Badge {
 
 @Composable
 internal fun IconBadge(icon: ImageVector, color: Color, size: Dp = 32.dp, glyph: Color = Color.White) {
-    // Liquid Glass: Apple's badge, a 30dp rounded square with a white glyph.
-    if (com.glasscast.app.ui.liquid.LocalLiquid.current != null) {
-        val side = if (size == 32.dp) 30.dp else size
-        Box(
-            Modifier
-                .size(side)
-                .clip(RoundedCornerShape(side * 0.23f))
-                .background(color),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(icon, contentDescription = null, tint = glyph, modifier = Modifier.size(side * 0.6f))
-        }
-        return
-    }
     // Sea Glass: each badge is a small pebble of glass in its color, so a
     // setting is still found by color first.
     val tokens = com.glasscast.app.ui.seaglass.LocalSea.current
@@ -1071,80 +1111,107 @@ internal fun IconBadge(icon: ImageVector, color: Color, size: Dp = 32.dp, glyph:
         }
         return
     }
+    // Material Glass: a round of the same hue in the look's own tones, so
+    // color still finds the setting but the page stays one family.
+    val liquid = com.glasscast.app.ui.liquid.LocalLiquid.current
+    if (liquid != null) {
+        val t = remember(color, liquid.dark) { com.glasscast.app.ui.liquid.glassTones(color, liquid.dark) }
+        Box(
+            Modifier.size(size + 4.dp).tonePiece(t.container, light = 0.45f),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, contentDescription = null, tint = t.onContainer, modifier = Modifier.size(size * 0.62f))
+        }
+        return
+    }
+    // Original: a flat round of the color itself.
     Box(
-        Modifier
-            .size(size)
-            .clip(RoundedCornerShape(size * 0.3f))
-            .background(color),
+        Modifier.size(size + 4.dp).clip(CircleShape).background(color),
         contentAlignment = Alignment.Center
     ) {
-        Icon(icon, contentDescription = null, tint = glyph, modifier = Modifier.size(size * 0.58f))
+        Icon(icon, contentDescription = null, tint = glyph, modifier = Modifier.size(size * 0.6f))
     }
 }
 
+/** Where a row's label starts, for what's under it to start there too. */
+@Composable
+internal fun labelStart(): Dp = if (inGroups()) 66.dp else 62.dp
+
 /** A titled card of rows. */
 @Composable
-internal fun SettingsGroup(title: String?, content: @Composable ColumnScope.() -> Unit) {
-    // Liquid Glass: Apple's inset grouped section, the footnote above it and
-    // a card with 26dp corners (iOS 26's).
-    val liquid = com.glasscast.app.ui.liquid.LocalLiquid.current
-    if (liquid != null) {
-        if (title != null) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelMedium,
-                color = liquid.secondary,
-                modifier = Modifier.padding(start = 16.dp, top = 26.dp, bottom = 7.dp)
-            )
-        } else {
-            Spacer(Modifier.height(18.dp))
-        }
-        // Each section a card of frosted glass, lifted off the page.
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .then(
-                    with(com.glasscast.app.ui.liquid.FrostedGlass) {
-                        Modifier.frosted(liquid.card.copy(alpha = if (liquid.dark) 0.92f else 0.94f), liquid.dark, 26.dp)
-                    }
-                )
-                .clip(RoundedCornerShape(26.dp)),
-            content = content
-        )
-        return
-    }
+internal fun SettingsGroup(
+    title: String?,
+    content: @Composable ColumnScope.() -> Unit
+) {
     if (title != null) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 8.dp, top = 22.dp, bottom = 8.dp)
-        )
+        Caption(title, Modifier.padding(start = 14.dp, top = 22.dp, bottom = 8.dp))
     } else {
         Spacer(Modifier.height(16.dp))
     }
     val tokens = com.glasscast.app.ui.seaglass.LocalSea.current
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            // Sea Glass: paper cards with a hairline edge.
-            .then(if (tokens != null) Modifier.border(0.75.dp, tokens.hairline, RoundedCornerShape(24.dp)) else Modifier),
-        content = content
-    )
-}
-
-/** A rule between rows, starting where the labels do, so the badges stay a column. */
-@Composable
-internal fun GroupDivider() {
-    val liquid = com.glasscast.app.ui.liquid.LocalLiquid.current
+    val grouped = inGroups()
+    val cut = grouped && hasPicture()
     Box(
         Modifier
-            .padding(start = if (liquid != null) 60.dp else 62.dp)
+            .fillMaxWidth()
+            // Drawn by itself first, so the gaps between its rows can be cut out of it ([GroupDivider]).
+            .graphicsLayer {
+                compositingStrategy = if (cut) androidx.compose.ui.graphics.CompositingStrategy.Offscreen else androidx.compose.ui.graphics.CompositingStrategy.Auto
+            }
+            .clip(RoundedCornerShape(if (grouped) 28.dp else 24.dp))
+            // Sea Glass: paper cards with a hairline edge.
+            .then(if (tokens != null) Modifier.border(0.75.dp, tokens.hairline, RoundedCornerShape(24.dp)) else Modifier)
+    ) {
+        // A layer of its own: over a picture it's drawn again as the page scrolls, and the rows aren't.
+        Box(Modifier.matchParentSize().graphicsLayer {}.cardOnPicture(MaterialTheme.colorScheme.surfaceContainerHigh, solid = true))
+        Column(Modifier.fillMaxWidth().graphicsLayer {}, content = content)
+    }
+}
+
+/**
+ * Between two rows of a group. The card comes apart there into two, a hair of
+ * the page between them, their corners just rounded; with a picture behind the
+ * page it's the picture that's between them. Sea Glass has a hairline,
+ * starting where the labels do, so the badges stay a column.
+ */
+@Composable
+internal fun GroupDivider() {
+    if (inGroups()) {
+        val page = MaterialTheme.colorScheme.background
+        val blend = if (hasPicture()) androidx.compose.ui.graphics.BlendMode.Clear else androidx.compose.ui.graphics.BlendMode.SrcOver
+        val cut = remember { androidx.compose.ui.graphics.Path() }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(3.dp)
+                .drawBehind {
+                    val r = 7.dp.toPx()
+                    val w = size.width
+                    val h = size.height
+                    drawRect(page, blendMode = blend)
+                    cut.reset()
+                    // What rounding each of the four corners takes off.
+                    for (left in listOf(true, false)) for (up in listOf(true, false)) {
+                        val x = if (left) 0f else w
+                        val dx = if (left) r else -r
+                        val y = if (up) 0f else h
+                        val dy = if (up) -r else r
+                        cut.moveTo(x, y)
+                        cut.lineTo(x + dx, y)
+                        cut.quadraticTo(x + dx * 0.10f, y + dy * 0.10f, x, y + dy)
+                        cut.close()
+                    }
+                    drawPath(cut, page, blendMode = blend)
+                }
+        )
+        return
+    }
+    Box(
+        Modifier
+            .padding(start = 62.dp)
             .fillMaxWidth()
             .height(0.5.dp)
-            .background(liquid?.separator ?: MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
     )
 }
 
@@ -1167,15 +1234,13 @@ internal fun GroupRow(
     ) {
         IconBadge(icon, color, glyph = glyph)
         Spacer(Modifier.width(14.dp))
-        val liquid = com.glasscast.app.ui.liquid.LocalLiquid.current
         Text(
             text = label,
-            // Liquid Glass: Apple's body text, 17 and regular.
-            style = if (liquid != null) MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 22.sp)
-            else MaterialTheme.typography.titleSmall,
-            fontWeight = if (liquid != null) FontWeight.Normal else FontWeight.Medium,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Medium,
             color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
+            // Beside a wide pair of choices, a long name takes a second line.
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
@@ -1193,30 +1258,32 @@ internal fun GroupSwitch(
     color: Color,
     label: String,
     checked: Boolean,
+    /** Off for now, because of something else that's set: it dims, and its switch rests where it was. */
+    enabled: Boolean = true,
     onChange: (Boolean) -> Unit
 ) {
     val haptics = rememberHaptics()
-    fun flip(to: Boolean) {
-        haptics.play(if (to) Haptic.ToggleOn else Haptic.ToggleOff)
-        onChange(to)
-    }
+    val shown by animateFloatAsState(if (enabled) 1f else 0.42f, tween(220), label = "switchRow")
     GroupRow(
         icon = icon,
         color = color,
         label = label,
-        onClick = { flip(!checked) },
-        trailing = { AppSwitch(checked = checked, onCheckedChange = { flip(it) }) }
+        onClick = if (!enabled) null else ({
+            haptics.play(if (!checked) Haptic.ToggleOn else Haptic.ToggleOff)
+            onChange(!checked)
+        }),
+        // (The switch has a feel of its own.)
+        trailing = { AppSwitch(checked = checked && enabled, onCheckedChange = if (enabled) onChange else null) },
+        modifier = Modifier.graphicsLayer { alpha = shown }
     )
 }
 
 @Composable
 internal fun Chevron() {
-    val liquid = com.glasscast.app.ui.liquid.LocalLiquid.current
     Icon(
         Icons.AutoMirrored.Filled.KeyboardArrowRight,
         contentDescription = null,
-        tint = liquid?.tertiary ?: MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = if (liquid != null) Modifier.size(22.dp) else Modifier
+        tint = MaterialTheme.colorScheme.onSurfaceVariant
     )
 }
 
@@ -1229,19 +1296,12 @@ internal fun Segmented(options: List<SegmentOption>, selected: Int, onSelect: (I
     // Sea Glass: a groove in the page, the chosen option a capsule of the
     // accent's glass resting in it.
     val tokens = com.glasscast.app.ui.seaglass.LocalSea.current
-    // Liquid Glass: Apple's segmented control, the chosen segment a raised
-    // white (charcoal at night) capsule in a faint track, in the label color.
-    val liquid = com.glasscast.app.ui.liquid.LocalLiquid.current
-    if (liquid != null) {
-        LiquidSegmented(options, selected, onSelect, liquid)
-        return
-    }
     Row(
         Modifier
-            .clip(CircleShape)
-            .background(
+            .buttonGlass(
                 if (tokens != null) com.glasscast.app.ui.seaglass.quietFill(tokens)
-                else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+                else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+                CircleShape, ButtonGlass.Clear
             )
             .then(if (tokens != null) Modifier.border(0.75.dp, tokens.hairline, CircleShape) else Modifier)
             .padding(3.dp)
@@ -1268,8 +1328,7 @@ internal fun Segmented(options: List<SegmentOption>, selected: Int, onSelect: (I
                             Modifier
                         }
                     )
-                    .clip(CircleShape)
-                    .background(if (chosen && tokens == null) MaterialTheme.colorScheme.primary else Color.Transparent)
+                    .then(if (chosen && tokens == null) Modifier.buttonGlass(MaterialTheme.colorScheme.primary, CircleShape, ButtonGlass.Filled) else Modifier.clip(CircleShape))
                     .clickable {
                         if (!chosen) {
                             haptics.play(Haptic.Select)
@@ -1301,184 +1360,13 @@ internal fun Segmented(options: List<SegmentOption>, selected: Int, onSelect: (I
  * its own (Liquid Glass had radio buttons under narrower screens), so the
  * tiles jumped in size and style as you picked between them.
  *
- * The screens are drawn the way the app looks right now: the look tiles
- * each show their own look, the brightness tiles show the look you're in,
- * and all of them take the accent (Dynamic color or Custom color), follow
- * light and dark, and in the Original look show the bar turning pale over
- * dark pages when Adaptive tab bar is on. Each look's name is set in its own
- * typeface. Sea Glass's play pebble is real glass, as in the app.
+ * What's on them is the app itself, made of its own pieces (LittlePhone, 2.7):
+ * your Library as each look has it, with its background, its colors and what's
+ * playing. The brightness tiles show the look you're in. Each look's name is
+ * set in its own typeface.
  */
 
-/** GlassCast's icon gradient, top to bottom, and a blue to sit beside it: the little screens' covers. */
-private val IconGradient = listOf(Color(0xFFD49BF9), Color(0xFF993CD6))
-private val CoverBlue = listOf(Color(0xFF8FB8F0), Color(0xFF4C7CD0))
-
-/** What the little screens draw with: the tab glyphs, the accent, the Adaptive tab bar setting. */
-private class MiniKit(val glyphs: List<androidx.compose.ui.graphics.painter.Painter>, val accent: Color, val adaptive: Boolean)
-
-@Composable
-private fun rememberMiniKit(accent: Color, adaptive: Boolean): MiniKit {
-    val glyphs = listOf(
-        androidx.compose.ui.graphics.vector.rememberVectorPainter(com.glasscast.app.ui.liquid.LiquidIcons.Library),
-        androidx.compose.ui.graphics.vector.rememberVectorPainter(com.glasscast.app.ui.liquid.LiquidIcons.Latest),
-        androidx.compose.ui.graphics.vector.rememberVectorPainter(com.glasscast.app.ui.liquid.LiquidIcons.Downloads),
-        androidx.compose.ui.graphics.vector.rememberVectorPainter(com.glasscast.app.ui.liquid.LiquidIcons.Discover),
-        androidx.compose.ui.graphics.vector.rememberVectorPainter(com.glasscast.app.ui.liquid.LiquidIcons.Search),
-        androidx.compose.ui.graphics.vector.rememberVectorPainter(com.glasscast.app.ui.liquid.LiquidIcons.Settings)
-    )
-    return remember(glyphs, accent, adaptive) { MiniKit(glyphs, accent, adaptive) }
-}
-
-private fun DrawScope.miniLook(look: Look, dark: Boolean, kit: MiniKit) = when (look) {
-    Look.ORIGINAL -> drawOriginalMini(dark, kit)
-    Look.SEA_GLASS -> drawSeaMini(dark, kit)
-    Look.LIQUID_GLASS -> drawLiquidMini(dark, kit)
-}
-
-private fun DrawScope.miniGlyph(kit: MiniKit, index: Int, cx: Float, cy: Float, side: Float, color: Color) {
-    val painter = kit.glyphs[index]
-    translate(cx - side / 2f, cy - side / 2f) {
-        with(painter) { draw(Size(side, side), 1f, androidx.compose.ui.graphics.ColorFilter.tint(color)) }
-    }
-}
-
-/** The page every look shares: a title, an accent chip, two covers with their names. */
-private fun DrawScope.miniPage(ink: Color, faint: Color, accent: Color, titleH: Float, coverR: Float, pools: List<Color>? = null) {
-    val w = size.width
-    val h = size.height
-    drawRoundRect(ink, Offset(w * 0.10f, h * 0.085f), Size(w * 0.50f, titleH), CornerRadius(titleH / 2f))
-    drawRoundRect(accent, Offset(w * 0.10f, h * 0.085f + titleH + h * 0.03f), Size(w * 0.22f, h * 0.042f), CornerRadius(h * 0.021f))
-    val top = h * 0.235f
-    val s = w * 0.37f
-    listOf(w * 0.10f to IconGradient, w * 0.53f to CoverBlue).forEachIndexed { i, (x, gradient) ->
-        pools?.getOrNull(i)?.let { pool ->
-            drawRect(
-                Brush.radialGradient(listOf(pool.copy(alpha = 0.55f), pool.copy(alpha = 0f)), center = Offset(x + s / 2f, top + s / 2f), radius = s * 0.85f),
-                topLeft = Offset(x - s * 0.4f, top - s * 0.4f),
-                size = Size(s * 1.8f, s * 1.8f)
-            )
-        }
-        drawRoundRect(Brush.linearGradient(gradient, Offset(0f, top), Offset(0f, top + s)), Offset(x, top), Size(s, s), CornerRadius(coverR))
-        drawRoundRect(faint, Offset(x, top + s + h * 0.03f), Size(s * 0.85f, h * 0.026f), CornerRadius(h))
-        drawRoundRect(faint.copy(alpha = faint.alpha * 0.7f), Offset(x, top + s + h * 0.068f), Size(s * 0.55f, h * 0.022f), CornerRadius(h))
-    }
-}
-
-/** Where a mini's mini player sits, as fractions of the height. */
-private const val MiniCardTop = 0.705f
-private const val MiniCardHeight = 0.115f
-
-/** The Original look: the dark card with the wave and play, the dark bar with the tab you're on spelled out. */
-private fun DrawScope.drawOriginalMini(dark: Boolean, kit: MiniKit) {
-    val w = size.width
-    val h = size.height
-    drawRect(if (dark) Color(0xFF17171B) else Color(0xFFF3F3F5))
-    val ink = if (dark) Color.White.copy(alpha = 0.88f) else Color(0xFF101014).copy(alpha = 0.85f)
-    val faint = if (dark) Color.White.copy(alpha = 0.30f) else Color(0xFF101014).copy(alpha = 0.22f)
-    miniPage(ink, faint, kit.accent, h * 0.05f, w * 0.05f)
-    // Over a dark page the chrome is dark too, unless Adaptive tab bar turns it pale.
-    val pale = dark && kit.adaptive
-    val card = if (pale) Color(0xFFE9E3EE) else if (dark) Color(0xFF3A2F44) else Color(0xFF34303A)
-    val bar = if (pale) Color(0xFFDCD5E3) else if (dark) Color(0xFF2A2430) else Color(0xFF25222A)
-    val onBar = if (pale) Color(0xFF16141A) else Color(0xFFF4F3F7)
-    val button = if (pale) Color(0xFF5B4A6A) else Color(0xFFE9D9F7)
-    val y = h * MiniCardTop
-    val ch = h * MiniCardHeight
-    drawRoundRect(card, Offset(w * 0.05f, y), Size(w * 0.90f, ch), CornerRadius(ch * 0.42f))
-    drawRoundRect(Brush.linearGradient(IconGradient, Offset(0f, y + ch * 0.17f), Offset(0f, y + ch * 0.83f)), Offset(w * 0.08f, y + ch * 0.17f), Size(ch * 0.66f, ch * 0.66f), CornerRadius(ch * 0.16f))
-    val textX = w * 0.08f + ch * 0.8f
-    drawRoundRect(onBar.copy(alpha = 0.85f), Offset(textX, y + ch * 0.30f), Size(w * 0.34f, ch * 0.12f), CornerRadius(ch))
-    val wave = androidx.compose.ui.graphics.Path()
-    val waveY = y + ch * 0.66f
-    val seg = w * 0.30f / 6f
-    wave.moveTo(textX, waveY)
-    for (i in 0 until 6) {
-        wave.quadraticTo(textX + seg * (i + 0.5f), waveY + (if (i % 2 == 0) -1f else 1f) * ch * 0.10f, textX + seg * (i + 1), waveY)
-    }
-    drawPath(wave, button, style = Stroke(width = ch * 0.07f, cap = androidx.compose.ui.graphics.StrokeCap.Round))
-    drawCircle(button, radius = ch * 0.33f, center = Offset(w * 0.93f - ch * 0.5f, y + ch / 2f))
-    val by = h * 0.845f
-    val bh = h * 0.10f
-    drawRoundRect(bar, Offset(w * 0.05f, by), Size(w * 0.90f, bh), CornerRadius(bh / 2f))
-    drawRoundRect(onBar.copy(alpha = 0.16f), Offset(w * 0.07f, by + bh * 0.13f), Size(w * 0.30f, bh * 0.74f), CornerRadius(bh * 0.37f))
-    miniGlyph(kit, 0, w * 0.07f + bh * 0.55f, by + bh / 2f, bh * 0.42f, onBar)
-    drawRoundRect(onBar, Offset(w * 0.07f + bh * 0.95f, by + bh * 0.43f), Size(w * 0.11f, bh * 0.14f), CornerRadius(bh))
-    for (i in 1..5) miniGlyph(kit, i, w * 0.44f + (i - 1) * w * 0.105f, by + bh / 2f, bh * 0.36f, onBar.copy(alpha = 0.8f))
-}
-
-/** Where Sea Glass's play pebble sits in its mini, for the real glass laid over it. */
-private const val SeaMiniPebbleRight = 0.93f
-private const val SeaMiniPebbleW = 0.8f
-private const val SeaMiniPebbleH = 0.64f
-
-/** Sea Glass: paper (or tide at night) washed with color, covers in pools, the paper card and the pebbles. */
-private fun DrawScope.drawSeaMini(dark: Boolean, kit: MiniKit) {
-    val w = size.width
-    val h = size.height
-    val ground = if (dark) com.glasscast.app.ui.seaglass.SeaTide else com.glasscast.app.ui.seaglass.SeaPaper
-    val ink = if (dark) Color(0xFFE8EEEA) else Color(0xFF233C37)
-    val wash = if (dark) Color(0xFF52405E) else Color(0xFFE1CDE8)
-    drawRect(ground)
-    drawRect(Brush.radialGradient(listOf(wash.copy(alpha = if (dark) 0.5f else 0.85f), wash.copy(alpha = 0f)), center = Offset(w * 0.5f, h * 0.25f), radius = w * 0.95f))
-    miniPage(ink.copy(alpha = 0.85f), ink.copy(alpha = 0.30f), kit.accent, h * 0.042f, w * 0.075f, pools = listOf(Color(0xFFC79BEA), Color(0xFF8FB8F0)))
-    val card = androidx.compose.ui.graphics.lerp(if (dark) Color(0xFF17221F) else Color(0xFFFBFBF7), wash, 0.25f)
-    val y = h * MiniCardTop
-    val ch = h * MiniCardHeight
-    drawRoundRect(card, Offset(w * 0.05f, y), Size(w * 0.90f, ch), CornerRadius(ch * 0.42f))
-    drawRoundRect(Brush.linearGradient(IconGradient, Offset(0f, y + ch * 0.17f), Offset(0f, y + ch * 0.83f)), Offset(w * 0.08f, y + ch * 0.17f), Size(ch * 0.66f, ch * 0.66f), CornerRadius(ch * 0.2f))
-    drawRoundRect(ink.copy(alpha = 0.7f), Offset(w * 0.08f + ch * 0.8f, y + ch * 0.30f), Size(w * 0.34f, ch * 0.12f), CornerRadius(ch))
-    drawRoundRect(ink.copy(alpha = 0.3f), Offset(w * 0.08f + ch * 0.8f, y + ch * 0.58f), Size(w * 0.24f, ch * 0.10f), CornerRadius(ch))
-    val pebble = androidx.compose.ui.graphics.lerp(wash, kit.accent, 0.25f)
-    drawOval(pebble, Offset(w * SeaMiniPebbleRight - ch * (SeaMiniPebbleW + 0.15f), y + ch * (1f - SeaMiniPebbleH) / 2f), Size(ch * SeaMiniPebbleW, ch * SeaMiniPebbleH))
-    val by = h * 0.845f
-    val bh = h * 0.10f
-    drawRoundRect(if (dark) Color(0xFF414B48) else Color(0xFFE9E9E2), Offset(w * 0.05f, by), Size(w * 0.90f, bh), CornerRadius(bh / 2f))
-    drawOval(androidx.compose.ui.graphics.lerp(wash, kit.accent, 0.3f), Offset(w * 0.07f, by + bh * 0.12f), Size(w * 0.20f, bh * 0.76f))
-    for (i in 0..5) miniGlyph(kit, i, w * 0.17f + i * w * 0.135f, by + bh / 2f, bh * 0.36f, ink.copy(alpha = if (i == 0) 0.9f else 0.75f))
-}
-
-/** Liquid Glass: white (or black), a bold title, the glass mini player with its bubble and ring, the capsule of tabs. */
-private fun DrawScope.drawLiquidMini(dark: Boolean, kit: MiniKit) {
-    val w = size.width
-    val h = size.height
-    val ink = if (dark) Color.White else Color.Black
-    drawRect(if (dark) Color.Black else Color.White)
-    miniPage(ink, ink.copy(alpha = if (dark) 0.28f else 0.16f), kit.accent, h * 0.058f, w * 0.045f)
-    val accent = com.glasscast.app.ui.liquid.legibleAccent(kit.accent, dark)
-    val glass = if (dark) Color(0xFF2C2C2E).copy(alpha = 0.92f) else Color(0xFFF4F4F7).copy(alpha = 0.94f)
-    val rim = Color.White.copy(alpha = if (dark) 0.22f else 1f)
-    val shade = Color.Black.copy(alpha = if (dark) 0.30f else 0.10f)
-    fun capsule(top: Float, height: Float) {
-        drawRoundRect(shade, Offset(w * 0.05f, top + h * 0.006f), Size(w * 0.90f, height), CornerRadius(height / 2f))
-        drawRoundRect(glass, Offset(w * 0.05f, top), Size(w * 0.90f, height), CornerRadius(height / 2f))
-        drawRoundRect(rim, Offset(w * 0.05f, top), Size(w * 0.90f, height), CornerRadius(height / 2f), style = Stroke(1f))
-    }
-    val y = h * 0.70f
-    val ah = h * 0.105f
-    capsule(y, ah)
-    // The mini player: the cover, the title and show, the line of how far in.
-    val art = ah * 0.68f
-    drawRoundRect(Brush.linearGradient(IconGradient, Offset(0f, y + (ah - art) / 2f), Offset(0f, y + (ah + art) / 2f)), Offset(w * 0.05f + ah * 0.16f, y + (ah - art) / 2f), Size(art, art), CornerRadius(art * 0.24f))
-    val textX = w * 0.05f + ah * 0.16f + art + ah * 0.2f
-    drawRoundRect(ink.copy(alpha = 0.85f), Offset(textX, y + ah * 0.22f), Size(w * 0.38f, ah * 0.13f), CornerRadius(ah))
-    drawRoundRect(ink.copy(alpha = 0.35f), Offset(textX, y + ah * 0.45f), Size(w * 0.26f, ah * 0.11f), CornerRadius(ah))
-    drawRoundRect(ink.copy(alpha = 0.13f), Offset(textX, y + ah * 0.68f), Size(w * 0.50f, ah * 0.07f), CornerRadius(ah))
-    drawRoundRect(accent, Offset(textX, y + ah * 0.68f), Size(w * 0.17f, ah * 0.07f), CornerRadius(ah))
-    val by = h * 0.835f
-    val bh = h * 0.115f
-    capsule(by, bh)
-    // As the bar is: the tab you're on widened with its name, the rest icons.
-    drawRoundRect(ink.copy(alpha = if (dark) 0.15f else 0.075f), Offset(w * 0.07f, by + bh * 0.12f), Size(w * 0.30f, bh * 0.76f), CornerRadius(bh * 0.38f))
-    miniGlyph(kit, 0, w * 0.07f + bh * 0.5f, by + bh / 2f, bh * 0.36f, accent)
-    drawRoundRect(accent, Offset(w * 0.07f + bh * 0.88f, by + bh * 0.44f), Size(w * 0.11f, bh * 0.12f), CornerRadius(bh))
-    for (i in 1..5) miniGlyph(kit, i, w * 0.44f + (i - 1) * w * 0.105f, by + bh / 2f, bh * 0.32f, ink)
-}
-
-/**
- * One Appearance choice: the little screen in its frame, the check when it's
- * chosen, the name under it. [overlay] is laid over the screen (Sea Glass's
- * real pebble).
- */
+/** One Appearance choice: the little phone in its frame, the check when it's chosen, the name under it. */
 @Composable
 private fun AppearanceTile(
     label: String,
@@ -1486,8 +1374,7 @@ private fun AppearanceTile(
     selected: Boolean,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
-    overlay: (@Composable androidx.compose.foundation.layout.BoxWithConstraintsScope.() -> Unit)? = null,
-    draw: DrawScope.() -> Unit
+    phone: @Composable () -> Unit
 ) {
     val haptics = rememberHaptics()
     val accent = MaterialTheme.colorScheme.primary
@@ -1503,33 +1390,29 @@ private fun AppearanceTile(
                 role = androidx.compose.ui.semantics.Role.RadioButton
                 this.selected = selected
             }
-            .padding(4.dp),
+            .padding(start = 7.dp, end = 7.dp, top = 7.dp, bottom = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box {
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .aspectRatio(0.70f)
+                    .aspectRatio(LittlePhoneShape)
                     .border(
                         width = if (selected) 2.5.dp else 1.dp,
                         color = if (selected) accent else ink.copy(alpha = 0.12f),
-                        shape = RoundedCornerShape(16.dp)
+                        shape = RoundedCornerShape(18.dp)
                     )
                     .padding(4.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .drawBehind(draw)
-            ) {
-                if (overlay != null) {
-                    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.matchParentSize(), content = overlay)
-                }
-            }
+                    .clip(RoundedCornerShape(14.dp))
+            ) { phone() }
             if (selected) {
                 Box(
                     Modifier
+                        // On the frame's corner, off the page's own buttons.
                         .align(Alignment.TopEnd)
-                        .padding(6.dp)
-                        .size(18.dp)
+                        .offset(x = 4.dp, y = (-4).dp)
+                        .size(20.dp)
                         .clip(CircleShape)
                         .background(accent),
                     contentAlignment = Alignment.Center
@@ -1556,7 +1439,7 @@ private fun AppearanceTile(
 
 /** A look's name in that look's own typeface, the same whichever look you're in. */
 @Composable
-private fun lookLabelStyle(look: Look, selected: Boolean): androidx.compose.ui.text.TextStyle = when (look) {
+internal fun lookLabelStyle(look: Look, selected: Boolean): androidx.compose.ui.text.TextStyle = when (look) {
     Look.ORIGINAL -> com.glasscast.app.ui.theme.GlassType.labelLarge.copy(
         fontSize = 14.sp,
         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
@@ -1569,7 +1452,7 @@ private fun lookLabelStyle(look: Look, selected: Boolean): androidx.compose.ui.t
         fontSynthesis = androidx.compose.ui.text.font.FontSynthesis.None
     )
     Look.LIQUID_GLASS -> MaterialTheme.typography.labelLarge.copy(
-        fontFamily = com.glasscast.app.ui.theme.LiquidSans,
+        fontFamily = com.glasscast.app.ui.theme.GlassSans,
         fontSize = 14.sp,
         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
         letterSpacing = 0.sp
@@ -1581,43 +1464,21 @@ private fun LookTile(
     look: Look,
     label: String,
     selected: Boolean,
-    kit: MiniKit,
+    /** By the Theme setting. The sky decides where it's behind this look's pages. */
+    dark: Boolean,
+    library: LittleLibrary,
+    ready: Boolean,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
+) = AppearanceTile(
+    label = label,
+    labelStyle = lookLabelStyle(look, selected),
+    selected = selected,
+    modifier = modifier,
+    onClick = onClick
 ) {
-    val dark = com.glasscast.app.ui.theme.LocalIsDark.current
-    AppearanceTile(
-        label = label,
-        labelStyle = lookLabelStyle(look, selected),
-        selected = selected,
-        modifier = modifier,
-        onClick = onClick,
-        overlay = if (look == Look.SEA_GLASS) {
-            {
-                // Real glass: the play pebble, in the accent's glass.
-                val pigment = remember(kit.accent, dark) { com.glasscast.app.ui.seaglass.seaPigment(kit.accent, dark) }
-                val ch = maxHeight * MiniCardHeight
-                Box(
-                    Modifier
-                        .offset(
-                            x = maxWidth * SeaMiniPebbleRight - ch * (SeaMiniPebbleW + 0.15f),
-                            y = maxHeight * MiniCardTop + ch * (1f - SeaMiniPebbleH) / 2f
-                        )
-                        .size(width = ch * SeaMiniPebbleW, height = ch * SeaMiniPebbleH)
-                        .seaGlass(
-                            pigment = pigment,
-                            recipe = com.glasscast.app.ui.seaglass.GlassRecipe.Tumbled,
-                            seed = 8,
-                            dark = dark
-                        )
-                )
-            }
-        } else {
-            null
-        }
-    ) {
-        miniLook(look, dark, kit)
-    }
+    val wish = rememberWish(look, dark)
+    LittlePhone(look, wish?.sky?.dark ?: dark, library, wish, Modifier.fillMaxSize(), ready)
 }
 
 @Composable
@@ -1626,83 +1487,31 @@ private fun ThemeTile(
     look: Look,
     label: String,
     selected: Boolean,
-    kit: MiniKit,
+    library: LittleLibrary,
+    /** Whether the [n]th of these tiles' phones may be set out yet; System has two. */
+    ready: (n: Int) -> Boolean,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
+) = AppearanceTile(
+    label = label,
+    labelStyle = MaterialTheme.typography.labelLarge.copy(
+        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+    ),
+    selected = selected,
+    modifier = modifier,
+    onClick = onClick
 ) {
-    AppearanceTile(
-        label = label,
-        labelStyle = MaterialTheme.typography.labelLarge.copy(
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-        ),
-        selected = selected,
-        modifier = modifier,
-        onClick = onClick
-    ) {
-        when (mode) {
-            ThemeMode.LIGHT -> miniLook(look, false, kit)
-            ThemeMode.DARK -> miniLook(look, true, kit)
-            ThemeMode.SYSTEM -> {
-                miniLook(look, false, kit)
-                clipRect(left = size.width / 2f) { miniLook(look, true, kit) }
-            }
+    // The weather settles light or dark by itself, so there's no sky in these.
+    @Composable
+    fun Phone(dark: Boolean, n: Int, modifier: Modifier = Modifier) =
+        LittlePhone(look, dark, library, rememberWish(look, dark).takeIf { it?.sky == null }, modifier.fillMaxSize(), ready(n))
+    when (mode) {
+        ThemeMode.SYSTEM -> {
+            Phone(false, 0)
+            Phone(true, 1, Modifier.drawWithContent { clipRect(left = size.width / 2f) { this@drawWithContent.drawContent() } })
         }
-    }
-}
-
-/** Apple's segmented control (Liquid Glass). */
-@Composable
-private fun LiquidSegmented(
-    options: List<SegmentOption>,
-    selected: Int,
-    onSelect: (Int) -> Unit,
-    tokens: com.glasscast.app.ui.liquid.LiquidTokens
-) {
-    val haptics = rememberHaptics()
-    // Frosted Glass: a groove of the system fill, the chosen segment a
-    // capsule of frosted glass resting in it.
-    Row(
-        Modifier
-            .clip(CircleShape)
-            .background(tokens.fill)
-            .padding(2.dp)
-    ) {
-        options.forEachIndexed { index, option ->
-            val chosen = index == selected
-            Row(
-                Modifier
-                    .then(
-                        if (chosen) {
-                            with(com.glasscast.app.ui.liquid.FrostedGlass) {
-                                Modifier.frosted(if (tokens.dark) Color(0xFF636366).copy(alpha = 0.9f) else Color.White.copy(alpha = 0.96f), tokens.dark)
-                            }
-                        } else {
-                            Modifier
-                        }
-                    )
-                    .clip(CircleShape)
-                    .clickable {
-                        if (!chosen) {
-                            haptics.play(Haptic.Select)
-                            onSelect(index)
-                        }
-                    }
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (option.icon != null) {
-                    Icon(option.icon, contentDescription = null, tint = tokens.ink, modifier = Modifier.size(17.dp))
-                    Spacer(Modifier.width(5.dp))
-                }
-                Text(
-                    text = option.label,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Medium,
-                    color = tokens.ink,
-                    maxLines = 1
-                )
-            }
-        }
+        ThemeMode.LIGHT -> Phone(false, 2)
+        ThemeMode.DARK -> Phone(true, 3)
     }
 }
 
@@ -1736,7 +1545,7 @@ private fun ShowNotifications(settings: Settings) {
     if (feeds.isEmpty()) return
     val sorted = remember(feeds) { feeds.sortedBy { it.title.lowercase() } }
     val allOn = sorted.none { it.url in quiet }
-    SettingsGroup(tr("SHOWS")) {
+    SettingsGroup(tr("Shows")) {
         GroupSwitch(
             icon = Icons.Outlined.Podcasts,
             color = Badge.Purple,

@@ -42,10 +42,11 @@ class GlassCastActivity : ComponentActivity() {
         // of glass doesn't wait on it.
         if (app.settings.look.value == com.glasscast.app.data.Look.SEA_GLASS) {
             lifecycleScope.launch(Dispatchers.Default) { com.glasscast.app.ui.seaglass.GlassBody.warm() }
+            lifecycleScope.launch(Dispatchers.IO) { com.glasscast.app.ui.theme.SeaFaces.ready(applicationContext) }
         }
         // Liquid Glass's lens likewise, so the first bar doesn't wait on it.
         if (app.settings.look.value == com.glasscast.app.data.Look.LIQUID_GLASS) {
-            lifecycleScope.launch(Dispatchers.Default) { com.glasscast.app.ui.liquid.LensShader.warm() }
+            lifecycleScope.launch(Dispatchers.Default) { com.glasscast.app.ui.liquid.MeltShader.warm() }
         }
         lifecycleScope.launch(Dispatchers.IO) { Shortcuts.publish(this@GlassCastActivity) }
 
@@ -53,6 +54,7 @@ class GlassCastActivity : ComponentActivity() {
             val themeMode by app.settings.theme.collectAsStateWithLifecycle()
             val look by app.settings.look.collectAsStateWithLifecycle()
             val dynamicColor by app.settings.dynamicColor.collectAsStateWithLifecycle()
+            val simpleMenu by app.settings.simpleMenu.collectAsStateWithLifecycle()
             val customColorOn by app.settings.customColorOn.collectAsStateWithLifecycle()
             val customColor by app.settings.customColor.collectAsStateWithLifecycle()
             val amoledBlack by app.settings.amoledBlack.collectAsStateWithLifecycle()
@@ -73,11 +75,16 @@ class GlassCastActivity : ComponentActivity() {
                 // branch flips, which here would mean re-extracting the palette
                 // whenever the theme setting changed. Extraction is cached, so
                 // the unused case costs a map lookup.
-                val resolvedDark = when (themeMode) {
+                // With the weather behind it, the app is light or dark as the sky is.
+                val chosenDark = when (themeMode) {
                     ThemeMode.SYSTEM -> isSystemInDarkTheme()
                     ThemeMode.LIGHT -> false
                     ThemeMode.DARK -> true
                 }
+                val background = com.glasscast.app.ui.scenery.rememberBackground(app, chosenDark)
+                val sky = background?.sky
+                val weatherColoring by app.settings.weatherColoring.collectAsStateWithLifecycle()
+                val resolvedDark = sky?.dark ?: chosenDark
                 val playingColors = rememberArtworkColors(
                     url = artUrl,
                     dark = resolvedDark,
@@ -86,12 +93,17 @@ class GlassCastActivity : ComponentActivity() {
 
                 // The cover's accent, or the one picked in Settings (the two
                 // are never on together); the theme clamps either for legibility.
-                val showAccent = playingColors.accent.takeIf { dynamicColor && artUrl.isNotBlank() }
+                // The sky's comes before both, while the weather's behind it.
+                val showAccent = sky?.takeIf { weatherColoring }?.let { androidx.compose.ui.graphics.Color(it.tint) }
+                    ?: playingColors.accent.takeIf { dynamicColor && artUrl.isNotBlank() }
                     ?: androidx.compose.ui.graphics.Color(customColor).takeIf { customColorOn }
 
-            GlassCastTheme(themeMode, showAccent, look, black = amoledBlack) {
+            GlassCastTheme(if (sky == null) themeMode else if (sky.dark) ThemeMode.DARK else ThemeMode.LIGHT, showAccent, look, black = amoledBlack && sky == null) {
               // Menus about a show take its colors while dynamic color is on (2.3).
-              androidx.compose.runtime.CompositionLocalProvider(com.glasscast.app.ui.LocalDynamicColor provides dynamicColor) {
+              androidx.compose.runtime.CompositionLocalProvider(
+                com.glasscast.app.ui.LocalDynamicColor provides dynamicColor,
+                com.glasscast.app.ui.LocalSimpleMenu provides simpleMenu
+              ) {
                 GlassCastRoot(
                     feedStore = app.feedStore,
                     imageStore = app.imageStore,
@@ -102,7 +114,8 @@ class GlassCastActivity : ComponentActivity() {
                     pendingOpenFeed = pendingOpenFeed,
                     onOpenFeedHandled = { app.pendingOpenFeed.value = null },
                     pendingShortcut = pendingShortcut,
-                    onShortcutHandled = { app.pendingShortcut.value = null }
+                    onShortcutHandled = { app.pendingShortcut.value = null },
+                    background = background
                 )
               }
             }

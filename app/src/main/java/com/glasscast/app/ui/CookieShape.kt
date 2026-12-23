@@ -67,3 +67,48 @@ class CookieShape(
 
     override fun hashCode(): Int = rotation.hashCode() * 31 + inset.hashCode()
 }
+
+/**
+ * Material's seven-sided cookie, the bubble's shape in Material Glass: how far
+ * its edge is from the middle, [a] radians round from a lobe's crest, as a
+ * share of the crest's distance. Arcs of one circle bulge out and of another
+ * curve in; [inset] moves both, so a line inside the edge runs parallel to it.
+ * The same numbers as the shader's sdCookie.
+ */
+internal fun cookie7Radius(a: Double, inset: Double = 0.0): Double {
+    val lobe = 2.0 * PI / 7.0
+    val t = kotlin.math.abs(a - lobe * kotlin.math.floor(a / lobe + 0.5))
+    val out = 0.39777 - inset
+    val into = 0.39777 + inset
+    // Where the two arcs meet.
+    val mx = 0.60223 + out * 0.70841
+    val my = out * 0.70580
+    return if (t <= kotlin.math.atan2(my, mx)) {
+        val h = 0.60223 * kotlin.math.sin(t)
+        0.60223 * cos(t) + kotlin.math.sqrt((out * out - h * h).coerceAtLeast(0.0))
+    } else {
+        val f = lobe / 2.0 - t
+        val h = 1.29396 * kotlin.math.sin(f)
+        1.29396 * cos(f) - kotlin.math.sqrt((into * into - h * h).coerceAtLeast(0.0))
+    }
+}
+
+/**
+ * That cookie round ([cx], [cy]), its crests [radius] out less [inset], [k] of
+ * the way from a circle. Starts at the top, clockwise. It takes the place of
+ * what [path] had in it: one that's drawn anew every frame would otherwise
+ * keep every frame's.
+ */
+internal fun cookie7Path(path: Path, cx: Float, cy: Float, radius: Float, inset: Float = 0f, turn: Float = 0f, k: Float = 1f, steps: Int = 140) {
+    path.rewind()
+    val share = (inset / radius).toDouble()
+    for (i in 0..steps) {
+        val round = 2.0 * PI * i / steps
+        val circle = 1.0 - share
+        val r = radius * (circle + (cookie7Radius(round + turn, share) - circle) * k)
+        val x = (cx + r * kotlin.math.sin(round)).toFloat()
+        val y = (cy - r * cos(round)).toFloat()
+        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+    }
+    path.close()
+}

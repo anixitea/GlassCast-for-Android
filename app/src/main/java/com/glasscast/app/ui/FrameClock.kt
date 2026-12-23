@@ -8,6 +8,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.delay
 
+/** Nothing in here runs by itself: a picture of the app holds the moment it's in (LittlePhone). */
+internal val LocalStill = androidx.compose.runtime.staticCompositionLocalOf { false }
+
 /**
  * A clock for decorative motion: seconds of *running* time, advanced at most
  * [fps] times a second, and frozen — not reset — while [running] is false.
@@ -27,8 +30,9 @@ import kotlinx.coroutines.delay
 @Composable
 fun rememberFrameClock(running: Boolean, fps: Int = 30): State<Float> {
     val seconds = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(running, fps) {
-        if (!running) return@LaunchedEffect
+    val going = running && !LocalStill.current
+    LaunchedEffect(going, fps) {
+        if (!going) return@LaunchedEffect
         val gapMs = if (fps > 0) 1_000L / fps else 0L
         var last = withFrameNanos { it }
         while (true) {

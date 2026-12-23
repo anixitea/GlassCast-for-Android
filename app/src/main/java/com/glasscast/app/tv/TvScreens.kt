@@ -1,5 +1,19 @@
 package com.glasscast.app.tv
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.graphics.graphicsLayer
+import com.glasscast.app.ui.liquid.pagePiece
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
 import com.glasscast.app.data.aToZ
 import com.glasscast.app.ui.tr
 import androidx.compose.foundation.gestures.BringIntoViewSpec
@@ -17,7 +31,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import com.glasscast.app.ui.chromeButton
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.focusable
@@ -54,8 +67,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
+import com.glasscast.app.ui.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -109,7 +121,7 @@ import com.glasscast.app.ui.seaglass.seaCoverPool
 private fun bottomRoom(hasNowPlaying: Boolean) = TvSpacing.overscanV + 16.dp
 
 @Composable
-private fun TvHeading(title: String, subtitle: String?, colors: ArtworkColors) {
+internal fun TvHeading(title: String, subtitle: String?, colors: ArtworkColors) {
     Column(Modifier.padding(bottom = 20.dp)) {
         Text(
             text = title,
@@ -128,6 +140,19 @@ private fun TvHeading(title: String, subtitle: String?, colors: ArtworkColors) {
 }
 
 // ---------------------------------------------------------------- library
+
+/**
+ * Five across on a 16:9 panel: wide enough that a cover is legible from the
+ * sofa, tight enough that a row is one sweep of the eye.
+ */
+internal const val TV_COLUMNS = 5
+
+/** Shows as Settings' Show Order has them. */
+internal fun List<Feed>.inOrder(order: ShowSort, latestAt: (Feed) -> Long): List<Feed> = when (order) {
+    ShowSort.RECENTLY_UPDATED -> sortedByDescending(latestAt)
+    ShowSort.RECENTLY_PLAYED -> sortedByDescending { it.lastPlayedAt }
+    ShowSort.A_TO_Z -> aToZ()
+}
 
 @Composable
 fun TvLibraryScreen(
@@ -150,14 +175,12 @@ fun TvLibraryScreen(
     /** A folder's own cover, set on the phone, or blank. */
     folderCover: (String) -> String = { "" }
 ) {
-    val ordered = remember(feeds, showSort) {
-        when (showSort) {
-            ShowSort.RECENTLY_UPDATED -> feeds.sortedByDescending(latestAt)
-            ShowSort.RECENTLY_PLAYED -> feeds.sortedByDescending { it.lastPlayedAt }
-            ShowSort.A_TO_Z -> feeds.aToZ()
-        }
-    }
+    val ordered = remember(feeds, showSort) { feeds.inOrder(showSort, latestAt) }
     val items = remember(ordered) { com.glasscast.app.ui.libraryItems(ordered) }
+    // Back from a show or a folder comes in on it, with the page where it was.
+    val kept = LocalTvKept.current
+    val cameFrom = remember { kept.opened(TvKept.LIBRARY) }
+    val home = remember(items) { items.indexOfFirst { it.key == cameFrom } }
 
     if (ordered.isEmpty()) {
         // The empty state has to be focusable too. Every screen is handed a
@@ -173,17 +196,16 @@ fun TvLibraryScreen(
     }
 
     LazyVerticalGrid(
-        // Five across on a 16:9 panel: wide enough that a cover is legible from
-        // the sofa, tight enough that a row is one sweep of the eye.
-        columns = GridCells.Fixed(5),
+        state = kept.grid(TvKept.LIBRARY),
+        columns = GridCells.Fixed(TV_COLUMNS),
         contentPadding = PaddingValues(
-            start = TvSpacing.overscanH,
-            end = TvSpacing.overscanH,
+            start = TvTileMargin,
+            end = TvTileMargin,
             top = TvSpacing.overscanV,
             bottom = bottomRoom(hasNowPlaying)
         ),
-        horizontalArrangement = Arrangement.spacedBy(TvSpacing.tileGap),
-        verticalArrangement = Arrangement.spacedBy(TvSpacing.tileGap),
+        horizontalArrangement = Arrangement.spacedBy(TvTileGap),
+        verticalArrangement = Arrangement.spacedBy(TvTileGap),
         modifier = Modifier.fillMaxSize()
     ) {
         // What you were in the middle of, one press from the top: a row of
@@ -194,21 +216,29 @@ fun TvLibraryScreen(
                     Text(
                         text = tr("Continue Listening"),
                         style = MaterialTheme.typography.headlineSmall,
-                        color = colors.content
+                        color = colors.content,
+                        modifier = Modifier.padding(start = TvSpacing.overscanH - TvTileMargin)
                     )
                     LazyRow(
+                        state = kept.list(TvKept.LIBRARY + ":continue"),
                         // Out to the screen's edges, so the row scrolls under the
                         // margins and a focused card's grow isn't clipped.
-                        modifier = Modifier.bleed(TvSpacing.overscanH),
-                        contentPadding = PaddingValues(horizontal = TvSpacing.overscanH, vertical = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(TvSpacing.tileGap)
+                        modifier = Modifier.bleed(TvTileMargin),
+                        // In line with the tiles' edges under it, or left from a card
+                        // went down to a tile and not to the rail.
+                        contentPadding = PaddingValues(horizontal = TvTileMargin, vertical = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         itemsIndexed(continueListening, key = { _, e -> "continue:" + e.guid }) { index, episode ->
                             TvContinueCard(
                                 episode = episode,
                                 feed = feedFor(episode),
                                 colors = colors,
-                                modifier = if (index == 0) Modifier.focusRequester(focusRequester) else Modifier,
+                                modifier = when {
+                                    index > 0 -> Modifier
+                                    home < 0 -> Modifier.tvLeftIsRail().focusRequester(focusRequester)
+                                    else -> Modifier.tvLeftIsRail()
+                                },
                                 onLongClick = { onEpisodeMenu(episode) },
                                 onClick = { onPlay(episode) }
                             )
@@ -219,7 +249,9 @@ fun TvLibraryScreen(
         }
 
         item(span = { GridItemSpan(maxLineSpan) }) {
-            TvHeading(tr("Podcasts"), tr("{0} shows", ordered.size), colors)
+            Box(Modifier.padding(start = TvSpacing.overscanH - TvTileMargin)) {
+                TvHeading(tr("Podcasts"), tr("{0} shows", ordered.size), colors)
+            }
         }
 
         itemsIndexed(
@@ -227,14 +259,19 @@ fun TvLibraryScreen(
             key = { _, item -> item.key },
             contentType = { _, item -> if (item is com.glasscast.app.ui.LibraryItem.Folder) "folder" else "show" }
         ) { index, item ->
-            val first = if (index == 0 && continueListening.isEmpty()) Modifier.focusRequester(focusRequester) else Modifier
+            val starts = if (home >= 0) index == home else index == 0 && continueListening.isEmpty()
+            val first = (if (index % TV_COLUMNS == 0) Modifier.tvLeftIsRail() else Modifier)
+                .then(if (starts) Modifier.focusRequester(focusRequester) else Modifier)
             when (item) {
                 is com.glasscast.app.ui.LibraryItem.Show -> TvShowTile(
                     feed = item.feed,
                     unplayed = unplayed(item.feed),
                     colors = colors,
                     modifier = first,
-                    onClick = { onOpenFeed(item.feed) }
+                    onClick = {
+                        kept.open(TvKept.LIBRARY, item.key)
+                        onOpenFeed(item.feed)
+                    }
                 )
                 is com.glasscast.app.ui.LibraryItem.Folder -> TvFolderTile(
                     name = item.name,
@@ -243,7 +280,10 @@ fun TvLibraryScreen(
                     colors = colors,
                     coverUrl = folderCover(item.name),
                     modifier = first,
-                    onClick = { onOpenFolder(item.name) }
+                    onClick = {
+                        kept.open(TvKept.LIBRARY, item.key)
+                        onOpenFolder(item.name)
+                    }
                 )
             }
         }
@@ -256,7 +296,7 @@ fun TvLibraryScreen(
  * select opens the episode menu.
  */
 @Composable
-private fun TvContinueCard(
+internal fun TvContinueCard(
     episode: Episode,
     feed: Feed?,
     colors: ArtworkColors,
@@ -265,21 +305,24 @@ private fun TvContinueCard(
     onClick: () -> Unit
 ) {
     val ring = colors.chromeButton
+    val art = episode.imageUrl.ifBlank { feed?.imageUrl.orEmpty() }
+    val rest = tvCard(colors, art)
     Row(
         modifier
             .width(470.dp)
             .tvFocusable(
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(TvCardCorner),
                 accent = ring,
                 scale = 1.04f,
+                rest = rest,
+                lift = tvLift(ring, rest),
                 onLongClick = onLongClick,
                 onClick = onClick
             )
-            .background(colors.content.copy(alpha = 0.07f))
-            .padding(14.dp),
+            .padding(TvTilePad),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Artwork(url = episode.imageUrl.ifBlank { feed?.imageUrl.orEmpty() }, sizeDp = 104.dp, corner = 14.dp)
+        Artwork(url = art, sizeDp = 104.dp, corner = TvCoverCorner)
         Spacer(Modifier.width(18.dp))
         Column(Modifier.weight(1f)) {
             Text(
@@ -400,7 +443,11 @@ fun TvDiscoverScreen(
     hidden: Set<String> = emptySet(),
     onShowMenu: (TvShowMenuRequest) -> Unit = {}
 ) {
-    var shelves by remember { mutableStateOf<List<com.glasscast.app.ui.Shelf>?>(null) }
+    // Back from a show opens on the same shelves, on the card it was opened
+    // from. They used to be found all over again, for a page of "Finding shows…".
+    val kept = LocalTvKept.current
+    var shelves by remember { mutableStateOf(kept.shelves?.second) }
+    val cameFrom = remember { kept.opened(TvKept.DISCOVER) }
     // Shows that left through the hold menu, hidden at once — before a
     // follow has finished, or Settings has written Not interested.
     var gone by remember { mutableStateOf(emptySet<String>()) }
@@ -417,9 +464,13 @@ fun TvDiscoverScreen(
     val region by (androidx.compose.ui.platform.LocalContext.current.applicationContext as com.glasscast.app.GlassCastApp)
         .settings.storeRegion.collectAsStateWithLifecycle()
     LaunchedEffect(genreKey, region) {
+        val madeFor = "$genreKey@$region"
+        if (kept.shelves?.first == madeFor) return@LaunchedEffect
         val built = runCatching { com.glasscast.app.ui.buildShelves(feeds) }.getOrDefault(emptyList())
         val hadFocus = focusFlag.inList
         shelves = built
+        // Nothing found is asked for again next time.
+        kept.shelves = if (built.isEmpty()) null else madeFor to built
         if (hadFocus) {
             // If the focused card survived the rebuild, focus is still in the
             // list and nothing happens. If it didn't, focus went with it.
@@ -436,8 +487,9 @@ fun TvDiscoverScreen(
     }?.filter { it.items.isNotEmpty() }
     // The loading card held focus; when the shelves replace it, hand focus to
     // the first card, or the remote would be pointing at nothing.
+    val opensLoaded = remember { loaded != null }
     LaunchedEffect(loaded != null) {
-        if (loaded != null) focusRequester.requestWhenReady()
+        if (loaded != null && !opensLoaded) focusRequester.requestWhenReady()
     }
     // A card claims [returnTo] if it's there; if its whole row went, nothing
     // can, and focus goes to the first card.
@@ -491,6 +543,7 @@ fun TvDiscoverScreen(
             focusRequester = focusRequester
         )
         else -> LazyColumn(
+            state = kept.list(TvKept.DISCOVER),
             contentPadding = PaddingValues(top = TvSpacing.overscanV, bottom = bottomRoom(hasNowPlaying)),
             verticalArrangement = Arrangement.spacedBy(30.dp),
             modifier = Modifier
@@ -513,6 +566,11 @@ fun TvDiscoverScreen(
             val rows = loaded
                 .map { it.copy(items = it.items.filterNot { r -> r.feedUrl in pickUrls }) }
                 .filter { it.items.isNotEmpty() }
+            // Where the remote comes in: the card a show was opened from, if
+            // it's still there, or the first of all.
+            fun cardName(row: String, r: com.glasscast.app.data.DirectoryResult) = row + "|" + r.feedUrl
+            val names = picks.map { cardName(PICKS_ROW, it) } + rows.flatMap { row -> row.items.map { cardName(row.title, it) } }
+            val home = cameFrom?.takeIf { it in names } ?: names.firstOrNull()
 
             if (picks.isNotEmpty()) {
                 item(key = "picks", contentType = "picks") {
@@ -524,8 +582,9 @@ fun TvDiscoverScreen(
                             modifier = Modifier.padding(horizontal = TvSpacing.overscanH)
                         )
                         LazyRow(
-                            contentPadding = PaddingValues(horizontal = TvSpacing.overscanH, vertical = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(TvSpacing.tileGap)
+                            state = kept.list(TvKept.DISCOVER + PICKS_ROW),
+                            contentPadding = PaddingValues(horizontal = TvTileMargin, vertical = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(TvTileGap)
                         ) {
                             itemsIndexed(picks, key = { _, r -> "pick:" + r.feedUrl }) { index, result ->
                                 val me = rememberCardFocus(PICKS_ROW, index, picks.size)
@@ -533,11 +592,12 @@ fun TvDiscoverScreen(
                                     result = result,
                                     colors = colors,
                                     busy = false,
-                                    modifier = Modifier
+                                    modifier = (if (index == 0) Modifier.tvLeftIsRail() else Modifier)
                                         .focusRequester(me)
-                                        .then(if (index == 0) Modifier.focusRequester(focusRequester) else Modifier),
+                                        .then(if (cardName(PICKS_ROW, result) == home) Modifier.focusRequester(focusRequester) else Modifier),
                                     onLongClick = { menuFor(result, PICKS_ROW, index) }
                                 ) {
+                                    kept.open(TvKept.DISCOVER, cardName(PICKS_ROW, result))
                                     onSubscribed(result.feedUrl)
                                 }
                             }
@@ -546,7 +606,7 @@ fun TvDiscoverScreen(
                 }
             }
 
-            itemsIndexed(rows, key = { _, shelf -> shelf.title }, contentType = { _, _ -> "shelf" }) { shelfIndex, shelf ->
+            items(rows, key = { it.title }, contentType = { "shelf" }) { shelf ->
                 Column {
                     Column(Modifier.padding(horizontal = TvSpacing.overscanH)) {
                         Text(
@@ -561,31 +621,28 @@ fun TvDiscoverScreen(
                         )
                     }
                     LazyRow(
+                        state = kept.list(TvKept.DISCOVER + shelf.title),
                         // Vertical room so a focused card's scale-up isn't clipped.
-                        contentPadding = PaddingValues(horizontal = TvSpacing.overscanH, vertical = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(TvSpacing.tileGap)
+                        contentPadding = PaddingValues(horizontal = TvTileMargin, vertical = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(TvTileGap)
                     ) {
                         itemsIndexed(shelf.items, key = { _, result -> shelf.title + result.feedUrl }) { index, result ->
                             val me = rememberCardFocus(shelf.title, index, shelf.items.size)
                             Column(
-                                Modifier
-                                    .width(210.dp)
+                                (if (index == 0) Modifier.tvLeftIsRail() else Modifier)
+                                    .width(210.dp + TvTilePad * 2)
                                     .focusRequester(me)
-                                    .then(
-                                        if (picks.isEmpty() && shelfIndex == 0 && index == 0) {
-                                            Modifier.focusRequester(focusRequester)
-                                        } else {
-                                            Modifier
-                                        }
-                                    )
+                                    .then(if (cardName(shelf.title, result) == home) Modifier.focusRequester(focusRequester) else Modifier)
                                     .tvFocusable(
                                         accent = colors.chromeButton,
                                         onLongClick = { menuFor(result, shelf.title, index) }
                                     ) {
+                                        kept.open(TvKept.DISCOVER, cardName(shelf.title, result))
                                         onSubscribed(result.feedUrl)
                                     }
+                                    .padding(TvTilePad)
                             ) {
-                                Artwork(url = result.artworkUrl, sizeDp = 210.dp, corner = 14.dp)
+                                Artwork(url = result.artworkUrl, sizeDp = 210.dp, corner = TvCoverCorner)
                                 Spacer(Modifier.height(10.dp))
                                 Column(Modifier.padding(horizontal = 4.dp, vertical = 2.dp)) {
                                     Text(
@@ -627,17 +684,19 @@ private fun TvPickCard(
 ) {
     Box(
         modifier
-            .size(width = 250.dp, height = 310.dp)
+            .size(width = 236.dp + TvTilePad * 2, height = 288.dp + TvTilePad * 2)
             .tvFocusable(
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(32.dp),
                 accent = colors.chromeButton,
                 onLongClick = onLongClick,
                 onClick = onClick
             )
+            .padding(TvTilePad)
+            .clip(RoundedCornerShape(24.dp))
     ) {
         Artwork(
             url = result.artworkUrl,
-            sizeDp = 310.dp,
+            sizeDp = 288.dp,
             corner = 0.dp,
             modifier = Modifier.fillMaxSize()
         )
@@ -664,7 +723,7 @@ private fun TvPickCard(
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = if (busy) "Following…" else result.author,
+                text = if (busy) tr("Following") + "…" else result.author,
                 style = MaterialTheme.typography.bodySmall,
                 color = Color.White.copy(alpha = 0.75f),
                 maxLines = 1,
@@ -698,13 +757,14 @@ fun TvLatestScreen(
     }
 
     LazyColumn(
+        state = LocalTvKept.current.list(TvKept.LATEST),
         contentPadding = PaddingValues(
             start = TvSpacing.overscanH,
             end = TvSpacing.overscanH,
             top = TvSpacing.overscanV,
             bottom = bottomRoom(hasNowPlaying)
         ),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(tvRowGap()),
         modifier = Modifier.fillMaxSize()
     ) {
         item {
@@ -721,20 +781,24 @@ fun TvLatestScreen(
                     icon = Icons.Filled.Refresh,
                     colors = colors,
                     busy = refreshing,
-                    modifier = Modifier.focusRequester(focusRequester),
+                    modifier = Modifier.tvLeftIsRail().then(if (latest.isEmpty()) Modifier.focusRequester(focusRequester) else Modifier),
                     onClick = onRefresh
                 )
             }
         }
 
-        items(latest, key = { it.guid }, contentType = { "episode" }) { episode ->
+        itemsIndexed(latest, key = { _, it -> it.guid }, contentType = { _, _ -> "episode" }) { index, episode ->
             TvEpisodeRow(
                 episode = episode,
                 feed = feedsByUrl[episode.feedUrl],
                 colors = colors,
                 showArtwork = true,
+                first = index == 0,
+                last = index == latest.lastIndex,
+                // It opens on the newest one.
+                modifier = if (index == 0) Modifier.focusRequester(focusRequester) else Modifier,
                 onClick = { onPlay(episode) },
-                    onLongClick = { onEpisodeMenu(episode) },
+                onLongClick = { onEpisodeMenu(episode) },
                 isCurrent = episode.guid == playingGuid
             )
         }
@@ -782,9 +846,10 @@ fun TvShowScreen(
 ) {
     val showColors = rememberTvColors(feed.imageUrl)
     val seaOn = LocalSea.current != null
+    val hero = showColors.tones != null
     val pc = remember(showColors, seaOn) {
-        if (seaOn) {
-            // The tide's ink already reads on its ground.
+        if (seaOn || hero) {
+            // The tide's ink already reads on its ground, and so does Material Glass's.
             showColors.copy(accent = showColors.chromeButton)
         } else {
             showColors.copy(
@@ -813,9 +878,25 @@ fun TvShowScreen(
     var headerHasFocus by remember { mutableStateOf(false) }
     val scrollSpec = remember { TvHoldStillSpec { headerHasFocus } }
 
+    TvCoverTones(pc) {
     Box(Modifier.fillMaxSize()) {
         TvCoverBackdrop(url = feed.imageUrl, colors = showColors)
-        if (!seaOn) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.28f)))
+        if (!seaOn && !hero) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.28f)))
+        // Material Glass: the cover fills the top right and melts into the
+        // page, as it does on the phone, and goes up with the list.
+        if (hero) Artwork(
+            url = feed.imageUrl,
+            sizeDp = 430.dp,
+            corner = 0.dp,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .graphicsLayer {
+                    val gone = if (listState.firstVisibleItemIndex > 0) size.height else listState.firstVisibleItemScrollOffset.toFloat()
+                    translationY = -gone
+                    alpha = 1f - 0.6f * (gone / size.height.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                }
+                .meltsInto(left = 0.62f, foot = 0.46f)
+        )
 
         CompositionLocalProvider(LocalBringIntoViewSpec provides scrollSpec) {
             LazyColumn(
@@ -826,12 +907,13 @@ fun TvShowScreen(
                     top = TvSpacing.overscanV,
                     bottom = bottomRoom(hasNowPlaying)
                 ),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(tvRowGap()),
                 modifier = Modifier.fillMaxSize()
             ) {
                 item(key = "header") {
                     Row(
                         Modifier
+                            .then(if (hero) Modifier.padding(top = 18.dp, end = 250.dp).heightIn(min = 270.dp) else Modifier)
                             .padding(bottom = 22.dp)
                             .onFocusChanged {
                                 val now = it.hasFocus
@@ -839,14 +921,21 @@ fun TvShowScreen(
                                 headerHasFocus = now
                             }
                     ) {
-                        Artwork(
-                            url = feed.imageUrl,
-                            sizeDp = 260.dp,
-                            corner = 24.dp,
-                            modifier = Modifier.seaCoverPool(feed.imageUrl, 24.dp)
-                        )
-                        Spacer(Modifier.width(34.dp))
+                        if (!hero) {
+                            Artwork(
+                                url = feed.imageUrl,
+                                sizeDp = 260.dp,
+                                corner = 24.dp,
+                                modifier = Modifier.seaCoverPool(feed.imageUrl, 24.dp)
+                            )
+                            Spacer(Modifier.width(34.dp))
+                        }
                         Column(Modifier.weight(1f)) {
+                            // The show's maker over its name, as on the phone.
+                            if (hero && feed.author.isNotBlank()) {
+                                Text(feed.author, style = MaterialTheme.typography.titleSmall, color = pc.accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Spacer(Modifier.height(2.dp))
+                            }
                             Text(
                                 text = feed.title,
                                 style = MaterialTheme.typography.displaySmall,
@@ -854,7 +943,7 @@ fun TvShowScreen(
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            if (feed.author.isNotBlank()) {
+                            if (!hero && feed.author.isNotBlank()) {
                                 Spacer(Modifier.height(4.dp))
                                 Text(feed.author, style = MaterialTheme.typography.titleSmall, color = pc.accent)
                             }
@@ -873,6 +962,7 @@ fun TvShowScreen(
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier
                                         .offset(x = (-8).dp)
+                                        .tvLeftIsRail()
                                         .tvFocusable(
                                             shape = RoundedCornerShape(12.dp),
                                             accent = pc.accent,
@@ -906,6 +996,7 @@ fun TvShowScreen(
                                     filled = true,
                                     modifier = Modifier
                                         .weight(1f, fill = false)
+                                        .tvLeftIsRail()
                                         .focusRequester(focusRequester),
                                     onClick = { next?.let(onPlay) }
                                 )
@@ -944,12 +1035,14 @@ fun TvShowScreen(
                         }
                     }
                 }
-                items(ordered, key = { it.guid }, contentType = { "episode" }) { episode ->
+                itemsIndexed(ordered, key = { _, it -> it.guid }, contentType = { _, _ -> "episode" }) { index, episode ->
                     TvEpisodeRow(
                         episode = episode,
                         feed = feed,
                         colors = pc,
                         showArtwork = false,
+                        first = index == 0,
+                        last = index == ordered.lastIndex,
                         onClick = { onPlay(episode) },
                         onLongClick = { onEpisodeMenu(episode) },
                         isCurrent = episode.guid == playingGuid
@@ -957,6 +1050,7 @@ fun TvShowScreen(
                 }
             }
         }
+    }
     }
 }
 
@@ -992,10 +1086,12 @@ fun TvSearchScreen(
     onSubscribed: (String) -> Unit
 ) {
     val scope = rememberCoroutineScope()
-    var query by remember { mutableStateOf("") }
-    var results by remember { mutableStateOf<List<DirectoryResult>>(emptyList()) }
-    var genre by remember { mutableStateOf(PodcastGenres.first()) }
-    var charts by remember { mutableStateOf<List<DirectoryResult>>(emptyList()) }
+    // Kept: Back from a show finds the words still there, and what they found.
+    val kept = LocalTvKept.current
+    val search = kept.search
+    val query = search.query
+    val genre = search.genre
+    val cameFrom = remember { kept.opened(TvKept.SEARCH) }
     var busy by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf<String?>(null) }
 
@@ -1017,32 +1113,40 @@ fun TvSearchScreen(
     val region by (androidx.compose.ui.platform.LocalContext.current.applicationContext as com.glasscast.app.GlassCastApp)
         .settings.storeRegion.collectAsStateWithLifecycle()
     LaunchedEffect(genre.id, region) {
+        val chart = "${genre.id}@$region"
+        if (search.chartsFor == chart) return@LaunchedEffect
         busy = true
-        charts = runCatching { ITunesDirectory.top(genre.id) }.getOrDefault(emptyList())
+        search.charts = runCatching { ITunesDirectory.top(genre.id) }.getOrDefault(emptyList())
+        search.chartsFor = if (search.charts.isEmpty()) "" else chart
         busy = false
     }
 
     LaunchedEffect(query, looksLikeUrl) {
         if (looksLikeUrl || query.trim().length < 2) {
-            results = emptyList()
+            search.results = emptyList()
+            search.resultsFor = ""
             return@LaunchedEffect
         }
+        if (search.resultsFor == query) return@LaunchedEffect
         delay(450)
         busy = true
-        results = runCatching { ITunesDirectory.search(query) }.getOrDefault(emptyList())
+        search.results = runCatching { ITunesDirectory.search(query) }.getOrDefault(emptyList())
+        search.resultsFor = query
         busy = false
     }
 
-    val shown = if (!looksLikeUrl && query.trim().length >= 2) results else charts
+    val shown = if (!looksLikeUrl && query.trim().length >= 2) search.results else search.charts
+    val home = remember(shown) { shown.indexOfFirst { it.feedUrl == cameFrom } }
 
     LazyColumn(
+        state = kept.list(TvKept.SEARCH),
         contentPadding = PaddingValues(
             start = TvSpacing.overscanH,
             end = TvSpacing.overscanH,
             top = TvSpacing.overscanV,
             bottom = bottomRoom(hasNowPlaying)
         ),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(tvRowGap()),
         modifier = Modifier.fillMaxSize()
     ) {
         item {
@@ -1064,29 +1168,40 @@ fun TvSearchScreen(
             val fieldInteraction = remember { MutableInteractionSource() }
             val fieldFocused by fieldInteraction.collectIsFocusedAsState()
             val keyboard = LocalSoftwareKeyboardController.current
+            val focusManager = LocalFocusManager.current
 
             LaunchedEffect(fieldFocused) {
                 if (fieldFocused) keyboard?.show()
             }
 
+            // It turns to the color everything does with the remote on it, and there's no line round it.
+            val lift = tvLift(colors.accent).fill
+            val rest = tvPlainCard(colors)
+            val ground by animateColorAsState(if (fieldFocused) lift else rest, tween(180), label = "searchField")
             Row(
                 Modifier
                     .fillMaxWidth(0.62f)
-                    .clip(RoundedCornerShape(percent = 50))
-                    .background(colors.elevated.copy(alpha = 0.6f))
-                    .border(
-                        width = if (fieldFocused) 3.dp else 0.dp,
-                        color = if (fieldFocused) colors.accent else Color.Transparent,
-                        shape = RoundedCornerShape(percent = 50)
+                    .then(
+                        if (tvLiquid()) Modifier.pagePiece(ground)
+                        else Modifier.clip(RoundedCornerShape(percent = 50)).background(ground)
                     )
+                    // Some remotes (a phone's, say) are keyboards to a text field,
+                    // which keeps the arrows for its cursor, and there was no way out.
+                    .onPreviewKeyEvent { e ->
+                        if (e.type != KeyEventType.KeyDown) false else when (e.key) {
+                            Key.DirectionDown -> focusManager.moveFocus(FocusDirection.Down)
+                            Key.DirectionLeft -> query.isEmpty() && focusManager.moveFocus(FocusDirection.Left)
+                            else -> false
+                        }
+                    }
                     .padding(horizontal = 26.dp, vertical = 16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    Icons.Filled.Search,
+                    com.glasscast.app.ui.OwnGlyphs.SearchPodcasts,
                     contentDescription = null,
                     tint = if (fieldFocused) colors.accent else colors.contentVariant,
-                    modifier = Modifier.size(24.dp)
+                    modifier = Modifier.size(26.dp)
                 )
                 Spacer(Modifier.width(16.dp))
                 Box(Modifier.weight(1f)) {
@@ -1099,7 +1214,7 @@ fun TvSearchScreen(
                     }
                     BasicTextField(
                         value = query,
-                        onValueChange = { query = it },
+                        onValueChange = { search.query = it },
                         singleLine = true,
                         textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.content),
                         cursorBrush = SolidColor(colors.accent),
@@ -1110,7 +1225,7 @@ fun TvSearchScreen(
                         // about which wins.
                         modifier = Modifier
                             .fillMaxWidth()
-                            .focusRequester(focusRequester)
+                            .then(if (home < 0) Modifier.focusRequester(focusRequester) else Modifier)
                     )
                 }
             }
@@ -1142,16 +1257,21 @@ fun TvSearchScreen(
 
             if (!looksLikeUrl && query.trim().length < 2) {
                 Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    // Scrolls: the last ones were squeezed to a couple of letters.
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(vertical = 8.dp, horizontal = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    PodcastGenres.take(7).forEach { g ->
+                    PodcastGenres.take(7).forEachIndexed { i, g ->
                         TvPillButton(
                             label = g.label,
                             icon = null,
                             colors = colors,
                             filled = g.id == genre.id,
-                            onClick = { genre = g }
+                            modifier = if (i == 0) Modifier.tvLeftIsRail() else Modifier,
+                            onClick = { search.genre = g }
                         )
                     }
                 }
@@ -1169,22 +1289,27 @@ fun TvSearchScreen(
             }
         }
 
-        items(shown, key = { it.feedUrl }) { result ->
+        itemsIndexed(shown, key = { _, it -> it.feedUrl }) { index, result ->
             val already = subscribed.any { it.url.equals(result.feedUrl, true) }
+            val rest = tvCard(colors, result.artworkUrl)
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .tvFocusableRow(accent = colors.accent, surface = colors.content) {
-                        if (already) {
-                            onSubscribed(result.feedUrl)
-                        } else {
-                            onSubscribed(result.feedUrl)
-                        }
+                    .tvLeftIsRail()
+                    .then(if (index == home) Modifier.focusRequester(focusRequester) else Modifier)
+                    .tvFocusableRow(
+                        accent = colors.accent,
+                        shape = tvRowShape(index == 0, index == shown.lastIndex),
+                        rest = rest,
+                        lift = tvLift(colors.accent, rest)
+                    ) {
+                        kept.open(TvKept.SEARCH, result.feedUrl)
+                        onSubscribed(result.feedUrl)
                     }
                     .padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Artwork(url = result.artworkUrl, sizeDp = 82.dp, corner = 10.dp)
+                Artwork(url = result.artworkUrl, sizeDp = 82.dp, corner = 16.dp)
                 Spacer(Modifier.width(20.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
@@ -1204,11 +1329,7 @@ fun TvSearchScreen(
                 }
                 Spacer(Modifier.width(16.dp))
                 when {
-                    adding == result.feedUrl -> CircularProgressIndicator(
-                        strokeWidth = 2.dp,
-                        color = colors.accent,
-                        modifier = Modifier.size(22.dp)
-                    )
+                    adding == result.feedUrl -> com.glasscast.app.ui.Spinner(22.dp, colors.accent)
                     already -> Icon(
                         Icons.Filled.Check,
                         contentDescription = tr("In your library"),
@@ -1224,354 +1345,6 @@ fun TvSearchScreen(
                 }
             }
         }
-    }
-}
-
-// --------------------------------------------------------------- settings
-
-@Composable
-fun TvSettingsScreen(
-    settings: Settings,
-    sort: EpisodeSort,
-    showSort: ShowSort,
-    colors: ArtworkColors,
-    hasNowPlaying: Boolean,
-    focusRequester: FocusRequester,
-    signingIn: Boolean,
-    onSignIn: () -> Unit
-) {
-    LazyColumn(
-        contentPadding = PaddingValues(
-            start = TvSpacing.overscanH,
-            end = TvSpacing.overscanH,
-            top = TvSpacing.overscanV,
-            bottom = bottomRoom(hasNowPlaying)
-        ),
-        verticalArrangement = Arrangement.spacedBy(22.dp),
-        modifier = Modifier.fillMaxSize()
-    ) {
-        item { TvHeading(tr("Settings"), null, colors) }
-
-        /*
-         * In order of how often they're wanted (2.6.5): playing, then what
-         * gets skipped, the library, Discover's country, how it looks, the
-         * transcripts and accounts, and updates last. A setting that's on or
-         * off is one pill, lit with a check while it's on.
-         */
-        item {
-            val skipSeconds by settings.skipSeconds.collectAsStateWithLifecycle()
-            TvSettingGroup(tr("SKIP BUTTONS"), colors) {
-                listOf(15, 30).forEachIndexed { i, seconds ->
-                    TvPillButton(
-                        label = tr("{0} seconds", seconds),
-                        icon = null,
-                        colors = colors,
-                        filled = skipSeconds == seconds,
-                        modifier = if (i == 0) Modifier.focusRequester(focusRequester) else Modifier,
-                        onClick = { settings.setSkipSeconds(seconds) }
-                    )
-                }
-            }
-        }
-
-        item {
-            // The phone's sound and skipping settings. Same playback service,
-            // so they apply here exactly as they do on the phone.
-            val skipSilence by settings.skipSilence.collectAsStateWithLifecycle()
-            val voiceBoost by settings.voiceBoost.collectAsStateWithLifecycle()
-            val skipAds by settings.skipAds.collectAsStateWithLifecycle()
-            val skipIntros by settings.skipIntros.collectAsStateWithLifecycle()
-            Column(verticalArrangement = Arrangement.spacedBy(22.dp)) {
-                TvSettingGroup(tr("SOUND"), colors) {
-                    TvToggle(tr("Skip Silence"), skipSilence, colors) { settings.setSkipSilence(!skipSilence) }
-                    TvToggle(tr("Boost Voices"), voiceBoost, colors) { settings.setVoiceBoost(!voiceBoost) }
-                }
-                TvSettingGroup(tr("ADS & INTROS"), colors) {
-                    TvToggle(tr("Skip Ads"), skipAds, colors) { settings.setSkipAds(!skipAds) }
-                    TvToggle(tr("Skip Intros & Outros"), skipIntros, colors) { settings.setSkipIntros(!skipIntros) }
-                }
-            }
-        }
-
-        item {
-            TvSettingGroup(tr("SHOW ORDER"), colors) {
-                TvPillButton(
-                    label = tr("Recently updated"),
-                    icon = null,
-                    colors = colors,
-                    filled = showSort == ShowSort.RECENTLY_UPDATED,
-                    onClick = { settings.setShowSort(ShowSort.RECENTLY_UPDATED) }
-                )
-                TvPillButton(
-                    label = tr("Recently played"),
-                    icon = null,
-                    colors = colors,
-                    filled = showSort == ShowSort.RECENTLY_PLAYED,
-                    onClick = { settings.setShowSort(ShowSort.RECENTLY_PLAYED) }
-                )
-                TvPillButton(
-                    label = tr("A to Z"),
-                    icon = null,
-                    colors = colors,
-                    filled = showSort == ShowSort.A_TO_Z,
-                    onClick = { settings.setShowSort(ShowSort.A_TO_Z) }
-                )
-            }
-        }
-
-        item {
-            // The counts on the covers, as on the phone.
-            val unplayedCounts by settings.unplayedCounts.collectAsStateWithLifecycle()
-            TvSettingGroup(tr("UNPLAYED COUNTS"), colors) {
-                TvPillButton(
-                    label = tr("On"),
-                    icon = null,
-                    colors = colors,
-                    filled = unplayedCounts,
-                    onClick = { settings.setUnplayedCounts(true) }
-                )
-                TvPillButton(
-                    label = tr("Off"),
-                    icon = null,
-                    colors = colors,
-                    filled = !unplayedCounts,
-                    onClick = { settings.setUnplayedCounts(false) }
-                )
-            }
-        }
-
-        item {
-            // Discover's and Search's country (2.6.5): where the TV is, or one
-            // picked, in a row that scrolls along with the remote.
-            val picked by settings.storeRegion.collectAsStateWithLifecycle()
-            val countries = remember { com.glasscast.app.data.StoreRegion.choices() }
-            val automatic = com.glasscast.app.data.StoreRegion.automatic
-            Column {
-                Text(
-                    text = tr("PODCASTS FROM"),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colors.contentVariant
-                )
-                Spacer(Modifier.height(12.dp))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    item(key = "auto") {
-                        TvPillButton(
-                            label = tr("Automatic") + " · " + com.glasscast.app.data.StoreRegion.flag(automatic) + " " +
-                                com.glasscast.app.data.StoreRegion.name(automatic),
-                            icon = null,
-                            colors = colors,
-                            filled = picked == null,
-                            onClick = { settings.setStoreRegion(null) }
-                        )
-                    }
-                    items(countries, key = { it }) { code ->
-                        TvPillButton(
-                            label = com.glasscast.app.data.StoreRegion.flag(code) + " " + com.glasscast.app.data.StoreRegion.name(code),
-                            icon = null,
-                            colors = colors,
-                            filled = picked == code,
-                            onClick = { settings.setStoreRegion(code) }
-                        )
-                    }
-                }
-            }
-        }
-
-        /*
-         * No theme choice, only the look.
-         *
-         * Every surface on TV takes its color from the artwork, so Dark and
-         * Lights out had nothing left to change — which is exactly what you saw
-         * when switching to Lights out did nothing at all. An option that
-         * visibly does nothing is worse than no option. Original, Sea Glass
-         * and Glass do change everything, so that choice is here.
-         */
-        item {
-            val look by settings.look.collectAsStateWithLifecycle()
-            val glassLiquid by settings.glassLiquid.collectAsStateWithLifecycle()
-            TvSettingGroup(tr("APPEARANCE"), colors) {
-                TvPillButton(
-                    label = tr("Original"),
-                    icon = null,
-                    colors = colors,
-                    filled = look == com.glasscast.app.data.Look.ORIGINAL,
-                    onClick = { settings.setLook(com.glasscast.app.data.Look.ORIGINAL) }
-                )
-                TvPillButton(
-                    label = tr("Sea Glass"),
-                    icon = null,
-                    colors = colors,
-                    filled = look == com.glasscast.app.data.Look.SEA_GLASS,
-                    onClick = { settings.setLook(com.glasscast.app.data.Look.SEA_GLASS) }
-                )
-                TvPillButton(
-                    label = tr("Glass"),
-                    icon = null,
-                    colors = colors,
-                    filled = look == com.glasscast.app.data.Look.LIQUID_GLASS,
-                    onClick = { settings.setLook(com.glasscast.app.data.Look.LIQUID_GLASS) }
-                )
-                // Glass's finish, beside it while Glass is on (the phone's setting too).
-                if (look == com.glasscast.app.data.Look.LIQUID_GLASS) {
-                    Spacer(Modifier.width(18.dp))
-                    TvPillButton(
-                        label = tr("Frosted"),
-                        icon = null,
-                        colors = colors,
-                        filled = !glassLiquid,
-                        onClick = { settings.setGlassLiquid(false) }
-                    )
-                    TvPillButton(
-                        label = tr("Liquid"),
-                        icon = null,
-                        colors = colors,
-                        filled = glassLiquid,
-                        onClick = { settings.setGlassLiquid(true) }
-                    )
-                }
-            }
-        }
-
-        item { TvTranscriptSettings(colors) }
-        item { TvAccountSettings(colors, signingIn, onSignIn) }
-        item { TvSyncSettings(colors) }
-        item {
-            // In-app updates: the TV is where sideloading hurts most, so the
-            // whole path — check, download, verify, install — is one pill.
-            val context = androidx.compose.ui.platform.LocalContext.current
-            val updater = (context.applicationContext as com.glasscast.app.GlassCastApp).updates
-            val update by updater.state.collectAsStateWithLifecycle()
-            Column {
-                TvSettingGroup(tr("UPDATES"), colors) {
-                    when (val u = update) {
-                        is com.glasscast.app.update.UpdateState.Available -> TvPillButton(
-                            label = tr("Install {0}", u.release.version),
-                            icon = null,
-                            colors = colors,
-                            filled = true,
-                            onClick = { updater.download(u.release) }
-                        )
-                        is com.glasscast.app.update.UpdateState.Downloading -> TvPillButton(
-                            label = tr("Downloading {0}%", (u.progress * 100).toInt()),
-                            icon = null,
-                            colors = colors,
-                            busy = true,
-                            onClick = {}
-                        )
-                        is com.glasscast.app.update.UpdateState.ReadyToInstall -> TvPillButton(
-                            label = tr("Install"),
-                            icon = null,
-                            colors = colors,
-                            filled = true,
-                            onClick = { updater.install(u.release, u.file) }
-                        )
-                        is com.glasscast.app.update.UpdateState.NeedsPermission -> TvPillButton(
-                            label = tr("Allow installs"),
-                            icon = null,
-                            colors = colors,
-                            filled = true,
-                            onClick = { updater.openInstallPermission() }
-                        )
-                        is com.glasscast.app.update.UpdateState.Checking -> TvPillButton(
-                            label = tr("Checking…"),
-                            icon = null,
-                            colors = colors,
-                            busy = true,
-                            onClick = {}
-                        )
-                        else -> TvPillButton(
-                            label = tr("Check for Updates"),
-                            icon = null,
-                            colors = colors,
-                            onClick = { updater.check(manual = true) }
-                        )
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = when (val u = update) {
-                        is com.glasscast.app.update.UpdateState.UpToDate -> tr("GlassCast {0} — up to date.", updater.currentVersion)
-                        is com.glasscast.app.update.UpdateState.Available -> tr("GlassCast {0} is out. You have {1}.", u.release.version, updater.currentVersion)
-                        is com.glasscast.app.update.UpdateState.NeedsPermission -> tr("Allow installs, then press Install.")
-                        is com.glasscast.app.update.UpdateState.ReadyToInstall -> tr("Confirm in the installer.")
-                        is com.glasscast.app.update.UpdateState.Failed -> u.message
-                        else -> "GlassCast ${updater.currentVersion}"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.contentVariant
-                )
-            }
-        }
-    }
-}
-
-/** An on/off setting as one pill: lit, with a check, while it's on. */
-@Composable
-private fun TvToggle(label: String, on: Boolean, colors: ArtworkColors, onToggle: () -> Unit) {
-    TvPillButton(
-        label = label,
-        icon = if (on) Icons.Filled.Check else null,
-        colors = colors,
-        filled = on,
-        onClick = onToggle
-    )
-}
-
-/**
- * Transcripts on the TV (2.6.5). A key can't be pasted here; it comes from
- * the Google account, so this says whether it has, and asks the account
- * again on Check Again.
- */
-@Composable
-private fun TvTranscriptSettings(colors: ArtworkColors) {
-    val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as com.glasscast.app.GlassCastApp
-    val service by app.settings.transcriptService.collectAsStateWithLifecycle()
-    val keys by app.secrets.names.collectAsStateWithLifecycle()
-    val account by app.account.state.collectAsStateWithLifecycle()
-    val chosen = service
-    val ready = chosen != null && com.glasscast.app.data.SecretStore.keyFor(chosen) in keys
-    Column {
-        TvSettingGroup(tr("TRANSCRIPTS"), colors) {
-            TvPillButton(
-                label = when {
-                    account.syncing -> tr("Syncing…")
-                    ready && chosen != null -> chosen.label
-                    else -> tr("Check Again")
-                },
-                icon = if (ready) Icons.Filled.Check else null,
-                colors = colors,
-                filled = ready,
-                busy = account.syncing,
-                onClick = { if (account.signedIn) app.account.syncNow() }
-            )
-        }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = when {
-                ready -> tr("The key from your Google account.")
-                !account.signedIn -> tr("Sign in with Google to use the key from your phone.")
-                else -> tr("Add a transcription key in GlassCast on your phone.")
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.contentVariant
-        )
-    }
-}
-
-@Composable
-internal fun TvSettingGroup(
-    label: String,
-    colors: ArtworkColors,
-    content: @Composable () -> Unit
-) {
-    Column {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = colors.contentVariant
-        )
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { content() }
     }
 }
 
@@ -1594,7 +1367,11 @@ fun TvEpisodeRow(
     showArtwork: Boolean,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
-    isCurrent: Boolean = false
+    isCurrent: Boolean = false,
+    /** Where it is in its list: a group's ends are round. */
+    first: Boolean = false,
+    last: Boolean = false,
+    modifier: Modifier = Modifier
 ) {
     val played = episode.effectivelyPlayed
     val started = episode.positionMs > 1_000 && !played && episode.durationMs > 0
@@ -1608,26 +1385,26 @@ fun TvEpisodeRow(
         }
     }
 
+    val art = episode.imageUrl.ifBlank { feed?.imageUrl.orEmpty() }
+    // In a list of several shows', each is in its show's color.
+    val rest = tvCard(colors, art.takeIf { showArtwork }, isCurrent)
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
+            .tvLeftIsRail()
             .tvFocusableRow(
                 onLongClick = onLongClick,
                 accent = ring,
-                surface = colors.content,
-                shape = RoundedCornerShape(18.dp),
+                shape = tvRowShape(first, last, isCurrent),
+                rest = rest,
+                lift = if (showArtwork) tvLift(ring, rest) else tvLift(ring),
                 onClick = onClick
             )
-            .background(colors.content.copy(alpha = if (isCurrent) 0.10f else 0.045f))
-            .padding(horizontal = 18.dp, vertical = 14.dp),
+            .padding(horizontal = 22.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (showArtwork) {
-            Artwork(
-                url = episode.imageUrl.ifBlank { feed?.imageUrl.orEmpty() },
-                sizeDp = 76.dp,
-                corner = 12.dp
-            )
+            Artwork(url = art, sizeDp = 76.dp, corner = 16.dp)
             Spacer(Modifier.width(20.dp))
         }
 
@@ -1726,11 +1503,7 @@ fun TvPillButton(
     fun Inside(labelColor: Color, inner: Modifier) {
         Row(inner.padding(horizontal = 24.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             if (busy) {
-                CircularProgressIndicator(
-                    strokeWidth = 2.dp,
-                    color = labelColor,
-                    modifier = Modifier.size(18.dp)
-                )
+                com.glasscast.app.ui.Spinner(18.dp, labelColor)
                 Spacer(Modifier.width(10.dp))
             } else if (icon != null) {
                 Icon(icon, contentDescription = null, tint = labelColor, modifier = Modifier.size(20.dp))
@@ -1746,34 +1519,15 @@ fun TvPillButton(
         }
     }
 
-    // Sea Glass: a pebble of the cover's glass when chosen or focused.
-    val tokens = LocalSea.current
-    if (tokens != null || tvLiquid()) {
-        TvGlass(
-            tokens = tokens,
-            accent = colors.chromeButton,
-            modifier = modifier,
-            filled = filled,
-            // Pills come in rows of options: lit means chosen.
-            focusLights = false,
-            seed = glassSeed(label),
-            onClick = onClick
-        ) { ink -> Inside(ink, Modifier) }
-        return
-    }
-
-    val fill = if (filled) colors.accent else colors.content.copy(alpha = 0.12f)
-    Inside(
-        labelColor = if (filled) colors.onAccent else colors.content,
-        inner = modifier
-            .tvFocusable(
-                shape = RoundedCornerShape(percent = 50),
-                accent = colors.accent,
-                scale = 1.06f,
-                onClick = onClick
-            )
-            .background(fill)
-    )
+    TvGlass(
+        accent = colors.chromeButton,
+        modifier = modifier,
+        filled = filled,
+        // Pills come in rows of options: lit means chosen.
+        focusLights = false,
+        seed = glassSeed(label),
+        onClick = onClick
+    ) { ink -> Inside(ink, Modifier) }
 }
 
 /**
@@ -1790,45 +1544,20 @@ fun TvIconButton(
     busy: Boolean = false,
     onClick: () -> Unit
 ) {
-    val tokens = LocalSea.current
-    if (tokens != null || tvLiquid()) {
-        TvGlass(
-            tokens = tokens,
-            accent = colors.chromeButton,
-            modifier = modifier.size(53.dp),
-            seed = glassSeed(description),
-            grow = 1.08f,
-            onClick = onClick
-        ) { ink ->
-            val shown = if (tint == colors.content) ink else tint
-            if (busy) {
-                CircularProgressIndicator(strokeWidth = 2.dp, color = shown, modifier = Modifier.size(20.dp))
-            } else {
-                Icon(icon, contentDescription = description, tint = shown, modifier = Modifier.size(22.dp))
-            }
-        }
-        return
-    }
-    Box(
-        modifier
-            .size(53.dp)
-            .tvFocusable(
-                shape = CircleShape,
-                accent = colors.accent,
-                scale = 1.08f,
-                onClick = onClick
-            )
-            .background(colors.content.copy(alpha = 0.12f)),
-        contentAlignment = Alignment.Center
-    ) {
+    var on by remember { mutableStateOf(false) }
+    TvGlass(
+        accent = colors.chromeButton,
+        modifier = modifier.size(53.dp).onFocusChanged { on = it.hasFocus },
+        seed = glassSeed(description),
+        grow = 1.08f,
+        onClick = onClick
+    ) { ink ->
+        // Lit, it's in the glass's ink: a tint is the color it's lit with, as often as not.
+        val shown = if (on || tint == colors.content) ink else tint
         if (busy) {
-            CircularProgressIndicator(
-                strokeWidth = 2.dp,
-                color = tint,
-                modifier = Modifier.size(20.dp)
-            )
+            com.glasscast.app.ui.Spinner(20.dp, shown)
         } else {
-            Icon(icon, contentDescription = description, tint = tint, modifier = Modifier.size(22.dp))
+            Icon(icon, contentDescription = description, tint = shown, modifier = Modifier.size(22.dp))
         }
     }
 }
@@ -1843,7 +1572,7 @@ private fun TvEmpty(
     Box(
         Modifier
             .fillMaxSize()
-            .then(focusRequester?.let { Modifier.focusRequester(it) } ?: Modifier)
+            .then(focusRequester?.let { Modifier.focusRequester(it).tvHoldsRemote() } ?: Modifier)
             .focusable(),
         contentAlignment = Alignment.Center
     ) {
@@ -1855,109 +1584,6 @@ private fun TvEmpty(
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.contentVariant
             )
-        }
-    }
-}
-
-/**
- * gPodder on the TV — the same account as the phone's, so both share one
- * library and one set of positions. Signed out: server type, three fields and
- * Connect (select a field to type; the Google TV phone app's keyboard works
- * too). Signed in: who, where, when it last synced, Sync now and Sign out.
- */
-@Composable
-private fun TvSyncSettings(colors: ArtworkColors) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val sync = (context.applicationContext as com.glasscast.app.GlassCastApp).gpodder
-    val status by sync.status.collectAsStateWithLifecycle()
-    val scope = rememberCoroutineScope()
-    Column {
-        if (status.connected) {
-            TvSettingGroup(tr("GPODDER SYNC"), colors) {
-                TvPillButton(
-                    label = if (status.syncing) tr("Syncing…") else tr("Sync now"),
-                    icon = null,
-                    colors = colors,
-                    filled = true,
-                    busy = status.syncing,
-                    onClick = { scope.launch { sync.sync() } }
-                )
-                TvPillButton(label = tr("Sign out"), icon = null, colors = colors, onClick = { sync.disconnect() })
-            }
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = listOfNotNull(
-                    status.username,
-                    status.server.removePrefix("https://").removePrefix("http://"),
-                    status.error ?: status.lastSync.takeIf { it > 0 }?.let { tr("Synced {0}", com.glasscast.app.ui.agoText(it)) }
-                ).joinToString(" · "),
-                style = MaterialTheme.typography.bodySmall,
-                color = if (status.error != null) Color(0xFFFF8A80) else colors.contentVariant
-            )
-        } else {
-            var kind by remember { mutableStateOf(com.glasscast.app.data.GPodderSync.Kind.GPODDER) }
-            var server by remember { mutableStateOf("") }
-            var user by remember { mutableStateOf("") }
-            var password by remember { mutableStateOf("") }
-            var busy by remember { mutableStateOf(false) }
-            var error by remember { mutableStateOf<String?>(null) }
-            TvSettingGroup(tr("GPODDER SYNC"), colors) {
-                TvPillButton(
-                    label = "gPodder",
-                    icon = null,
-                    colors = colors,
-                    filled = kind == com.glasscast.app.data.GPodderSync.Kind.GPODDER,
-                    onClick = { kind = com.glasscast.app.data.GPodderSync.Kind.GPODDER }
-                )
-                TvPillButton(
-                    label = "Nextcloud",
-                    icon = null,
-                    colors = colors,
-                    filled = kind == com.glasscast.app.data.GPodderSync.Kind.NEXTCLOUD,
-                    onClick = { kind = com.glasscast.app.data.GPodderSync.Kind.NEXTCLOUD }
-                )
-            }
-            Spacer(Modifier.height(14.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.width(900.dp)) {
-                TvTextField(
-                    value = server,
-                    onValueChange = { server = it },
-                    label = if (kind == com.glasscast.app.data.GPodderSync.Kind.GPODDER) tr("Server (gpodder.net)") else tr("Server"),
-                    accent = colors.chromeButton,
-                    keyboard = androidx.compose.ui.text.input.KeyboardType.Uri,
-                    modifier = Modifier.weight(1f)
-                )
-                TvTextField(value = user, onValueChange = { user = it }, label = tr("Username"), accent = colors.chromeButton, modifier = Modifier.weight(1f))
-                TvTextField(
-                    value = password,
-                    onValueChange = { password = it },
-                    label = if (kind == com.glasscast.app.data.GPodderSync.Kind.NEXTCLOUD) tr("App password") else tr("Password"),
-                    accent = colors.chromeButton,
-                    secret = true,
-                    keyboard = androidx.compose.ui.text.input.KeyboardType.Password,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            Spacer(Modifier.height(14.dp))
-            TvPillButton(
-                label = if (busy) tr("Connecting…") else tr("Connect"),
-                icon = null,
-                colors = colors,
-                filled = true,
-                busy = busy,
-                onClick = {
-                    busy = true
-                    error = null
-                    scope.launch {
-                        error = sync.connect(kind, server, user, password)
-                        busy = false
-                    }
-                }
-            )
-            error?.let {
-                Spacer(Modifier.height(8.dp))
-                Text(it, style = MaterialTheme.typography.bodySmall, color = Color(0xFFFF8A80))
-            }
         }
     }
 }

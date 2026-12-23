@@ -6,7 +6,6 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,16 +18,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.SaveAlt
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.automirrored.outlined.Logout
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
+import com.glasscast.app.ui.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -94,14 +90,7 @@ internal fun AccountCard() {
         Modifier
             .fillMaxWidth()
             .menuAnchor(card, 24.dp)
-            .clip(RoundedCornerShape(24.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            // Sea Glass: a paper card with a hairline, as the groups below are.
-            .then(
-                com.glasscast.app.ui.seaglass.LocalSea.current?.let {
-                    Modifier.border(0.75.dp, it.hairline, RoundedCornerShape(24.dp))
-                } ?: Modifier
-            )
+            .glassField(MaterialTheme.colorScheme.surfaceContainerHigh, 24.dp)
             .clickable {
                 if (account.signedIn && !account.needsSignIn) sheetOpen = true else signIn()
             }
@@ -149,7 +138,7 @@ internal fun AccountCard() {
         }
         Spacer(Modifier.width(10.dp))
         if (account.syncing || signingIn) {
-            CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+            Spinner(20.dp, MaterialTheme.colorScheme.primary)
         } else {
             Chevron()
         }
@@ -219,23 +208,20 @@ private fun AccountTray(expanded: Boolean, anchor: MenuAnchor, onDismiss: () -> 
         expanded = expanded,
         onDismiss = onDismiss,
         anchor = anchor,
-        content = MenuContent(
-            header = MenuHeader(
+        content = run {
+            val who = MenuHeader(
                 title = account.name.ifBlank { account.email },
                 subtitle = listOfNotNull(account.email.takeIf { account.name.isNotBlank() }, status).joinToString(" · "),
                 artUrl = account.photoUrl
-            ),
-            wide = MenuItem(if (account.syncing) tr("Syncing…") else tr("Sync now"), Icons.Outlined.Sync) {
-                if (!account.syncing) app.account.syncNow()
-            },
-            groups = listOf(
-                listOf(
-                    MenuItem(tr("Sign out"), Icons.AutoMirrored.Outlined.Logout, destructive = true) {
-                        scope.launch { app.account.signOut(context) }
-                    }
-                )
             )
-        )
+            val sync = MenuItem(if (account.syncing) tr("Syncing…") else tr("Sync now"), Icons.Outlined.Sync) {
+                if (!account.syncing) app.account.syncNow()
+            }
+            val out = MenuItem(tr("Sign out"), Icons.AutoMirrored.Outlined.Logout, destructive = true) {
+                scope.launch { app.account.signOut(context) }
+            }
+            MenuContent(header = who, wide = sync, groups = listOf(listOf(out)), glassHeader = who, glass = listOf(listOf(sync, out)))
+        }
     )
 }
 
@@ -267,7 +253,7 @@ internal fun BackupGroup() {
         }
     }
 
-    SettingsGroup(tr("BACKUP")) {
+    SettingsGroup(tr("Backup")) {
         GroupRow(
             icon = Icons.Outlined.SaveAlt,
             color = Badge.Green,
@@ -323,14 +309,7 @@ private fun StatusLines(status: BackupStatus) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(Modifier.height(8.dp))
-            if (status.total > 0) {
-                LinearProgressIndicator(
-                    progress = { (status.done.toFloat() / status.total).coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape)
-                )
-            } else {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape))
-            }
+            WorkLine(if (status.total > 0) ({ (status.done.toFloat() / status.total).coerceIn(0f, 1f) }) else null)
         }
         is BackupStatus.Done, is BackupStatus.Failed -> {
             val error = status is BackupStatus.Failed

@@ -145,10 +145,14 @@ private fun openingPalette(icon: AppIcon): OpeningPalette = when (icon) {
     AppIcon.ROSE -> OpeningPalette(Color(0xFFF1B9CA), Color(0xFFDC91A8), Color(0xFFC45D80), Color(0xFFFAFAF8))
     AppIcon.AMBER -> OpeningPalette(Color(0xFFF3CE9E), Color(0xFFE0B075), Color(0xFFC98A41), Color(0xFFFCF9F8))
     AppIcon.MINT -> OpeningPalette(Color(0xFFABDBC6), Color(0xFF84BCA5), Color(0xFF509679), Color(0xFFFBFAF7))
-    AppIcon.LIQUID_GLASS -> OpeningPalette(Color(0xFFE5B6FD), Color(0xFFBA6FEC), Color(0xFF7C26C7), Color(0xFFF3E7FC))
-    AppIcon.PRISM -> OpeningPalette(Color(0xFFB074DF), Color(0xFF9179E0), Color(0xFF3F53A3), Color(0xFFF1EAFC))
-    AppIcon.CLEAR -> OpeningPalette(Color(0xFFF7F4FA), Color(0xFFEBE7EF), Color(0xFFD5CDE3), Color(0xFF9F67CF))
-    AppIcon.DARK -> OpeningPalette(Color(0xFF1A1323), Color(0xFF181122), Color(0xFF2E1846), Color(0xFFA27FCB))
+    AppIcon.LIQUID_GLASS -> OpeningPalette(Color(0xFFEAC6FE), Color(0xFFBF94E7), Color(0xFF7335B0), Color(0xFF3B0F73))
+    AppIcon.PRISM -> OpeningPalette(Color(0xFFFFDAC3), Color(0xFFE3BEC0), Color(0xFFA97FA8), Color(0xFF45145F))
+    AppIcon.CLEAR -> OpeningPalette(Color(0xFF916CC3), Color(0xFF855CB9), Color(0xFFC8B5DE), Color(0xFFF4E6FF))
+    AppIcon.DARK -> OpeningPalette(Color(0xFF775E9F), Color(0xFF705991), Color(0xFF1B0C23), Color(0xFFF6ECFF))
+    AppIcon.GRAPHITE -> OpeningPalette(Color(0xFF5A5C61), Color(0xFF424448), Color(0xFF0D0D0F), Color(0xFFFDFDFF))
+    AppIcon.OCEAN -> OpeningPalette(Color(0xFF569EFF), Color(0xFF3C7AED), Color(0xFF0D3183), Color(0xFFFDFDFF))
+    AppIcon.EMBER -> OpeningPalette(Color(0xFFFF8379), Color(0xFFF75977), Color(0xFF881C44), Color(0xFFFDFDFF))
+    AppIcon.EMERALD -> OpeningPalette(Color(0xFF5BC693), Color(0xFF33A582), Color(0xFF065042), Color(0xFFFDFDFF))
 }
 
 /** The mark's bounds in its 24-unit viewport (ic_mark.xml), round caps included. */

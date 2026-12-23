@@ -1,5 +1,6 @@
 package com.glasscast.app.ui
 
+import com.glasscast.app.ui.liquid.pagePiece
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,6 +15,7 @@ import androidx.compose.material3.SwitchColors
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -21,9 +23,20 @@ import kotlinx.coroutines.delay
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.glasscast.app.ui.liquid.cardOf
+import com.glasscast.app.ui.liquid.clear
+import com.glasscast.app.ui.liquid.filled
+import com.glasscast.app.ui.liquid.tonePiece
+import com.glasscast.app.ui.liquid.pale
+import com.glasscast.app.ui.liquid.quiet
+import com.glasscast.app.ui.scenery.cardOnPicture
+import com.glasscast.app.ui.scenery.hasPicture
+import com.glasscast.app.ui.scenery.solidOnPicture
+import com.glasscast.app.ui.seaglass.rowCard
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -31,40 +44,95 @@ import kotlin.math.abs
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.unit.Dp
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.Icons
 
 /**
  * The one repeated container. Rounded 18dp, onBackground at 10%, accent-tinted
  * at 20% when active. Speed, timer, filters, secondary actions.
  */
 /**
- * A field's ground (a search bar, the library filter): [fallback] in the
- * other looks; in Frosted Glass a pane of frosted glass lifted off the page.
+ * A field's ground (a search bar, the library filter): [fallback], or in
+ * Material Glass a piece of its glass. While it's being typed in ([typing]) it
+ * takes a little of the accent, and that's all that says so: it had a line
+ * round it, which was the hardest edge on a page without any.
  */
 @Composable
-fun Modifier.glassField(fallback: Color, corner: androidx.compose.ui.unit.Dp): Modifier {
+fun Modifier.glassField(fallback: Color, corner: androidx.compose.ui.unit.Dp, typing: Boolean = false): Modifier {
     val liquid = com.glasscast.app.ui.liquid.LocalLiquid.current
+    val sea = com.glasscast.app.ui.seaglass.LocalSea.current
     val shape = RoundedCornerShape(corner)
-    return if (liquid != null) {
-        with(com.glasscast.app.ui.liquid.FrostedGlass) {
-            this@glassField.frosted(
-                if (liquid.dark) Color.White.copy(alpha = 0.10f) else Color(0xFFF2F2F6).copy(alpha = 0.92f),
-                liquid.dark,
-                corner
-            )
-        }.clip(shape)
-    } else {
-        this.clip(shape).background(fallback)
-    }
+    val own = liquid?.tones?.cardHigh ?: fallback
+    val fill by androidx.compose.animation.animateColorAsState(
+        if (typing) androidx.compose.ui.graphics.lerp(own, MaterialTheme.colorScheme.primary, TYPING) else own,
+        androidx.compose.animation.core.tween(220), label = "field"
+    )
+    return if (liquid != null) this.pagePiece(fill, corner)
+    // Sea Glass's fields have the hairline all its cards have.
+    else this.clip(shape).background(fill).then(if (sea != null) Modifier.border(0.75.dp, sea.hairline, shape) else Modifier)
 }
 
-/** An episode's length (or time left) on a row: a quiet pill, or in Liquid Glass, Apple's play capsule. */
+/** How far a field goes toward the accent while it's typed in. */
+private const val TYPING = 0.13f
+
+/** How much a button matters where it is: the one that's pressed, any other, a round one on a colored card, or a small one set into a card. */
+enum class ButtonGlass { Filled, Quiet, Pale, Clear }
+
+/**
+ * What a button that's part of a page is made of: in Material Glass a piece of
+ * glass in one of the look's own tones (tonePiece), in the other looks
+ * [fallback] in [shape], as they were. What's written on it is [buttonInk].
+ */
+@Composable
+fun Modifier.buttonGlass(
+    fallback: Color,
+    shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(percent = 50),
+    kind: ButtonGlass = ButtonGlass.Quiet,
+    /** Its corner in Material Glass, where nearly everything is a capsule. */
+    corner: Dp = 999.dp,
+    enabled: Boolean = true
+): Modifier {
+    val glass = com.glasscast.app.ui.liquid.LocalLiquid.current?.tones ?: return this.clip(shape).background(fallback)
+    val fill = when (kind) {
+        ButtonGlass.Filled -> glass.filled()
+        ButtonGlass.Quiet -> glass.quiet()
+        ButtonGlass.Pale -> glass.pale()
+        ButtonGlass.Clear -> glass.clear()
+    }
+    return this
+        .tonePiece(if (enabled) fill else fill.copy(alpha = fill.alpha * 0.45f), corner)
+        .clip(if (corner >= 100.dp) RoundedCornerShape(percent = 50) else RoundedCornerShape(corner))
+}
+
+/** What's written on [buttonGlass]; [fallback] in the other looks. */
+@Composable
+fun buttonInk(fallback: Color, kind: ButtonGlass = ButtonGlass.Quiet): Color {
+    val glass = com.glasscast.app.ui.liquid.LocalLiquid.current?.tones ?: return fallback
+    return if (kind == ButtonGlass.Filled) glass.onPrimary else glass.onContainer
+}
+
+/** An episode's length (or time left) on a row: a quiet pill, or in Material Glass a capsule with a play symbol. */
 @Composable
 fun LengthPill(label: String, modifier: Modifier = Modifier) {
     val liquid = com.glasscast.app.ui.liquid.LocalLiquid.current
     if (liquid != null) {
         com.glasscast.app.ui.liquid.LiquidLengthCapsule(label, liquid, modifier)
-    } else {
-        Pill(label = label, modifier = modifier)
+        return
+    }
+    val sea = com.glasscast.app.ui.seaglass.LocalSea.current
+    val ink = sea?.ink ?: MaterialTheme.colorScheme.onSurface
+    androidx.compose.foundation.layout.Row(
+        modifier
+            .clip(RoundedCornerShape(percent = 50))
+            .background(if (sea != null) com.glasscast.app.ui.seaglass.quietFill(sea) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f))
+            .then(if (sea != null) Modifier.border(0.75.dp, sea.hairline, RoundedCornerShape(percent = 50)) else Modifier)
+            .padding(start = 9.dp, end = 13.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = ink, modifier = Modifier.size(17.dp))
+        androidx.compose.foundation.layout.Spacer(Modifier.size(4.dp))
+        Text(label, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = ink, maxLines = 1)
     }
 }
 
@@ -81,43 +149,27 @@ fun Pill(
      * (a grey cover's accent barely differs from the unlit fill).
      */
     solid: Boolean = false,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
     onClick: (() -> Unit)? = null
 ) {
     // Sea Glass: the lit pill is a capsule of glass in the accent's color, the
     // others a quiet groove with a hairline.
     val tokens = com.glasscast.app.ui.seaglass.LocalSea.current
     if (tokens != null) {
-        SeaPill(label, active, accent, contentPadding, modifier, onClick, tokens)
+        SeaPill(label, active, accent, contentPadding, modifier, onClick, tokens, icon)
         return
     }
-    // Liquid Glass: Apple's capsules. The chosen one filled in the accent,
-    // the rest the faint system fill.
     val liquid = com.glasscast.app.ui.liquid.LocalLiquid.current
     if (liquid != null) {
-        // Frosted glass capsules: the chosen one glass in the accent.
+        // The chosen one filled with the accent.
         Box(
             modifier
-                .then(
-                    with(com.glasscast.app.ui.liquid.FrostedGlass) {
-                        Modifier.frosted(
-                            if (active) accent else if (liquid.dark) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.62f),
-                            liquid.dark
-                        )
-                    }
-                )
-                .clip(RoundedCornerShape(percent = 50))
+                .pagePiece(if (active) liquid.tones.filled() else liquid.tones.chip, solid = active)
                 .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
                 .padding(contentPadding),
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.titleSmall,
-                color = if (active) (if (accent.luminance() > 0.62f) Color(0xFF101014) else Color.White) else liquid.ink,
-                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-            )
+            PillLabel(label, icon, if (active) liquid.tones.onPrimary else liquid.tones.onContainer, active)
         }
         return
     }
@@ -130,20 +182,37 @@ fun Pill(
 
     Box(
         modifier
+            .solidOnPicture(RoundedCornerShape(18.dp))
             .clip(RoundedCornerShape(18.dp))
             .background(bg)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(contentPadding),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.titleSmall,
+        PillLabel(
+            label, icon,
             color = when {
                 active && solid -> if (ink.luminance() > 0.5f) Color(0xFF111114) else Color.White
                 active -> accent
                 else -> ink.copy(alpha = if (solid) 0.78f else 1f)
             },
+            active = active
+        )
+    }
+}
+
+/** What a [Pill] says, after its symbol if it has one. */
+@Composable
+private fun PillLabel(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector?, color: Color, active: Boolean, modifier: Modifier = Modifier) {
+    androidx.compose.foundation.layout.Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(18.dp))
+            androidx.compose.foundation.layout.Spacer(Modifier.size(7.dp))
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.titleSmall,
+            color = color,
             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
@@ -159,16 +228,14 @@ private fun SeaPill(
     contentPadding: PaddingValues,
     modifier: Modifier,
     onClick: (() -> Unit)?,
-    tokens: com.glasscast.app.ui.seaglass.SeaTokens
+    tokens: com.glasscast.app.ui.seaglass.SeaTokens,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null
 ) {
     val text: @Composable () -> Unit = {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.titleSmall,
+        PillLabel(
+            label, icon,
             color = if (active) com.glasscast.app.ui.seaglass.rememberPigment(accent, tokens.dark).ink else tokens.ink,
-            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-            maxLines = 1,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            active = active,
             modifier = Modifier.padding(contentPadding)
         )
     }
@@ -194,6 +261,7 @@ private fun SeaPill(
     } else {
         Box(
             modifier
+                .solidOnPicture()
                 .clip(RoundedCornerShape(percent = 50))
                 .background(com.glasscast.app.ui.seaglass.quietFill(tokens))
                 .border(0.75.dp, tokens.hairline, RoundedCornerShape(percent = 50))
@@ -204,8 +272,8 @@ private fun SeaPill(
 }
 
 /**
- * The app's switch: Material's in the Original look, a glass bead in a
- * channel in Sea Glass. [accent] colors it where a screen has its own (the
+ * The app's switch: Material's in the Original look, the same in glass in
+ * Material Glass, a glass bead in a channel in Sea Glass. [accent] colors it where a screen has its own (the
  * player's panel, a show's sheet).
  */
 @Composable
@@ -217,7 +285,13 @@ fun AppSwitch(
     accent: Color? = null
 ) {
     val tokens = com.glasscast.app.ui.seaglass.LocalSea.current
-    val liquid = com.glasscast.app.ui.liquid.LocalLiquid.current
+    val haptics = rememberHaptics()
+    val change = onCheckedChange
+    @Suppress("NAME_SHADOWING")
+    val onCheckedChange: ((Boolean) -> Unit)? = if (change == null) null else ({ to ->
+        haptics.play(if (to) Haptic.ToggleOn else Haptic.ToggleOff)
+        change(to)
+    })
     if (tokens != null) {
         com.glasscast.app.ui.seaglass.SeaSwitch(
             checked = checked,
@@ -226,14 +300,8 @@ fun AppSwitch(
             pigment = accent?.let { com.glasscast.app.ui.seaglass.rememberPigment(it, tokens.dark) } ?: tokens.brand,
             modifier = modifier
         )
-    } else if (liquid != null) {
-        com.glasscast.app.ui.liquid.LiquidSwitch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            tokens = liquid,
-            accent = accent ?: liquid.accent,
-            modifier = modifier
-        )
+    } else if (com.glasscast.app.ui.liquid.LocalLiquid.current != null) {
+        com.glasscast.app.ui.liquid.GlassSwitch(checked, onCheckedChange, com.glasscast.app.ui.liquid.LocalLiquid.current!!.tones, modifier)
     } else {
         androidx.compose.material3.Switch(
             checked = checked,
@@ -325,11 +393,17 @@ fun stripHtml(raw: String): String =
  * So: try, yield a frame, try again, and give up quietly. Focus landing a frame
  * late is invisible; an exception is not.
  */
-suspend fun FocusRequester.requestWhenReady(attempts: Int = 6) {
+suspend fun FocusRequester.requestWhenReady(attempts: Int = 6): Boolean {
+    val clock = kotlin.coroutines.coroutineContext[androidx.compose.runtime.MonotonicFrameClock]
     repeat(attempts) {
-        if (runCatching { requestFocus() }.isSuccess) return
+        if (runCatching { requestFocus() }.isSuccess) return true
+        // A frame, and not just a while: it's there once the page has been laid
+        // out, and a big page can take longer over that than all six tries did.
+        clock?.withFrameNanos { }
         delay(40)
     }
+    // Nothing by that name turned up. Few callers mind.
+    return false
 }
 
 /** Fire-and-forget version for callbacks, where there is no scope to suspend in. */
@@ -389,4 +463,121 @@ internal fun glassSwitchColors(accent: Color = MaterialTheme.colorScheme.primary
         uncheckedThumbColor = ink.copy(alpha = 0.42f),
         uncheckedBorderColor = ink.copy(alpha = 0.26f)
     )
+}
+
+/**
+ * The small heading over a group, in the accent, or in the page's ink where
+ * there's a picture behind it. Sea Glass sets it in its serif, a size up.
+ */
+@Composable
+internal fun Caption(
+    text: String,
+    modifier: Modifier = Modifier,
+    color: Color = Color.Unspecified
+) {
+    val sea = com.glasscast.app.ui.seaglass.LocalSea.current
+    Text(
+        text = text,
+        style = if (sea != null) MaterialTheme.typography.titleMedium.copy(fontFamily = com.glasscast.app.ui.theme.SeaSerif, fontWeight = FontWeight.Normal, fontSize = androidx.compose.ui.unit.TextUnit(18f, androidx.compose.ui.unit.TextUnitType.Sp))
+        else MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+        color = if (color != Color.Unspecified) color else if (sea != null) sea.ink else if (hasPicture()) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.primary,
+        maxLines = 1,
+        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+        modifier = modifier
+    )
+}
+
+/**
+ * Whether this look's lists are Material's: groups of cards a hair apart.
+ * Sea Glass's are separate cards of paper.
+ */
+@Composable
+internal fun inGroups(): Boolean = com.glasscast.app.ui.seaglass.LocalSea.current == null
+
+/** Half of what's between two rows of a list: a hair in a group, and a little more between Sea Glass's cards. */
+@Composable
+internal fun rowGap(): Dp = if (inGroups()) 1.5.dp else 3.dp
+
+/** The color [groupedRow] and Sea Glass's cards are given for a show: Original fills with it as it is, the other two make their own of it. */
+@Composable
+internal fun rowColor(colors: ArtworkColors): Color {
+    if (com.glasscast.app.ui.liquid.LocalLiquid.current != null || !inGroups()) return colors.meshAccent
+    val dark = com.glasscast.app.ui.theme.LocalIsDark.current
+    return androidx.compose.runtime.remember(colors, dark) {
+        // A white cover's ground is gray, and so was its row, beside all the
+        // others in color. Then it's what color there is on the cover.
+        val own = FloatArray(3)
+        androidx.core.graphics.ColorUtils.colorToHSL(colors.elevated.toArgb(), own)
+        val accent = FloatArray(3)
+        androidx.core.graphics.ColorUtils.colorToHSL(colors.meshAccent.toArgb(), accent)
+        if (own[1] >= 0.10f || accent[1] < 0.16f) colors.elevated
+        else Color(androidx.core.graphics.ColorUtils.HSLToColor(floatArrayOf(accent[0], accent[1].coerceAtMost(0.46f), if (dark) 0.24f else 0.83f)))
+    }
+}
+
+/**
+ * Material's lists (Material Glass, and since 2.7 Original): one group of flat
+ * cards a hair apart, its ends round and its middles nearly square, the one
+ * playing standing out of it round on every corner. [color] is whose row it
+ * is ([rowColor]), or Unspecified for the page's own. Null in Sea Glass.
+ */
+@Composable
+internal fun groupedRow(color: Color, playing: Boolean, first: Boolean, last: Boolean, anchor: MenuAnchor? = null): Modifier? {
+    if (!inGroups()) return null
+    val liquid = com.glasscast.app.ui.liquid.LocalLiquid.current
+    val (t, f) = groupedCorners(playing, first, last)
+    // Held for its menu it lifts out of the group, and is cut to its own corners there.
+    if (anchor != null) {
+        anchor.corner = maxOf(20.dp, t)
+        anchor.foot = maxOf(20.dp, f)
+    }
+    val scheme = MaterialTheme.colorScheme
+    val fill = if (liquid != null) {
+        if (playing) liquid.tones.lit else if (color == Color.Unspecified) liquid.card else androidx.compose.runtime.remember(color, liquid.tones) { liquid.tones.cardOf(color) }
+    } else {
+        val own = if (color == Color.Unspecified) scheme.surfaceContainerHigh else color
+        if (playing) livelier(own, scheme.primary, com.glasscast.app.ui.theme.LocalIsDark.current) else own
+    }
+    return Modifier
+        .clip(RoundedCornerShape(topStart = t, topEnd = t, bottomEnd = f, bottomStart = f))
+        .cardOnPicture(fill)
+}
+
+/**
+ * A row's color while its episode plays: more of its own. Mixing [accent] into
+ * it made gray of the two when they were opposites, a red one and a teal row,
+ * so only a row with next to no color takes from that.
+ */
+internal fun livelier(own: Color, accent: Color, dark: Boolean): Color {
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(own.toArgb(), hsv)
+    if (hsv[1] < 0.05f) return androidx.compose.ui.graphics.lerp(own, accent, if (dark) 0.24f else 0.17f)
+    if (dark) hsv[2] = (hsv[2] * 1.3f + 0.05f).coerceAtMost(0.5f)
+    else {
+        hsv[1] = (hsv[1] * 1.5f + 0.04f).coerceAtMost(0.55f)
+        hsv[2] *= 0.96f
+    }
+    return Color(android.graphics.Color.HSVToColor(hsv)).copy(alpha = own.alpha)
+}
+
+/**
+ * Sea Glass: the card of an episode or a show that's a plain line of its page
+ * (Continue Listening, what Search finds) while there's a picture behind that
+ * page, in its show's color as Latest and Downloads have theirs. Null without
+ * a picture, and in the other looks, where it has one already ([groupedRow]).
+ */
+@Composable
+internal fun lineCard(artUrl: String): Modifier? {
+    if (inGroups() || !hasPicture()) return null
+    val (colors, _) = rememberArtworkColors(artUrl)
+    val wash by androidx.compose.animation.animateColorAsState(colors.meshAccent, androidx.compose.animation.core.tween(400), label = "lineCard")
+    return Modifier.rowCard(wash)
+}
+
+/** A row's upper and lower corners in a group, on their way to where they should be. */
+@Composable
+internal fun groupedCorners(playing: Boolean, first: Boolean, last: Boolean): Pair<Dp, Dp> {
+    val top by androidx.compose.animation.core.animateDpAsState(if (playing) 30.dp else if (first) 26.dp else 7.dp, Motion.slowSpatial(), label = "rowTop")
+    val foot by androidx.compose.animation.core.animateDpAsState(if (playing) 30.dp else if (last) 26.dp else 7.dp, Motion.slowSpatial(), label = "rowFoot")
+    return top.coerceAtLeast(0.dp) to foot.coerceAtLeast(0.dp)
 }

@@ -124,6 +124,11 @@ class BackupManager(private val app: GlassCastApp) {
             root.put("settings", JSONObject().apply {
                 put("theme", settings.theme.value.name)
                 put("look", settings.look.value.name)
+                put("backgrounds", JSONObject().apply { Look.entries.forEach { put(it.name, settings.backgroundOf(it).name) } })
+                put("weatherSky", settings.weatherSky.value?.name.orEmpty())
+                put("weatherReal", settings.weatherReal.value)
+                put("weatherColoring", settings.weatherColoring.value)
+                put("backgroundMotion", settings.backgroundMotion.value)
                 put("dynamicColor", settings.dynamicColor.value)
                 put("sort", settings.sort.value.name)
                 put("showSort", settings.showSort.value.name)
@@ -138,6 +143,8 @@ class BackupManager(private val app: GlassCastApp) {
                 put("skipSilence", settings.skipSilence.value)
                 put("voiceBoost", settings.voiceBoost.value)
                 put("waveLine", settings.waveLine.value)
+                put("simplePlayer", settings.simplePlayer.value)
+                put("simpleMenu", settings.simpleMenu.value)
                 put("keepPlaying", settings.keepPlaying.value)
                 put("shuffleShow", settings.shuffleShow.value)
                 put("fullCover", settings.fullCover.value)
@@ -302,6 +309,14 @@ class BackupManager(private val app: GlassCastApp) {
         fun <T : Enum<T>> enumOf(values: Array<T>, name: String?): T? = values.firstOrNull { it.name == name }
         enumOf(ThemeMode.entries.toTypedArray(), o.optString("theme"))?.let(s::setTheme)
         enumOf(Look.entries.toTypedArray(), o.optString("look"))?.let(s::setLook)
+        // Where the weather is looked up isn't in a backup: it's the phone's own.
+        o.optJSONObject("backgrounds")?.let { kept ->
+            Look.entries.forEach { look -> enumOf(Background.entries.toTypedArray(), kept.optString(look.name))?.let { s.setBackground(it, look) } }
+        }
+        if (o.has("weatherSky")) s.setWeatherSky(enumOf(Sky.entries.toTypedArray(), o.optString("weatherSky")))
+        if (o.has("weatherReal")) s.setWeatherReal(o.optBoolean("weatherReal"))
+        if (o.has("weatherColoring")) s.setWeatherColoring(o.optBoolean("weatherColoring"))
+        if (o.has("backgroundMotion")) s.setBackgroundMotion(o.optBoolean("backgroundMotion"))
         if (o.has("dynamicColor")) s.setDynamicColor(o.optBoolean("dynamicColor"))
         enumOf(EpisodeSort.entries.toTypedArray(), o.optString("sort"))?.let(s::setSort)
         enumOf(ShowSort.entries.toTypedArray(), o.optString("showSort"))?.let(s::setShowSort)
@@ -316,6 +331,8 @@ class BackupManager(private val app: GlassCastApp) {
         if (o.has("skipSilence")) s.setSkipSilence(o.optBoolean("skipSilence"))
         if (o.has("voiceBoost")) s.setVoiceBoost(o.optBoolean("voiceBoost"))
         if (o.has("waveLine")) s.setWaveLine(o.optBoolean("waveLine"))
+        if (o.has("simplePlayer")) s.setSimplePlayer(o.optBoolean("simplePlayer"))
+        if (o.has("simpleMenu")) s.setSimpleMenu(o.optBoolean("simpleMenu"))
         if (o.has("keepPlaying")) s.setKeepPlaying(o.optBoolean("keepPlaying"))
         if (o.has("shuffleShow")) s.setShuffleShow(o.optBoolean("shuffleShow"))
         if (o.has("fullCover")) s.setFullCover(o.optBoolean("fullCover"))

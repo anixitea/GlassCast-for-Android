@@ -34,15 +34,25 @@ and the buttons are pieces of frosted glass in the colors of your shows.
 
 ![Sea Glass, the second look](docs/images/sea-glass-screens.jpg)
 
-And there's Glass. The tab bar, the mini player, the player's controls and the
-buttons on your pages are made of glass that bends what's behind it, and the
-pages take on Apple's layout. You can have it frosted, or liquid, which is
-clearer. When you scroll, the mini player shrinks into a bubble beside the tab
-bar.
+And there's Material Glass. The pages are flat and full of color, and a show's
+page takes two of its cover's colors. Only what floats is glass: the tab bar,
+the mini player and the menus, which bend and blur whatever is behind them.
+You can have it frosted, or liquid, which is clearer. When you scroll, the mini
+player shrinks into a bubble beside the tab bar. Swipe up on either one to open
+the player.
 
-![Glass, the third look](docs/images/glass-screens.jpg)
+![Material Glass, the third look](docs/images/material-glass-screens.jpg)
 
-You can also pick your own app icon in Settings. There are fifteen, in three
+You can put a picture behind the whole app too, in Settings under Appearance.
+There are twelve, from lemons and wildflowers to sea glass and dewdrops, and
+any of them goes with any look. There's also one that follows the weather where
+you are, realistic or drawn, with rain, snow and lightning that move. Or pick
+one sky and keep it. The weather only needs a rough area, about 10 km across,
+and you can type a city instead of sharing your location.
+
+![Backgrounds behind the app](docs/images/backgrounds.jpg)
+
+You can also pick your own app icon in Settings. There are nineteen, in three
 sets that match the looks.
 
 Your library opens with Continue Listening, the episodes you're part way
@@ -50,8 +60,9 @@ through with the time you have left. You can group shows into folders, the way
 you would apps on a home screen, and give a folder a cover from your photos.
 Each cover shows how many new episodes you haven't played. Pinch the grid to make the covers bigger or smaller.
 
-The clock button shows everything you've listened to, day by day, with a
-search and a look at your week: how long you listened each day, and how much
+The clock button opens your history: your week, month or year as tubes that
+fill up in the colors of what you listened to, and every episode under it, day
+by day, with a search. Pick a day to see just that one. It also counts how much
 time speed and Skip silence saved you. When a new episode looks like one
 you've already heard, a rerun or a "best of", it's tagged so you can skip it.
 
@@ -69,14 +80,20 @@ and a rail down the side of the transcript lets you drag from one chapter to
 the next. The theme a show plays at the start and end of its episodes can skip
 itself in downloaded episodes, the same way ads do.
 
-You can queue episodes by swiping them, read an episode's notes, change the
-speed, skip silences, boost quiet voices, and set a sleep timer. Shaking the phone restarts the timer. You can
-bookmark a moment in an episode and write a note on it.
+Swipe an episode left to download it, or right to mark it played. You can read
+an episode's notes, change the speed, skip silences, boost quiet voices, and
+set a sleep timer. Shaking the phone restarts the timer. You can bookmark a
+moment in an episode and write a note on it.
+
+If you'd rather have less on the screen, Simple Player leaves three big buttons
+under the cover, and Simple Menu puts an episode's choices in round buttons
+around your finger.
 
 Discover suggests shows based on the ones you already follow, with charts from
 the country you're in or any country you pick. That's worked out on your phone.
-You don't need an account, and nothing about what you listen to is sent to me. The [privacy policy](https://anixitea.github.io/glasscast/privacy/)
-has the details.
+You don't need an account, and nothing about what you listen to is sent to me.
+The [privacy policy](https://anixitea.github.io/glasscast/privacy/) has the
+details.
 
 It can also tell you when new episodes come out, download episodes for offline
 listening (or download a show's new episodes by itself on Wi-Fi), cast to a
@@ -89,8 +106,12 @@ backup file instead. There's a home screen widget, and
 long-pressing the icon gets you straight to Resume, Latest, Search or Downloads.
 
 The same APK installs on Google TV, where it has its own interface made for the
-remote, in all three looks. You can sign in with Google there too, by scanning
-a QR code with your phone, and the TV picks up where your phone left off.
+remote, in all three looks. The backgrounds and the weather are there as well,
+holding still so they don't slow the TV down. You can sign in with Google by
+scanning a QR code with your phone, and the TV picks up where your phone left
+off.
+
+![GlassCast on a TV, in its three looks](docs/images/tv-screens.jpg)
 
 It's free, and there are no ads. If you'd like to support it, you can
 [buy me a coffee](https://buymeacoffee.com/theglassmaker).
@@ -149,14 +170,23 @@ Google Sans is a trademark of Google; GlassCast isn't affiliated with Google.
 The Sea Glass look sets its text in [Figtree](https://github.com/erikdkennedy/figtree)
 by Erik Kennedy, also under the SIL Open Font License (see FIGTREE-OFL.txt).
 
-The Glass look is set in [Inter](https://github.com/rsms/inter) by Rasmus
-Andersson, also under the SIL Open Font License (see INTER-OFL.txt). The way
-its glass bends what's behind it is adapted from
+The Material Glass look is set in
+[Google Sans](https://github.com/googlefonts/googlesans) by Google, also under
+the SIL Open Font License (see GOOGLE-SANS-OFL.txt), and most of its symbols
+are [Material Symbols](https://github.com/google/material-design-icons) by
+Google, used under the Apache License 2.0 (see MATERIAL-SYMBOLS-LICENSE.txt).
+The way its glass bends what's behind it is adapted from
 [Liquid-Glass-Android](https://github.com/QWEA0/Liquid-Glass-Android), used
 under the MIT License (see LIQUID-GLASS-ANDROID-LICENSE.txt).
 
+The weather is from [Open-Meteo](https://open-meteo.com), whose data is offered
+under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Its list of
+cities is based on [GeoNames](https://www.geonames.org).
+
 The Sea Glass look sets its titles in
 [Newsreader](https://github.com/productiontype/Newsreader) by Production Type,
-also under the SIL Open Font License (see NEWSREADER-OFL.txt). Its glass is adapted
+also under the SIL Open Font License (see NEWSREADER-OFL.txt), and Korean ones in
+[Noto Serif KR](https://github.com/notofonts/noto-cjk) by Google and Adobe, under
+the same license (see NOTO-SERIF-KR-OFL.txt). Its glass is adapted
 from the [Sea Glass](https://github.com/mttmcknn/sea-glass) library for
 Compose, used under the Apache License 2.0 (see SEA-GLASS-LICENSE.txt).

@@ -1,10 +1,9 @@
 package com.glasscast.app.tv
 
+import androidx.compose.ui.unit.dp
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -24,6 +23,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import com.glasscast.app.ui.ArtworkColors
@@ -62,8 +62,22 @@ import com.glasscast.app.ui.seaglass.seaWash
 @Composable
 internal fun rememberTvColors(url: String): ArtworkColors {
     val (colors, _) = rememberArtworkColors(url)
+    val glass = tvLiquid()
     val tokens = LocalSea.current
-    return remember(colors, tokens) { if (tokens == null) colors else colors.forSea(tokens) }
+    return remember(colors, glass, tokens) { colors.forTv(glass, tokens) }
+}
+
+/** A cover's colors as the look that's on draws with them: Material Glass's ([glass]), Sea Glass's, or as they are. */
+internal fun ArtworkColors.forTv(glass: Boolean, tokens: SeaTokens?): ArtworkColors {
+    if (tokens != null) return forSea(tokens)
+    if (!glass) return this
+    // Material Glass: the page is the color the cover ends in, and what
+    // sits on it is the cover's accent, as on the phone.
+    val t = com.glasscast.app.ui.liquid.coverTones(meshAccent, foot, dark = true)
+    return copy(
+        background = t.surface, wash = t.wash, elevated = t.container, accent = t.primary,
+        content = t.onSurface, contentVariant = t.onSurfaceVariant, divider = t.outline, card = t.card, tones = t
+    )
 }
 
 internal fun ArtworkColors.forSea(tokens: SeaTokens): ArtworkColors {
@@ -84,7 +98,7 @@ internal fun ArtworkColors.forSea(tokens: SeaTokens): ArtworkColors {
 /** A panel's color (the side panel, the menus, the rail): the cover's dark chrome, or in Sea Glass a card of the tide tinted with its glass. */
 @Composable
 internal fun tvPanelColor(colors: ArtworkColors): Color {
-    if (com.glasscast.app.ui.liquid.LocalLiquid.current != null) return remember(colors) { tvGlassPanelColor(colors.meshAccent) }
+    colors.tones?.let { return it.cardHigh }
     val tokens = LocalSea.current ?: return colors.chromeSurface
     return remember(colors, tokens) { lerp(tokens.card, seaPigment(colors.meshAccent, dark = true).body, 0.24f) }
 }
@@ -96,7 +110,8 @@ private fun lerpPigment(a: Pigment, b: Pigment, t: Float): Pigment =
 internal fun glassSeed(of: String): Int = (of.hashCode() and 0x7FFF) + 1
 
 /**
- * A TV control as a piece of sea glass.
+ * A TV control: a pebble of sea glass, and in the other two looks a piece of
+ * Material's color ([TvMaterialControl]).
  *
  * At rest it's clear glass, tinted by the cover ([accent]); focused, it lights
  * up as the cover's glass and grows a little; pressed, it gives and glows.
@@ -111,8 +126,6 @@ internal fun glassSeed(of: String): Int = (of.hashCode() and 0x7FFF) + 1
  */
 @Composable
 internal fun TvGlass(
-    /** Sea Glass's tokens; null in the Glass look, which draws its own glass (TvClear.kt). */
-    tokens: SeaTokens?,
     accent: Color,
     modifier: Modifier = Modifier,
     filled: Boolean = false,
@@ -128,11 +141,18 @@ internal fun TvGlass(
     focusRequester: FocusRequester? = null,
     turn: () -> Float = { 0f },
     onLongClick: (() -> Unit)? = null,
+    /** Other tones than the page's (the rail's, which in Material Glass are the page's turned light). */
+    glass: com.glasscast.app.ui.liquid.GlassTones? = null,
     onClick: () -> Unit,
     content: @Composable BoxScope.(ink: Color) -> Unit
 ) {
+    val tokens = LocalSea.current
     if (tokens == null) {
-        TvClearControl(
+        val colors = LocalTvColors.current
+        // Original's are flat, in tones made of its own colors.
+        val flat = remember(colors) { colors?.flatTones() }
+        TvMaterialControl(
+            tones = glass ?: tvTones() ?: flat ?: return, light = if (tvLiquid()) 1f else 0f,
             accent = accent, modifier = modifier, filled = filled, rest = rest, bare = bare,
             focusLights = focusLights, corner = corner, grow = grow, enabled = enabled,
             focusRequester = focusRequester, onLongClick = onLongClick, onClick = onClick, content = content
@@ -179,10 +199,13 @@ internal fun TvGlass(
                 scaleY = s
                 alpha = if (enabled) 1f else 0.4f
             }
-            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-            .then(if (onLongClick != null && enabled) Modifier.holdSelect(onClick, onLongClick) else Modifier)
-            .focusable(enabled = enabled, interactionSource = interaction)
-            .clickable(enabled = enabled, interactionSource = interaction, indication = null, onClick = onClick),
+            .then(
+                if (LocalTvShown.current) Modifier else Modifier
+                    .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+                    .tvKeepsFocus()
+                    .then(if (onLongClick != null && enabled) Modifier.holdSelect(onClick, onLongClick) else Modifier)
+                    .tvPress(interaction, enabled, onClick)
+            ),
         contentAlignment = Alignment.Center
     ) {
         Box(
@@ -214,13 +237,16 @@ internal object SeaBubbleShape : Shape {
 }
 
 /**
- * [TvGlass] in the Glass look: the same states (lit when chosen or focused,
- * [rest] part lit, [bare] nothing until focused, [focusLights] off where lit
- * already means chosen), drawn as the TV's glass (see TvClear.kt) in a
- * capsule ([corner] 1) or a rounded square.
+ * [TvGlass] in Material Glass and Original: the same states (filled when it's
+ * chosen or focused, [rest] part of the way at rest, [bare] nothing until
+ * focused, a ring for focus where filled already means chosen), as a piece of
+ * the look's own (TvMaterial.kt), a capsule at [corner] 1.
  */
 @Composable
-private fun TvClearControl(
+private fun TvMaterialControl(
+    tones: com.glasscast.app.ui.liquid.GlassTones,
+    /** None, and it's flat. */
+    light: Float,
     accent: Color,
     modifier: Modifier,
     filled: Boolean,
@@ -235,25 +261,27 @@ private fun TvClearControl(
     onClick: () -> Unit,
     content: @Composable BoxScope.(ink: Color) -> Unit
 ) {
+    // A color of its own (Unfollow's red) in place of the cover's.
+    val own = remember(tones, accent, filled) {
+        if (!filled || accent.luminance() > 0.42f || accent == tones.primary) tones else tones.copy(primary = accent, onPrimary = inkOn(accent))
+    }
+    val shown = LocalTvShown.current
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val pressed by interaction.collectIsPressedAsState()
-    val focus = animateFloatAsState(if (focused) 1f else 0f, tween(170), label = "clearFocus")
+    // A small bounce as it's picked up; put down, it just goes.
+    val focus = animateFloatAsState(
+        if (focused) 1f else 0f,
+        if (focused) spring(dampingRatio = 0.62f, stiffness = 620f) else tween(120),
+        label = "tvFocus"
+    )
     val squash = animateFloatAsState(
-        if (pressed) 0.94f else 1f,
-        spring(dampingRatio = 0.8f, stiffness = 700f),
-        label = "clearSquash"
+        if (pressed) 0.93f else 1f,
+        spring(dampingRatio = 0.6f, stiffness = 700f),
+        label = "tvPress"
     )
-    val glow = animateFloatAsState(
-        when {
-            pressed -> 1f
-            focused && (filled || !focusLights) -> 0.6f
-            else -> 0f
-        },
-        tween(if (pressed) 90 else 240),
-        label = "clearGlow"
-    )
-    val ink = remember(accent) { inkOn(accent) }
+    val glow = animateFloatAsState(if (pressed) 1f else 0f, tween(if (pressed) 80 else 240), label = "tvGlow")
+    val ringed = filled || !focusLights
     val amountOf = {
         when {
             filled -> 1f
@@ -262,8 +290,8 @@ private fun TvClearControl(
         }
     }
     val shape = androidx.compose.foundation.shape.RoundedCornerShape(percent = (50f * corner.coerceIn(0f, 1f)).toInt())
-    // The ink is chosen in composition only when lit-ness changes enough to
-    // flip it, not every frame of the focus animation.
+    // The ink is chosen in composition only when it's filled enough to flip
+    // it, not every frame of the focus animation.
     val lit by remember(filled, focusLights, rest) { androidx.compose.runtime.derivedStateOf { amountOf() > 0.5f } }
     Box(
         modifier
@@ -273,20 +301,30 @@ private fun TvClearControl(
                 scaleY = s
                 alpha = if (enabled) 1f else 0.4f
             }
-            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-            .then(if (onLongClick != null && enabled) Modifier.holdSelect(onClick, onLongClick) else Modifier)
-            .tvClearGlass(
+            .then(
+                if (shown) Modifier else Modifier
+                    .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+                    .tvKeepsFocus()
+                    .then(if (onLongClick != null && enabled) Modifier.holdSelect(onClick, onLongClick) else Modifier)
+            )
+            .tvGlassControl(
                 shape = shape,
-                accent = accent,
+                tones = own,
                 amount = amountOf,
                 glow = { glow.value },
                 lift = { focus.value },
+                ring = { if (ringed) focus.value else 0f },
+                // Where there's no room to grow (the rail), there's little for the ring either.
+                ringGap = if (grow <= 1f) 2.5.dp else 4.5.dp,
+                light = light,
                 visible = { if (filled || !bare) 1f else focus.value }
             )
-            .focusable(enabled = enabled, interactionSource = interaction)
-            .clickable(enabled = enabled, interactionSource = interaction, indication = null, onClick = onClick),
+            .then(
+                if (shown) Modifier else Modifier
+                    .tvPress(interaction, enabled, onClick)
+            ),
         contentAlignment = Alignment.Center
     ) {
-        content(if (lit) ink else Color.White)
+        content(if (lit) own.onPrimary else own.onContainer)
     }
 }

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  A Material Glass app icon (Settings > Appearance > App icon), picked in the
+  app and switched by enabling its launcher alias (data/AppIcons). The whole
+  picture is the background layer. The mark sits on a shape here, so the two
+  together are drawn smaller than the bare mark is on the other icons: some
+  launchers crop an icon closer than others, and the shape mustn't touch the
+  sides on any of them. Themed icons still get the one glyph.
+-->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/icon_emerald" />
+    <foreground android:drawable="@android:color/transparent" />
+    <monochrome android:drawable="@drawable/ic_launcher_foreground" />
+</adaptive-icon>

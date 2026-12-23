@@ -23,6 +23,19 @@ enum class ThemeMode { SYSTEM, LIGHT, DARK }
  * Stored by name, so the order here can change.
  */
 enum class Look { ORIGINAL, SEA_GLASS, LIQUID_GLASS }
+
+/**
+ * What's behind the pages (2.7; Settings > Appearance > Background). Each
+ * drawn one was made for a look, which offers it first, but any look can have
+ * any of them.
+ */
+enum class Background(val look: Look?) {
+    NONE(null), WEATHER(null),
+    LEMON_GROVE(Look.ORIGINAL), PEACHES(Look.ORIGINAL), STRAWBERRIES(Look.ORIGINAL),
+    GREEN_APPLES(Look.ORIGINAL), WILDFLOWERS(Look.ORIGINAL), ON_AIR(Look.ORIGINAL),
+    TUMBLED(Look.SEA_GLASS), LOW_TIDE(Look.SEA_GLASS), KELP_GARDEN(Look.SEA_GLASS),
+    COOKIES(Look.LIQUID_GLASS), DEWDROPS(Look.LIQUID_GLASS), GLASS_PETALS(Look.LIQUID_GLASS)
+}
 enum class EpisodeSort { NEWEST_FIRST, OLDEST_FIRST }
 enum class ShowSort { RECENTLY_UPDATED, RECENTLY_PLAYED, A_TO_Z }
 
@@ -82,7 +95,64 @@ class Settings(context: Context) {
 
     fun setLook(look: Look) {
         _look.value = look
+        _background.value = backgroundOf(look)
         prefs.edit().putString(KEY_LOOK, look.name).apply()
+    }
+
+    /** What [look] has behind its pages: each keeps its own. */
+    fun backgroundOf(look: Look): Background =
+        runCatching { Background.valueOf(prefs.getString(KEY_BACKGROUND + look.name, null) ?: "NONE") }.getOrDefault(Background.NONE)
+
+    private val _background = MutableStateFlow(backgroundOf(_look.value))
+
+    /** The one behind the look that's on. */
+    val background: StateFlow<Background> = _background.asStateFlow()
+
+    fun setBackground(background: Background, look: Look = _look.value) {
+        prefs.edit().putString(KEY_BACKGROUND + look.name, background.name).apply()
+        if (look == _look.value) _background.value = background
+    }
+
+    private val _weatherSky = MutableStateFlow(
+        prefs.getString(KEY_WEATHER_SKY, null)?.let { runCatching { Sky.valueOf(it) }.getOrNull() }
+    )
+
+    /** The weather background held to one sky, whatever it's doing outside. Null, and it follows the weather. */
+    val weatherSky: StateFlow<Sky?> = _weatherSky.asStateFlow()
+
+    fun setWeatherSky(sky: Sky?) {
+        _weatherSky.value = sky
+        prefs.edit().putString(KEY_WEATHER_SKY, sky?.name).apply()
+    }
+
+    private val _weatherReal = MutableStateFlow(prefs.getBoolean(KEY_WEATHER_REAL, true))
+
+    /** The weather in pictures. Off, and it's drawn, like the other backgrounds. */
+    val weatherReal: StateFlow<Boolean> = _weatherReal.asStateFlow()
+
+    fun setWeatherReal(on: Boolean) {
+        _weatherReal.value = on
+        prefs.edit().putBoolean(KEY_WEATHER_REAL, on).apply()
+    }
+
+    private val _weatherColoring = MutableStateFlow(prefs.getBoolean(KEY_WEATHER_COLORING, true))
+
+    /** The app takes its color from the sky while the weather is behind it, before the cover's or the one picked. */
+    val weatherColoring: StateFlow<Boolean> = _weatherColoring.asStateFlow()
+
+    fun setWeatherColoring(on: Boolean) {
+        _weatherColoring.value = on
+        prefs.edit().putBoolean(KEY_WEATHER_COLORING, on).apply()
+    }
+
+    private val _backgroundMotion = MutableStateFlow(prefs.getBoolean(KEY_BACKGROUND_MOTION, true))
+
+    /** The background slides as the tabs change, and its rain and snow fall. */
+    val backgroundMotion: StateFlow<Boolean> = _backgroundMotion.asStateFlow()
+
+    fun setBackgroundMotion(on: Boolean) {
+        _backgroundMotion.value = on
+        prefs.edit().putBoolean(KEY_BACKGROUND_MOTION, on).apply()
     }
 
     private val _glassLiquid = MutableStateFlow(prefs.getBoolean(KEY_GLASS_LIQUID, false))
@@ -578,6 +648,30 @@ class Settings(context: Context) {
     }
 
     /**
+     * Simple Menu (2.7): an episode's choices as round buttons fanned round
+     * the finger, in place of a list. Off unless turned on.
+     */
+    private val _simpleMenu = MutableStateFlow(prefs.getBoolean(KEY_SIMPLE_MENU, false))
+    val simpleMenu: StateFlow<Boolean> = _simpleMenu.asStateFlow()
+
+    fun setSimpleMenu(on: Boolean) {
+        _simpleMenu.value = on
+        prefs.edit().putBoolean(KEY_SIMPLE_MENU, on).apply()
+    }
+
+    /**
+     * Simple Player: three big buttons under the title, and no volume line.
+     * The pull-up tab stays. In every look. Off unless turned on.
+     */
+    private val _simplePlayer = MutableStateFlow(prefs.getBoolean(KEY_SIMPLE_PLAYER, false))
+    val simplePlayer: StateFlow<Boolean> = _simplePlayer.asStateFlow()
+
+    fun setSimplePlayer(on: Boolean) {
+        _simplePlayer.value = on
+        prefs.edit().putBoolean(KEY_SIMPLE_PLAYER, on).apply()
+    }
+
+    /**
      * The player's cover across the top of the screen, fading into its own
      * blur (2.3: it can be a card instead, whole, on the blur). On unless
      * turned off.
@@ -614,6 +708,11 @@ class Settings(context: Context) {
     private companion object {
         const val KEY_THEME = "theme"
         const val KEY_LOOK = "look"
+        const val KEY_BACKGROUND = "background_"
+        const val KEY_WEATHER_SKY = "weather_sky"
+        const val KEY_WEATHER_REAL = "weather_real"
+        const val KEY_WEATHER_COLORING = "weather_coloring"
+        const val KEY_BACKGROUND_MOTION = "background_motion"
         const val KEY_GLASS_LIQUID = "glass_liquid"
         const val KEY_DYNAMIC = "dynamic_color"
         const val KEY_NEW_EPISODES = "new_episode_notifications"
@@ -650,6 +749,8 @@ class Settings(context: Context) {
         const val KEY_HIDE_PLAYED = "hide_played_latest"
         const val KEY_HIDE_PLAYED_SHOWS = "hide_played_shows"
         const val KEY_WAVE_LINE = "wave_line"
+        const val KEY_SIMPLE_PLAYER = "simple_player"
+        const val KEY_SIMPLE_MENU = "simple_menu"
         const val KEY_ONBOARDED = "onboarded"
         const val KEY_KEEP_PLAYING = "keep_playing_show"
         const val KEY_SHUFFLE_SHOW = "shuffle_show"

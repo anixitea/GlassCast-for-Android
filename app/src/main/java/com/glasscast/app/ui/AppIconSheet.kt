@@ -12,17 +12,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material3.Icon
+import com.glasscast.app.ui.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -69,22 +66,26 @@ fun appIconName(icon: AppIcon): String = when (icon) {
     AppIcon.ROSE -> tr("Rose")
     AppIcon.AMBER -> tr("Amber")
     AppIcon.MINT -> tr("Mint")
-    AppIcon.LIQUID_GLASS -> tr("Glass")
-    AppIcon.PRISM -> tr("Prism")
-    AppIcon.CLEAR -> tr("Clear Glass")
-    AppIcon.DARK -> tr("Dark")
+    AppIcon.LIQUID_GLASS -> tr("Material")
+    AppIcon.PRISM -> tr("Bloom")
+    AppIcon.CLEAR -> tr("Lilac")
+    AppIcon.DARK -> tr("Night")
+    AppIcon.OCEAN -> tr("Ocean")
+    AppIcon.EMBER -> tr("Ember")
+    AppIcon.EMERALD -> tr("Emerald")
+    AppIcon.GRAPHITE -> tr("Graphite")
 }
 
 private fun familyName(family: IconFamily): String = when (family) {
     IconFamily.ORIGINAL -> tr("Original")
     IconFamily.SEA_GLASS -> tr("Sea Glass")
-    IconFamily.LIQUID_GLASS -> tr("Glass")
+    IconFamily.LIQUID_GLASS -> tr("Material Glass")
 }
 
 /**
  * The icon as a launcher shows it: the middle 72 of its 108dp, in [shape]
- * (a circle, or Apple's rounded square in Liquid Glass; the launcher's own
- * mask decides on the home screen).
+ * (AppIconShape in the picker; the launcher's own mask decides on the home
+ * screen).
  */
 @Composable
 fun AppIconImage(icon: AppIcon, size: Dp, shape: Shape, modifier: Modifier = Modifier) {
@@ -107,10 +108,39 @@ fun AppIconImage(icon: AppIcon, size: Dp, shape: Shape, modifier: Modifier = Mod
     }
 }
 
-/** The shape icons are previewed in, for the current look. */
-@Composable
-fun appIconShape(): Shape =
-    if (com.glasscast.app.ui.liquid.LocalLiquid.current != null) RoundedCornerShape(23) else CircleShape
+/**
+ * The shape the icons are previewed in: a phone's rounded square, whose
+ * corners ease into its sides instead of starting where a circle's arc does.
+ */
+val AppIconShape: Shape = object : Shape {
+    override fun createOutline(
+        size: androidx.compose.ui.geometry.Size,
+        layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+        density: androidx.compose.ui.unit.Density
+    ): androidx.compose.ui.graphics.Outline {
+        val w = size.width
+        val h = size.height
+        val r = minOf(w, h) * 0.2237f
+        val path = androidx.compose.ui.graphics.Path()
+        // One corner, as points from it along its two sides, in radii.
+        fun corner(x: Float, y: Float, ax: Float, ay: Float, bx: Float, by: Float) {
+            // (ax, ay) is the way in along the first side, (bx, by) the way out along the second.
+            fun px(i: Float, o: Float) = x - ax * i * r + bx * o * r
+            fun py(i: Float, o: Float) = y - ay * i * r + by * o * r
+            path.lineTo(px(1.52866f, 0f), py(1.52866f, 0f))
+            path.cubicTo(px(1.08849f, 0f), py(1.08849f, 0f), px(0.86841f, 0f), py(0.86841f, 0f), px(0.63149f, 0.07491f), py(0.63149f, 0.07491f))
+            path.cubicTo(px(0.37282f, 0.16906f), py(0.37282f, 0.16906f), px(0.16906f, 0.37282f), py(0.16906f, 0.37282f), px(0.07491f, 0.63149f), py(0.07491f, 0.63149f))
+            path.cubicTo(px(0f, 0.86841f), py(0f, 0.86841f), px(0f, 1.08849f), py(0f, 1.08849f), px(0f, 1.52866f), py(0f, 1.52866f))
+        }
+        path.moveTo(w / 2f, 0f)
+        corner(w, 0f, 1f, 0f, 0f, 1f)
+        corner(w, h, 0f, 1f, -1f, 0f)
+        corner(0f, h, -1f, 0f, 0f, -1f)
+        corner(0f, 0f, 0f, -1f, 1f, 0f)
+        path.close()
+        return androidx.compose.ui.graphics.Outline.Generic(path)
+    }
+}
 
 /**
  * Settings > Appearance > App icon: the row, with the icon that's on, and
@@ -126,7 +156,6 @@ internal fun AppIconRow() {
     LaunchedEffect(Unit) {
         current = withContext(Dispatchers.IO) { AppIcons.current(context.applicationContext) }
     }
-    val liquid = com.glasscast.app.ui.liquid.LocalLiquid.current
     val shown = current ?: AppIcon.ORIGINAL
     Row(
         Modifier
@@ -135,13 +164,13 @@ internal fun AppIconRow() {
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        AppIconImage(shown, size = if (liquid != null) 30.dp else 32.dp, shape = appIconShape())
+        // Round here, among the round badges of the rows beside it.
+        AppIconImage(shown, size = 32.dp, shape = CircleShape)
         Spacer(Modifier.width(14.dp))
         Text(
-            text = tr("App icon"),
-            style = if (liquid != null) MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 22.sp)
-            else MaterialTheme.typography.titleSmall,
-            fontWeight = if (liquid != null) FontWeight.Normal else FontWeight.Medium,
+            text = tr("App Icon"),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Medium,
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -150,8 +179,7 @@ internal fun AppIconRow() {
         Spacer(Modifier.width(10.dp))
         Text(
             text = appIconName(shown),
-            style = if (liquid != null) MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 22.sp)
-            else MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1
         )
@@ -174,9 +202,7 @@ internal fun AppIconRow() {
 }
 
 /**
- * The icons, in the three families. A grid of icons in the Original look and
- * Sea Glass, the chosen one ringed in the accent; Apple's list in Liquid
- * Glass, a check beside the chosen one.
+ * The icons, in the three families: a grid, the chosen one ringed in the accent.
  */
 @Composable
 fun AppIconSheet(current: AppIcon, onPick: (AppIcon) -> Unit, onDismiss: () -> Unit) {
@@ -188,141 +214,79 @@ fun AppIconSheet(current: AppIcon, onPick: (AppIcon) -> Unit, onDismiss: () -> U
         if (icon != current) haptics.play(Haptic.Select)
         onPick(icon)
     }
-    GlassSheet(onDismiss = onDismiss) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp)
-                .navigationBarsPadding()
-                .padding(bottom = 16.dp)
-        ) {
-            Text(
-                text = tr("App icon"),
-                style = if (liquid != null) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier
-                    .then(if (liquid != null) Modifier.align(Alignment.CenterHorizontally) else Modifier.padding(start = 4.dp))
-                    .padding(top = 4.dp, bottom = 8.dp)
-            )
+    SheetPanel(onDismiss = onDismiss, title = tr("App Icon"), tall = true) { _, _ ->
+        Column(Modifier.fillMaxWidth()) {
             IconFamily.entries.forEach { family ->
                 val icons = AppIcon.entries.filter { it.family == family }
-                Text(
-                    text = familyName(family).uppercase(),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = liquid?.secondary ?: MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = if (liquid != null) 16.dp else 8.dp, top = 18.dp, bottom = 8.dp)
+                Caption(
+                    familyName(family),
+                    Modifier.padding(start = 14.dp, top = if (family.ordinal == 0) 2.dp else 16.dp, bottom = 8.dp)
                 )
-                if (liquid != null) {
-                    Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(26.dp))
-                            .background(liquid.card)
-                    ) {
-                        icons.forEachIndexed { index, icon ->
-                            val on = icon == current
-                            Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .clickable { pick(icon) }
-                                    .semantics {
-                                        role = Role.RadioButton
-                                        selected = on
-                                    }
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                AppIconImage(icon, 52.dp, RoundedCornerShape(23))
-                                Spacer(Modifier.width(14.dp))
-                                Text(
-                                    text = appIconName(icon),
-                                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 22.sp),
-                                    color = liquid.ink,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                if (on) {
-                                    Icon(Icons.Filled.Check, contentDescription = null, tint = liquid.accent, modifier = Modifier.size(22.dp))
-                                }
-                            }
-                            if (index < icons.lastIndex) {
-                                Box(
+                // Four to a row, in a card like Settings' groups.
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .then(if (sea != null) Modifier.border(0.75.dp, sea.hairline, RoundedCornerShape(24.dp)) else Modifier)
+                        .padding(vertical = 10.dp, horizontal = 6.dp)
+                ) {
+                    icons.chunked(4).forEach { row ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
+                            row.forEach { icon ->
+                                val on = icon == current
+                                Column(
                                     Modifier
-                                        .padding(start = 80.dp)
-                                        .fillMaxWidth()
-                                        .height(0.5.dp)
-                                        .background(liquid.separator)
-                                )
-                            }
-                        }
-                    }
-                } else {
-                    // Four to a row, in a card like Settings' groups.
-                    Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(24.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                            .then(if (sea != null) Modifier.border(0.75.dp, sea.hairline, RoundedCornerShape(24.dp)) else Modifier)
-                            .padding(vertical = 10.dp, horizontal = 6.dp)
-                    ) {
-                        icons.chunked(4).forEach { row ->
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
-                                row.forEach { icon ->
-                                    val on = icon == current
-                                    Column(
-                                        Modifier
-                                            .weight(1f)
-                                            .clip(RoundedCornerShape(16.dp))
-                                            .clickable { pick(icon) }
-                                            .semantics {
-                                                role = Role.RadioButton
-                                                selected = on
-                                            }
-                                            .padding(vertical = 8.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            if (on) {
-                                                Box(
-                                                    Modifier
-                                                        .size(68.dp)
-                                                        .border(2.5.dp, accent, CircleShape)
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .clickable { pick(icon) }
+                                        .semantics {
+                                            role = Role.RadioButton
+                                            selected = on
+                                        }
+                                        .padding(vertical = 8.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        if (on) {
+                                            Box(
+                                                Modifier
+                                                    .size(70.dp)
+                                                    .border(2.5.dp, accent, AppIconShape)
+                                            )
+                                        }
+                                        AppIconImage(icon, 58.dp, AppIconShape)
+                                        if (on) {
+                                            Box(
+                                                Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .size(20.dp)
+                                                    .clip(CircleShape)
+                                                    .background(accent),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    Icons.Filled.Check,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                                    modifier = Modifier.size(13.dp)
                                                 )
                                             }
-                                            AppIconImage(icon, 56.dp, CircleShape)
-                                            if (on) {
-                                                Box(
-                                                    Modifier
-                                                        .align(Alignment.TopEnd)
-                                                        .size(20.dp)
-                                                        .clip(CircleShape)
-                                                        .background(accent),
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    Icon(
-                                                        Icons.Filled.Check,
-                                                        contentDescription = null,
-                                                        tint = MaterialTheme.colorScheme.onPrimary,
-                                                        modifier = Modifier.size(13.dp)
-                                                    )
-                                                }
-                                            }
                                         }
-                                        Spacer(Modifier.height(8.dp))
-                                        Text(
-                                            text = appIconName(icon),
-                                            style = if (sea != null && on) com.glasscast.app.ui.seaglass.rowTitleStyle().copy(fontSize = 14.sp)
-                                            else MaterialTheme.typography.labelLarge,
-                                            fontWeight = if (sea == null && on) FontWeight.SemiBold else null,
-                                            color = if (on) accent else MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
                                     }
+                                    Spacer(Modifier.height(8.dp))
+                                    Text(
+                                        text = appIconName(icon),
+                                        style = if (sea != null && on) com.glasscast.app.ui.seaglass.rowTitleStyle().copy(fontSize = 14.sp)
+                                        else MaterialTheme.typography.labelLarge,
+                                        fontWeight = if (sea == null && on) FontWeight.SemiBold else null,
+                                        color = if (on) accent else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
-                                repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
                             }
+                            repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
                         }
                     }
                 }

@@ -42,8 +42,8 @@ android {
         applicationId = "com.glasscast.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 30
-        versionName = "2.6.5"
+        versionCode = 31
+        versionName = "2.7"
         // Trimmed of spaces and quotes: a value pasted in quotes would reach
         // Google with them, and Google says the client doesn't exist.
         manifestPlaceholders["tvClientId"] = localProperties.getProperty("glasscast.tvClientId", "").trim().trim('"', '\'').trim()

@@ -6,6 +6,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
@@ -240,7 +242,44 @@ fun GlassCastTheme(
         com.glasscast.app.data.ThemeMode.LIGHT -> false
         com.glasscast.app.data.ThemeMode.DARK -> true
     }
+    LookTheme(dark, showAccent, look, black) {
+        val ground = MaterialTheme.colorScheme.background
+        // Each look has its own bounce (Motion).
+        SideEffect {
+            com.glasscast.app.ui.Motion.bounce = when (look) {
+                com.glasscast.app.data.Look.LIQUID_GLASS -> 1f
+                com.glasscast.app.data.Look.ORIGINAL -> 0.55f
+                com.glasscast.app.data.Look.SEA_GLASS -> 0f
+            }
+        }
+        val view = LocalView.current
+        if (!view.isInEditMode) {
+            BarIconsFollow(dark)
+            SideEffect {
+                val window = (view.context as Activity).window
+                // The window behind the app is the page's ground (lesson: window
+                // colors equal grounds). The resources hold the Original look's,
+                // for the launch screen; Sea Glass repaints it once it's running.
+                window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(ground.toArgb()))
+            }
+        }
+        content()
+    }
+}
 
+/**
+ * [look] itself, by day or at night: its colors in [showAccent], its type, its
+ * glass. Only that, and nothing outside what's in it, so there can be one
+ * inside another (Settings' little phones).
+ */
+@Composable
+internal fun LookTheme(
+    dark: Boolean,
+    showAccent: Color?,
+    look: com.glasscast.app.data.Look,
+    black: Boolean = false,
+    content: @Composable () -> Unit
+) {
     val base = when {
         !dark -> LightScheme
         black -> BlackScheme
@@ -279,11 +318,11 @@ fun GlassCastTheme(
     } else {
         null
     }
-    // Liquid Glass: Apple's grounds and labels, Inter, and the accent as it is
+    // Material Glass: Google Sans, and every color a tone of the accent
     // (GlassCast's purple, the cover's, or the one picked).
     val liquidTokens = if (look == com.glasscast.app.data.Look.LIQUID_GLASS) {
         val accent = tinted ?: if (dark) AccentPurple else AccentPurpleLight
-        androidx.compose.runtime.remember(dark, accent) { com.glasscast.app.ui.liquid.liquidTokens(dark, accent) }
+        androidx.compose.runtime.remember(dark, accent, black) { com.glasscast.app.ui.liquid.liquidTokens(dark, accent, black) }
     } else {
         null
     }
@@ -296,33 +335,18 @@ fun GlassCastTheme(
         else -> scheme
     }
 
-    val view = LocalView.current
-    if (!view.isInEditMode) {
-        SideEffect {
-            val window = (view.context as Activity).window
-            // Bars follow the in-app theme, not the system's.
-            WindowCompat.getInsetsController(window, view).apply {
-                isAppearanceLightStatusBars = !dark
-                isAppearanceLightNavigationBars = !dark
-            }
-            // The window behind the app is the page's ground (lesson: window
-            // colors equal grounds). The resources hold the Original look's,
-            // for the launch screen; Sea Glass repaints it once it's running.
-            window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(finalScheme.background.toArgb()))
-        }
-    }
-
+    if (seaTokens != null) SeaFaces.ready(androidx.compose.ui.platform.LocalContext.current)
     CompositionLocalProvider(
         LocalIsDark provides dark,
-        LocalBrandAccent provides (if (seaTokens != null) finalScheme.primary else tinted ?: if (dark) AccentPurple else AccentPurpleLight),
+        LocalBrandAccent provides (if (seaTokens != null || liquidTokens != null) finalScheme.primary else tinted ?: if (dark) AccentPurple else AccentPurpleLight),
         com.glasscast.app.ui.seaglass.LocalSea provides seaTokens,
         com.glasscast.app.ui.liquid.LocalLiquid provides liquidTokens
     ) {
-        MaterialTheme(
+        com.glasscast.app.ui.FeltTheme(
             colorScheme = finalScheme,
             typography = when {
                 seaTokens != null -> SeaType
-                liquidTokens != null -> LiquidType
+                liquidTokens != null -> MaterialGlassType
                 else -> GlassType
             },
             content = content
@@ -330,5 +354,64 @@ fun GlassCastTheme(
     }
 }
 
+
+/**
+ * The look that's on, in [accent] instead of the playing cover's color or the
+ * one picked: for a part of the app that has a color of its own (the welcome
+ * tour's purple). Ground, cards, glass and all, not just the buttons.
+ */
+@Composable
+internal fun InAccent(accent: Color, content: @Composable () -> Unit) {
+    val dark = LocalIsDark.current
+    val black = dark && MaterialTheme.colorScheme.background == Color.Black
+    val sea = if (com.glasscast.app.ui.seaglass.LocalSea.current == null) null
+    else androidx.compose.runtime.remember(dark, accent, black) { com.glasscast.app.ui.seaglass.seaTokens(dark, accent, black) }
+    val glass = if (com.glasscast.app.ui.liquid.LocalLiquid.current == null) null
+    else androidx.compose.runtime.remember(dark, accent, black) { com.glasscast.app.ui.liquid.liquidTokens(dark, accent, black) }
+    val scheme = when {
+        sea != null -> seaScheme(sea, accent = if (dark) sea.brand.edge else sea.brand.ink)
+        glass != null -> com.glasscast.app.ui.liquid.liquidScheme(glass)
+        else -> MaterialTheme.colorScheme.copy(
+            primary = accent,
+            secondary = accent,
+            tertiary = accent,
+            surfaceTint = accent,
+            onPrimary = if (accent.luminanceOf() > 0.62f) Color(0xFF101014) else Color.White
+        )
+    }
+    CompositionLocalProvider(
+        LocalBrandAccent provides scheme.primary,
+        com.glasscast.app.ui.seaglass.LocalSea provides sea,
+        com.glasscast.app.ui.liquid.LocalLiquid provides glass
+    ) {
+        com.glasscast.app.ui.FeltTheme(colorScheme = scheme, content = content)
+    }
+}
+
+/**
+ * What the system bars' icons should be over something that covers the page
+ * (the player): dark or not, or null for the page's own. It's asked for here
+ * rather than set on the window: the theme sets it too, every time a cover's
+ * color changes it, and the player lost its icons whenever the next episode
+ * did.
+ */
+internal object BarIcons {
+    var status by androidx.compose.runtime.mutableStateOf<Boolean?>(null)
+    var foot by androidx.compose.runtime.mutableStateOf<Boolean?>(null)
+}
+
+/** Bars follow the in-app theme, not the system's, or what's over the page. */
+@Composable
+private fun BarIconsFollow(dark: Boolean) {
+    val view = LocalView.current
+    val status = BarIcons.status ?: !dark
+    val foot = BarIcons.foot ?: !dark
+    SideEffect {
+        WindowCompat.getInsetsController((view.context as Activity).window, view).apply {
+            isAppearanceLightStatusBars = status
+            isAppearanceLightNavigationBars = foot
+        }
+    }
+}
 
 private fun Color.luminanceOf(): Float = 0.2126f * red + 0.7152f * green + 0.0722f * blue

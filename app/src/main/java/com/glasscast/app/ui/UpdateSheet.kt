@@ -36,8 +36,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.automirrored.outlined.Notes
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
-import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
+import com.glasscast.app.ui.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -89,8 +88,7 @@ fun UpdateBanner(
                 .padding(horizontal = 16.dp)
                 .then(if (anchor != null) Modifier.menuAnchor(anchor, 24.dp) else Modifier)
                 .shadow(14.dp, shape, clip = false)
-                .clip(shape)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .buttonGlass(MaterialTheme.colorScheme.surfaceContainerHigh, shape, corner = 24.dp)
                 .clickable(onClick = onOpen)
                 .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -98,14 +96,13 @@ fun UpdateBanner(
             Box(
                 Modifier
                     .size(34.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
+                    .buttonGlass(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f), CircleShape, ButtonGlass.Filled),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     Icons.Filled.SystemUpdate,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
+                    tint = buttonInk(MaterialTheme.colorScheme.primary, ButtonGlass.Filled),
                     modifier = Modifier.size(18.dp)
                 )
             }
@@ -224,15 +221,7 @@ fun UpdateTray(updater: AppUpdater, expanded: Boolean, anchor: MenuAnchor?, onDi
                 is UpdateState.Checking -> StatusLine(tr("Checking GitHub…"), c)
                 is UpdateState.UpToDate -> StatusLine(tr("You're on the latest version."), c)
                 is UpdateState.Downloading -> {
-                    LinearProgressIndicator(
-                        progress = { s.progress },
-                        color = c.accent,
-                        trackColor = c.tile,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(6.dp)
-                            .clip(CircleShape)
-                    )
+                    WorkLine({ s.progress }, color = c.accent)
                     Spacer(Modifier.height(10.dp))
                     StatusLine(tr("Downloading… {0}%", (s.progress * 100).toInt()), c)
                 }

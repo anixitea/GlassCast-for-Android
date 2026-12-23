@@ -22,7 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
+import com.glasscast.app.ui.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,7 +30,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -38,6 +37,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.glasscast.app.ui.theme.LocalIsDark
 import dev.chrisbanes.haze.HazeProgressive
+import dev.chrisbanes.haze.ExperimentalHazeApi
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeInputScale
 import dev.chrisbanes.haze.hazeEffect
@@ -83,74 +85,56 @@ fun Modifier.glassPanel(
 }
 
 /**
- * The blur ramp under the status bar.
- *
- * A uniform pane of glass across the top is a rectangle laid on the page, and
- * its bottom edge is a line — the same kind of line the artwork wash spends its
- * whole gradient avoiding. Fading the blur out instead gives the title and the
- * back arrow something to be legible against and leaves the artwork
- * uninterrupted.
- *
- * The ramp stops short of full blur at its peak on purpose: a blur has nothing
- * to sample past the top of its own layer, so pushed all the way it turns into
- * a band of flat material color — exactly the artifact it was added to remove.
+ * What the blur at the top of a page looks at ([TopGlassFade]): this goes on
+ * the page's list as its hazeSource, and to the strip. The strip used to be
+ * given the app's own source, which holds the whole page and the strip with
+ * it. A blur can't look at something it's part of, so it never drew a thing.
  */
-@OptIn(ExperimentalHazeMaterialsApi::class)
+@Composable
+internal fun rememberPageHaze(): HazeState = remember { HazeState() }.also {
+    com.glasscast.app.ui.scenery.ReachScenery(it)
+    com.glasscast.app.ui.seaglass.ReachSeaLight(it)
+}
+
+/**
+ * The blur at the top of a page, once something has scrolled up under the
+ * clock: slight, strongest at the screen's edge and gone just below the bar,
+ * the way the page softens under the tab bar.
+ *
+ * It's only a blur. It used to come with a wash of the page's own color, for
+ * titles that stood there bare, and that read as fog over whatever cover was
+ * going by. The titles are in pills now ([TitlePill]) and need none.
+ */
+@OptIn(ExperimentalHazeApi::class)
 @Composable
 fun TopGlassFade(
+    /** The page's own, from [rememberPageHaze]. */
     hazeState: HazeState,
     pageColor: Color,
     modifier: Modifier = Modifier,
-    /** False while the page is at its top — see below. */
+    /** False while the page is at its top: there's nothing up there but its own still header. */
     active: Boolean = true
 ) {
-    val statusInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-
-    // Only while there's something scrolled under it: at the top of a page
-    // the strip would blur the page's own still header, which reads the same
-    // unblurred — so it costs nothing until you scroll.
     if (!active) return
-    // Sea Glass and Liquid Glass: the page also fades back into its ground
-    // under the status bar, so titles scrolling up don't run crisp under the
-    // clock (and Liquid Glass's bar title, which has no pill, stays readable).
-    val sea = com.glasscast.app.ui.seaglass.LocalSea.current != null ||
-        com.glasscast.app.ui.liquid.LocalLiquid.current != null
+    val statusInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val style = remember(pageColor) {
+        HazeStyle(backgroundColor = pageColor, tint = HazeTint(pageColor.copy(alpha = 0.10f)), blurRadius = 10.dp, noiseFactor = 0f)
+    }
     Box(
         modifier
             .fillMaxWidth()
-            .height(statusInset + 52.dp + 96.dp)
-            .hazeEffect(state = hazeState, style = HazeMaterials.ultraThin(pageColor)) {
-                progressive = HazeProgressive.verticalGradient(
-                    startIntensity = 0.72f,
-                    endIntensity = 0f
-                )
+            .height(statusInset + 76.dp)
+            .hazeEffect(state = hazeState, style = style) {
+                progressive = HazeProgressive.verticalGradient(startIntensity = 1f, endIntensity = 0f)
+                // Whatever sits inside a source only looks at sources below that
+                // one unless told otherwise, and every page is inside the app's.
+                canDrawArea = { true }
                 // Blur a scaled-down copy. Haze's own benchmarks put the saving
-                // at 5-20% of its cost — small, but free, and the result is
+                // at 5-20% of its cost: small, but free, and the result is
                 // indistinguishable under a blur this soft.
                 inputScale = HazeInputScale.Auto
-                noiseFactor = 0f
             }
-    ) {
-        // Sea Glass: the page fades back into paper under the status bar, so
-        // titles scrolling up don't run crisp under the clock.
-        if (sea) {
-            // Frosted Glass reaches lower and holds more: its bar title has
-            // no pill, and the page's own type ran under it.
-            val liquid = com.glasscast.app.ui.liquid.LocalLiquid.current != null
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(statusInset + if (liquid) 88.dp else 72.dp)
-                    .background(
-                        Brush.verticalGradient(
-                            0f to pageColor.copy(alpha = if (liquid) 0.98f else 0.96f),
-                            (if (liquid) 0.62f else 0.5f) to pageColor.copy(alpha = if (liquid) 0.93f else 0.82f),
-                            1f to pageColor.copy(alpha = 0f)
-                        )
-                    )
-            )
-        }
-    }
+    )
 }
 
 /**

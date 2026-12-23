@@ -1,13 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Android 12 and later: the same as backup_rules.xml for cloud backup. A
      phone-to-phone transfer brings transcripts along, but still not the
-     API keys, whose encryption key stays on the old phone. -->
+     API keys, whose encryption key stays on the old phone, or the place the
+     weather is for. -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="glasscast_secrets.xml" />
+        <exclude domain="sharedpref" path="glasscast_weather.xml" />
         <exclude domain="file" path="transcripts/" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="glasscast_secrets.xml" />
+        <exclude domain="sharedpref" path="glasscast_weather.xml" />
     </device-transfer>
 </data-extraction-rules>

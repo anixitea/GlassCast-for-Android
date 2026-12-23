@@ -72,6 +72,9 @@ class GlassCastApp : Application() {
     /** Transcripts (2.5): the feed's own, kept ones, and ones made with the listener's key. */
     val transcripts by lazy { com.glasscast.app.data.Transcripts(this) }
 
+    /** The weather, for the background that follows it (2.7). Asks for nothing until that's the one on. */
+    val weather by lazy { com.glasscast.app.data.WeatherStore(this, settings) }
+
     /** Backups: the document, files, restoring (data/Backup.kt). */
     val backup by lazy { com.glasscast.app.data.BackupManager(this) }
 
@@ -180,6 +183,7 @@ class GlassCastApp : Application() {
 
         background.launch {
             CrashLog.load(this@GlassCastApp)
+            com.glasscast.app.ui.Haptics.warm(this@GlassCastApp)
             // (Re)scheduled on every launch, which is idempotent and survives
             // app updates. Off the main thread: WorkManager opens its database.
             com.glasscast.app.background.BackgroundRefresh.apply(

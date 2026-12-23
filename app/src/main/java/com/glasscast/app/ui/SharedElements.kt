@@ -26,6 +26,15 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.graphics.graphicsLayer
+import kotlin.math.roundToInt
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.layout
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.getValue
 
 /**
  * Shared-element plumbing.
@@ -213,6 +222,8 @@ internal object MiniArtShape {
      * is exactly its own shape the moment it starts moving. 0: not set.
      */
     @JvmField var bigSide: Float = 0f
+    /** Material Glass: the bubble is the seven-sided cookie (cookie7Radius). */
+    @JvmField var seven: Boolean = false
     /** Sea Glass: the bubble is a pebble (seaBubbleOutline), at this turn. */
     @JvmField var sea: Boolean = false
     @JvmField var seaTurn: Float = 0f
@@ -233,6 +244,62 @@ internal object MiniHome {
     var corner: Float = 0f
     var color: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified
     var solid: Boolean = true
+    /** Material Glass's own: the tones of what's written on it, for the player to land wearing the same. */
+    var tones: com.glasscast.app.ui.liquid.GlassTones? = null
+}
+
+/**
+ * The playing show's cover while the player turns into the show's page, or
+ * the page back into the player (openPlayingShow in GlassCastRoot). They have
+ * the same cover, but not quite in the same place or at the same size, so
+ * while one fades into the other both of them have it at the same point of
+ * the way between: there's one cover to be seen, moving.
+ */
+internal object CoverBetween {
+    /** Whether one's turning into the other now. Neither moves its cover otherwise. */
+    var on by mutableStateOf(false)
+    /** 0 where the player has it, 1 where the page does. Read while laying out. */
+    val at = mutableFloatStateOf(0f)
+    /** Where each of them has it, on the screen, and how round the page's corners are. */
+    var player: Rect? = null
+    var page: Rect? = null
+    var corner: Float = 0f
+
+    fun begin(from: Float) {
+        // (Whichever is there has said where. The other one will, as it's laid out.)
+        if (from < 0.5f) page = null else player = null
+        at.floatValue = from
+        on = true
+    }
+
+    /** Where it is now, or null if there's nowhere for it to be going. */
+    fun now(): Rect? {
+        if (!on) return null
+        val a = player ?: return null
+        val b = page ?: return null
+        val t = at.floatValue
+        fun m(x: Float, y: Float) = x + (y - x) * t
+        return Rect(m(a.left, b.left), m(a.top, b.top), m(a.right, b.right), m(a.bottom, b.bottom))
+    }
+}
+
+/** A show page's cover, [side] across, for [CoverBetween] to move while the player's turning into the page. */
+internal fun Modifier.betweenPlayer(side: androidx.compose.ui.unit.Dp, corner: androidx.compose.ui.unit.Dp): Modifier = layout { measurable, _ ->
+    val s = side.roundToPx()
+    val size = CoverBetween.player?.takeIf { CoverBetween.on }?.let { a ->
+        val t = CoverBetween.at.floatValue
+        IntSize((a.width + (s - a.width) * t).roundToInt().coerceAtLeast(1), (a.height + (s - a.height) * t).roundToInt().coerceAtLeast(1))
+    } ?: IntSize(s, s)
+    val placeable = measurable.measure(Constraints.fixed(size.width, size.height))
+    layout(s, s) {
+        val own = coordinates?.takeIf { it.isAttached }?.positionInRoot()
+        if (own != null) {
+            CoverBetween.page = Rect(own, Size(s.toFloat(), s.toFloat()))
+            CoverBetween.corner = corner.toPx()
+        }
+        val now = if (own == null) null else CoverBetween.now()
+        if (now == null) placeable.place(0, 0) else placeable.place((now.left - own!!.x).roundToInt(), (now.top - own.y).roundToInt())
+    }
 }
 
 /**
@@ -304,7 +371,11 @@ private fun bubbleFlightPath(size: Size, t: Float, corner: Float): Path {
         val se = if (rounded) roundedRectRadius(c, s, a, b, cornerNow)
         else a * b / ((b * c).pow(n) + (a * s).pow(n)).pow(1.0 / n)
         // As cookiePath: shrunk by the depth so the crests land on the edge.
-        val r = se * (1.0 + depth * cos(CookieLobes * (theta + MiniArtShape.rotation))) / (1.0 + depth)
+        val r = if (MiniArtShape.seven) {
+            se * (1.0 + (cookie7Radius(theta + PI / 2 + MiniArtShape.rotation, 7.0 / 31.0) / (24.0 / 31.0) - 1.0) * g * g * (3f - 2f * g))
+        } else {
+            se * (1.0 + depth * cos(CookieLobes * (theta + MiniArtShape.rotation))) / (1.0 + depth)
+        }
         val x = (a + r * cos(theta)).toFloat()
         val y = (b + r * sin(theta)).toFloat()
         if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)

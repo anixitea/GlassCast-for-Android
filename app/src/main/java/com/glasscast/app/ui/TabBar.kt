@@ -46,7 +46,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
+import com.glasscast.app.ui.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -81,7 +81,15 @@ val BarContentLight = Color(0xFFF4F3F7)
  * its tab and back, and since every tab's width follows the pill, the whole
  * row of icons and the label shook side to side as it settled.
  */
-private fun <T> barSpring() = spring<T>(dampingRatio = 0.86f, stiffness = 460f)
+private fun <T> barSpring() = if (Motion.lively) spring<T>(dampingRatio = 0.84f, stiffness = 420f) else spring<T>(dampingRatio = 0.86f, stiffness = 460f)
+
+/**
+ * Material Glass: how much longer the pill gets while it's on its way, by its
+ * speed, in dp. The play is in the pill stretching as it runs, rather than in
+ * it running past the tab and back.
+ */
+private fun pillStretch(tabsPerSecond: Float): Float =
+    if (!Motion.lively) 0f else (kotlin.math.abs(tabsPerSecond) * 1.7f).coerceAtMost(26f)
 
 /** Inside a tab: from its edge to the icon, and from the icon to the label. */
 private val TabPad = 10.dp
@@ -285,7 +293,6 @@ internal fun TabStrip(
                 TabItem(
                     tab = tab,
                     selected = selected,
-                    lit = if (dragging) index == hovered else selected,
                     // How much of the selected tab's label is showing:
                     // the same number that gives it its extra width
                     // (below), so the label and the room for it grow and
@@ -297,12 +304,15 @@ internal fun TabStrip(
                             (1f - kotlin.math.abs(pill.value - index)).coerceAtLeast(0f)).coerceIn(0f, 1f)
                     },
                     room = { labelRoom.getOrElse(index) { 0 } },
-                    content = if (if (dragging) index == hovered else selected) selectedInk else ink,
+                    ink = ink,
+                    litInk = selectedInk,
+                    under = { (1f - kotlin.math.abs(pill.value - index)).coerceIn(0f, 1f) },
                     restAlpha = restAlpha,
                     enabled = enabled,
                     modifier = Modifier,
                     onClick = {
-                        if (!selected) haptics.play(Haptic.Select)
+                        // The one you're on goes back to its top.
+                        haptics.play(if (selected) Haptic.Tap else Haptic.Select)
                         onTabSelected(index)
                     }
                 )
@@ -358,8 +368,10 @@ internal fun TabStrip(
             }
             .drawBehind {
                 val last = (tabs.size - 1).coerceAtLeast(0)
-                // Held, the pill may be pulled a little past the ends.
-                val p = pill.value.coerceIn(-0.5f, last + 0.5f)
+                // Held, the pill may be pulled a little past the ends. Let go,
+                // it stays inside the bar, which cut it off out there.
+                val past = if (dragging || lift.value > 0.05f || !Motion.lively) 0.5f else 0.03f
+                val p = pill.value.coerceIn(-past, last + past)
                 val i = p.toInt().coerceIn(0, last)
                 val j = (i + 1).coerceAtMost(last)
                 val f = p - i
@@ -369,8 +381,16 @@ internal fun TabStrip(
                 val w = if (p < 0f || p > last) slots[(if (p < 0f) 0 else last) * 2 + 1]
                 else slots[i * 2 + 1] + (slots[j * 2 + 1] - slots[i * 2 + 1]) * f
                 val l = lift.value
-                if (l == 0f) {
+                val stretch = if (dragging) 0f else pillStretch(pill.velocity) * density
+                if (l == 0f && stretch < 1f) {
                     drawPill(x, w)
+                } else if (l == 0f) {
+                    // Its back edge trails; its front never leaves the bar.
+                    val from = if (pill.velocity > 0f) (x - stretch).coerceAtLeast(0f) else x
+                    val to = if (pill.velocity > 0f) x + w else (x + w + stretch).coerceAtMost(size.width)
+                    scale(scaleX = 1f, scaleY = 1f - 0.10f * (stretch / (26f * density)), pivot = Offset(from, size.height / 2f)) {
+                        drawPill(from.coerceAtLeast(0f), (to - from).coerceAtMost(size.width - from))
+                    }
                 } else {
                     // Lifted: a touch wider and taller than the bar's row,
                     // a little brighter, in whatever the look's pill is made of.
@@ -458,11 +478,12 @@ internal fun TabStrip(
 private fun TabItem(
     tab: GlassTab,
     selected: Boolean,
-    /** Under the pill: the chosen tab, or the one a dragging finger is over. */
-    lit: Boolean = selected,
     reveal: () -> Float,
     room: () -> Int,
-    content: () -> Color,
+    ink: () -> Color,
+    litInk: () -> Color,
+    /** How much of the pill is under it. Read while drawing. */
+    under: () -> Float,
     modifier: Modifier,
     /** How strong the tab is when it isn't the chosen one. */
     restAlpha: Float = 0.66f,
@@ -479,8 +500,8 @@ private fun TabItem(
         label = "tabPress"
     )
     // Read here, so a fade recomposes the tab, not the bar.
-    val ink = content()
-    val tint = if (lit) ink else ink.copy(alpha = restAlpha)
+    val rest = ink().copy(alpha = ink().alpha * restAlpha)
+    val chosen = litInk()
 
     val policy = remember(reveal, room) {
         object : MeasurePolicy {
@@ -515,16 +536,27 @@ private fun TabItem(
 
     Layout(
         content = {
-            Icon(
-                imageVector = tab.icon,
-                contentDescription = tab.label,
-                tint = tint,
-                modifier = Modifier.size(22.dp)
-            )
+            // Drawn in both inks, each as far as the pill is or isn't under it:
+            // it took the pill's ink the moment it was tapped, and on a pale
+            // bar was white on white until the pill got there.
+            Box {
+                Icon(
+                    imageVector = tab.icon,
+                    contentDescription = tab.label,
+                    tint = rest,
+                    modifier = Modifier.size(22.dp).graphicsLayer { alpha = 1f - under() }
+                )
+                Icon(
+                    imageVector = tab.icon,
+                    contentDescription = null,
+                    tint = chosen,
+                    modifier = Modifier.size(22.dp).graphicsLayer { alpha = under() }
+                )
+            }
             Text(
                 text = tab.label,
                 style = MaterialTheme.typography.titleSmall,
-                color = tint,
+                color = chosen,
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis,

@@ -1,5 +1,254 @@
 # GlassCast — developer notes
 
+## 2.7
+
+Version 2.7 (versionCode 31). Glass is now Material Glass, and there can be a
+picture behind the pages.
+
+- *Material Glass replaces Glass* (`ui/liquid`): Material 3's flat colors and
+  shapes, with glass only where something floats over something else. That's
+  the whole rule. The bars, the menus, the player's panel and the small title
+  at the top of a page are glass: see-through, blurred, the page bent at
+  their edges, a thin light on two opposite edges. A menu's choices and the
+  player's own buttons have an even light instead (`LiquidMaterial.calm`).
+  `Look.LIQUID_GLASS` keeps its name so nobody's setting is lost.
+- *What's in a page is a piece of one color* (`PageGlass.kt`, `tonePiece`). A
+  card is that and nothing else. A button, a field or a switch has a little
+  light on it, all of it inside its own edge: by day soft and from up and to
+  the left, thinning out on the way round, over a dusting of shadow; by night
+  an even glow the whole way round, and no shadow. That's three rounds of
+  looking at it. Rings of light and shadow showed as lines on a sharp screen.
+  A light on two opposite corners made every button look slanted. Shadow is
+  what made it look cheap by day: it's down to where it's only just there. So
+  no line round anything, nothing raised, no blurred edge, and no light on
+  two sides. `quiet`, `clear`, `pale`, `tray` and `filled` are what a piece is
+  filled with, by what it's standing on.
+- *One shader for a group of pieces* (`Melt.kt`): up to sixteen rounded boxes
+  in one distance field, so pieces run together and come apart like drops.
+  It lays the page's ground down first, then what's behind the page if
+  there's a picture, then the page. `ground` tells it what a bare page looks
+  like: the light only shows where something other than that is under the
+  glass. Android 13 and up; below it each piece is a flat pane, nearly solid.
+- *Glass can't be in what it bends* (`LiquidBackdrop`, `rememberPageBackdrop`):
+  the bars take the whole page, and a page's own floating buttons take its
+  list, which they're drawn beside and not in.
+- *Colors* (`MaterialTones.kt`): `glassTones` for the app, `coverTones` for a
+  show's page and the player. A show's page has two: the page is the color
+  the cover ends in, and the cards and buttons are its accent.
+  `GlassTones.cardOf` is a row's card in its own show's color, for lists
+  that run across shows. The picker in Artwork.kt is as it was.
+- *Frosted and Liquid* (`GlassFinish`): color 50%, 5 dp of blur; color 42%,
+  0.5 dp. The bend is 35 in both. The menus blur a little more than the bars
+  (`menuBlur`), and a tray more than that (`trayBlur`).
+- *Menus out of their own button* (`MeltMenu.kt`): the button turns into an ×
+  and the choices drop out of it, three or four lines at the most, two short
+  ones to a line. A line whose words don't fit in halves shares its width by
+  need, and where a language's words are too long for that the same choices
+  are packed again in the same order (`packed`). They're the bars' glass: dark
+  over a light page, pale over a dark one. Held, the finger can slide to a
+  choice and let go. Something held low on the page is lifted from the page's
+  own layer (`LocalPageItself`) and not from the copy of the window, which has
+  the bars lying across it.
+- *Simple Menu* (`FanMenu.kt`, `MenuContent.fan`, `Settings.simpleMenu`): an
+  episode's choices as round buttons round the finger, in every look, off
+  unless it's turned on. `fanSpots` finds an arc that's all on the screen and
+  closes up, or stands further out, where the arc is cut short.
+  - In Material Glass the buttons run out of the finger like drops, and let go
+    of each other one after another (`Parting.kt`). With only the group's melt
+    to turn down, every neck went from 20 dp to nothing in the same two
+    frames, which looked like dropped frames at any speed. Now each pair has a
+    thread between them (`MeltScope.thread`) that thins on its own clock,
+    parts, and draws back into both.
+  - In Original they're `roundTones`: the cover's hue with more of its color
+    than the card they stand on, and well off its lightness. In the tray's own
+    button color they were the card's color over again. A gray cover has no
+    hue to give more of, so there it's the app's accent.
+- *What's held is cut out of the page* (`TrayWindow`, `Modifier.menuAnchor`):
+  the lifted card is a copy of the page, cut to the corners the card has where
+  it is. In a group that's `groupedRow`'s business: give it the anchor. Cut to
+  less than that, the page shows in the corners.
+- *Simple Player* (`Settings.simplePlayer`): three big buttons under the title
+  and no volume line. In every look.
+- *Panels* (`Panels.kt`, `SheetPanel`): what used to be a sheet of its own (Add
+  by RSS, a transcription key, gPodder, OPML, Custom Color, App Icon, Heard
+  before, Are you sure, Play on, folder names) opens as one kind of panel,
+  from whatever was tapped (`noteTouches` keeps where that was). One that's
+  typed in opens at the top, clear of the keyboard.
+- *History* (`HistoryPage.kt`, `Listening.kt`) is a page, opened out of its
+  button. What you've listened to is tubes that fill up with the colors of the
+  shows it was, by the week, month or year. Pick a day and the shows and the
+  episodes under it are that day's. Each look draws the tubes in its own way.
+- *Up from the mini player* (`PlayerLift.kt`): the mini player or the bubble
+  pulled up is the player pulled down, the other way round. The page has the
+  finger (`liftsPlayer`), because what it landed on is gone a moment later,
+  and takes it only once it's going up, so taps are still taps. The card
+  starts on the mini player and catches up with the finger in 130 ms: by the
+  time the player's there to be drawn the finger has moved on.
+- *Down to the bubble* (`Minimize`): in Material Glass the whole player is the
+  picture that shrinks into the bubble, words and all, with the finger, and
+  not only once it's let go. The bubble gives a little as it catches it
+  (`BUBBLE_CATCH_MS`). The bubble and the mini player turn into each other in
+  the time Original's do.
+- *From the player to its show* (`openPlayingShow`, `CoverBetween`): the page
+  changes behind the player with nothing to be seen, then the player fades
+  over it while the one cover goes from its place in the player to its place
+  on the page. Back brings the player back (`underPlayer`). Three things drew
+  that cover at once before, and the bars came up over the player.
+- *Up Next slides in* (`PlayerPanel.kt`, `FlowStaggerMs`): one card after
+  another as the panel comes up, and only the ones on the screen.
+- *Library search in place* (`LibrarySearch.kt`): the field you tap goes up to
+  the top of the page and the library thins out to what matches. The sheet is
+  gone.
+- *Swipes* (`EpisodeSwipes.kt`): left downloads, right marks it played. What a
+  swipe does isn't in the row's menu as well.
+- *A show's page*: pulling down checks for new episodes, the bell in the info
+  panel is its notifications, and Unsubscribe is asked out of the check.
+- *Page tops* (`PageTop.kt`, `TitlePill`): every page's title scrolls away and
+  comes back small in a glass pill, over a blur that's only a blur. A tab
+  tapped again goes back to the top (`OnTabAgain`).
+- *Waves* (`WorkLine.kt`, `Spinner`): progress and loading are the player's
+  own wavy line. A transcript being made is a shape that fills
+  (`ShapeLoader.kt`).
+- *Glyphs* (`MaterialGlyphs.kt`): Material Symbols, rounded and filled, behind
+  the same `Icon`, in every look. GlassCast's own (shuffle, keep playing,
+  download, the tabs, Play next and Play later, the sort arrows, the bells)
+  aren't in it and aren't swapped. Nor are the drawings in `OwnGlyphs.kt`,
+  which stand in for some that were: Up Next is the pile of episodes (`UpNext`)
+  and Speed & sound is a pulse (`Pulse`), where the player's bar used to say
+  1×. They're drawn at sizes that look alike beside each other, not at one
+  size (`PlayerPanel.kt`).
+- *The panel's names* (`PanelName`): in the room its five buttons leave, in
+  smaller letters when a language needs that to show all of it.
+- *The row that's playing* (`livelier`): more of its own color, in Original.
+  It used to have some of the accent mixed in, and a teal row with a red
+  accent went gray.
+- *Little phones* (`LittlePhone.kt`): the tiles in Settings > Appearance are
+  the app, not a drawing of it: Library's own tiles, pills and bars at a
+  quarter of the size, in a theme of their own. They were a drawing, and fell
+  a version behind every time. The TV's are made the same way (`LittleTv.kt`).
+- *Sea Glass*: the pages have light on them (`SeaLight.kt`), pools of the
+  accent and two waters. Anything drawn behind a page has to be told to the
+  blur at the page's top too (`ReachSeaLight`, `ReachScenery`), or the page is
+  cut across where that starts. Korean has its serif: Android's font fallback
+  puts Noto Serif KR behind Newsreader and Figtree (`SeaFaces`, Android 10 and
+  up), 2,798 syllables and 851 hanja in 2 MB, which is all but a dozen in
+  sixty thousand titles.
+- *Springs that finish* (`Motion.FINE`, `Motion.fine`): Compose calls a spring
+  done at a hundredth of the way, and then puts it where it was going. On
+  something that moves the height of the screen that's 8 dp of nothing and
+  then a jump, which is what the pull-up did. Anything that covers a lot of
+  screen on one number from 0 to 1 needs `Motion.fine(...)`.
+  `animateFloatAsState` takes its own `visibilityThreshold`, and that one
+  wins over the spring's.
+- *The page draws back behind the player* (`behindPlayer`, `PlayerDepth`) as a
+  card, and comes forward as the player goes.
+- *One download to a cover* (`ImageStore`): the library and Discover asking for
+  the same cover at the same moment wrote it into the same half-finished file,
+  and what was left was a picture with a hole in it, for good. Now there's one
+  download however many ask (`gates`), into a file of its own, its length
+  checked against what the server said, and only then given the cover's name.
+  A cover saved by an older version is looked through once for the hole that
+  left (`holed`) and fetched again.
+- *Lists that follow the theme* (`FollowTheme.kt`): the app going dark while a
+  list was open could leave its rows light until it was scrolled. Compose 1.7
+  asks a lazy list inside a `LookaheadScope` for the wrong one of its two
+  passes. Every page is inside one, for the covers that fly. Put
+  `.followTheme()` on any new lazy list. Compose 1.8 has it fixed.
+- *Backgrounds* (`ui/scenery`, `Settings.background`): a picture behind every
+  page, chosen per look, in layers that slide as the tabs change.
+  - `Pen.kt` is what they're drawn with, `Scenes.kt` the twelve that aren't
+    skies (nine drawn, three of sea glass from `sea_*.webp`), `Skies.kt` the
+    skies, drawn and in pictures (`wx_*.webp`). A scene is a function of a
+    layer (0 to 2) and a `Stage`: always 891 units high, as wide as the screen
+    makes it, 40 to spare at each side. Keep the title's corner clear
+    (`Stage.free`, `Stage.low`).
+  - `Scenery.kt` paints each layer into a bitmap once, off the main thread, a
+    layer to a core, and then only moves it. What falls is drawn every frame,
+    at sixty a second at the most, in a layer of its own. Clouds drift at
+    eight. All of it stops under the player, in Battery Saver, with
+    animations off, and when Motion is off.
+  - A page has no ground of its own while there's one. Headings, covers and
+    the names under them stand on the picture with nothing behind them, and
+    their quieter words get a stronger ink there (`PictureInk`, round every
+    page). Only what's a card anyway has one: an episode, a folder, a group of
+    settings, a field. In Material Glass it's see-through over the picture,
+    blurred (`cardOnPicture`), from a small blurred copy of each layer made
+    when it was painted (`frost`), so a card costs a few draws and no blur. It
+    moves with the picture, and lightning shows through it. In the other two
+    looks it's solid, and a row that's plain on the page without a picture
+    (Continue Listening, Search's) gets the card Latest's rows have
+    (`lineCard`). Settings' groups let less through (`solid`), and by day over
+    a sky they're paler too: they were nearly the sky's own blue, so making
+    them firmer alone didn't show.
+  - Don't paint a page's color into a gap. Settings' groups are drawn in a
+    layer of their own and the gaps between their rows are cut out of it
+    (`GroupDivider`), or the group is a block again.
+  - Show pages have their own ground and no picture. `LocalScenery` is null
+    there, and in the menus' windows.
+  - A layer is laid out once for a phone and again for a wide screen
+    (`Broad.kt`, `spread`). What's only for the wide one must stay behind
+    `broad`: the three of sea glass were cut off down the right of a phone
+    for a day, by an offset meant for a TV. Look at all twelve on a phone
+    after touching any of it.
+- *Weather* (`data/Weather.kt`, `Sky`, `Behind.kt`): from Open-Meteo, free for
+  something that isn't sold, no key, credited on the Background page. It's
+  only asked while the weather background is on and following the weather,
+  when the app is open, and at most once an hour. Sunrise and sunset come by
+  the clock in between, since the sun's times come with the weather. A place is kept
+  and sent to a tenth of a degree. It comes from
+  `ACCESS_COARSE_LOCATION`, asked for when Use My Location is tapped, or from
+  a town that's typed: the phone's own geocoder first, then Open-Meteo's
+  list, where Korean cities are only under their full names (`spellings`).
+  The sky sets light or dark while it's there (`Sky.dark`), and the accent
+  with Weather Coloring on (`Sky.tint`). **The privacy policy needs a line for
+  it.**
+- *Haptics* (`Haptics.kt`): OPPO, OnePlus and realme phones hardly buzzed.
+  Android's short primitives aren't there, so they got the pulses meant for a
+  phone with nothing better, over before the motor had got going. They have
+  effects of their own, through a system service that isn't in the SDK
+  (`linearmotor`; `PhoneMotor` finds it by name, and there's a
+  `uses-library` for it in the manifest). If it isn't there or refuses, it's
+  Android's named effects, then pulses, which are longer now. Which one a
+  phone has is in the log at launch, under GlassCast. Everything that's tapped
+  is felt: whatever doesn't name a haptic gets the light tap when the press
+  is let go of (`FeltTheme`'s indication, `FeltTaps` where there's no ripple,
+  `Haptics.touch`). Put a new theme inside a page through `FeltTheme`, or
+  Material puts its plain ripple back. A pull is felt where it starts to
+  count (`Reach`), and a hold is the firmest there is (`Hold`).
+- *The welcome tour* (`TourPictures.kt`, `TourLooks.kt`): made of the app's own
+  pieces with six made-up shows, in whichever look is picked, moving. On the
+  last page the cover itself goes over to the TV and back. It was a small
+  shape that flew, and every frame's was still there in the next: a `Path`
+  that's kept has to be emptied before it's drawn again, which `cookie7Path`
+  does by itself now.
+- *TV* (`tv/`): Material Glass in place of `TvClear`, and Original and Sea
+  Glass gone over with it.
+  - Only three things are real glass (the open rail, the player's side panel,
+    the menus), and what they're over holds still, so the blur is worked out
+    once. The remote goes back to what it was on when a menu closes, and a
+    page is as it was left (`TvKeep.kt`).
+  - What the remote is on turns to a brighter card of its own color and rises
+    (`tvLift`), drawn in one node that reads the animation while it draws, so a
+    move recomposes nothing (`TvFocus.kt`). `tvPress` is the one way to make
+    something pressable. A clickable inside a focusable is two stops, and OK
+    took the remote from one into the other: the first Back after it did
+    nothing you could see.
+  - Settings (`TvSettings.kt`) has its subjects down the left and what's in the
+    one the remote is on beside them, a moment behind it. Right or OK goes in,
+    Left or Back comes out.
+  - Backgrounds, too (`TvBackground.kt`, `KeepStill`). The picture is painted
+    once, flat, and nothing on it moves. A TV doesn't know where it is, so the
+    weather there is one you pick, and it's always by night.
+  - The TV's sizes are its own: `ProvideTv` makes its type from the phone's,
+    and nothing under `ui/` is changed for it. When something in `ui/` is
+    changed for the TV's sake, take the phone's pages before and after.
+- *Icons*: eight go with Material Glass, drawn by `icons/make.py` and
+  `icons/make3.py` (not in the repo). Four of them are clear glass over a dark
+  gradient (Graphite, Ocean, Ember, Emerald). The shapes are a seventh smaller than they first were
+  and the glyph 82% of what it was, so nothing comes near the edge of a mask.
+  An icon needs its colors in `SplashScreen.openingPalette` as well.
+- *Fonts*: Google Sans for Material Glass, in place of Inter.
+
 ## 2.6.5
 
 Version 2.6.5 (versionCode 30).
@@ -3723,15 +3972,18 @@ click). The platform also offers rises, falls and thuds, and all of those run
 the screen had finished responding. The longest pattern here is three beats
 inside ~50ms.
 
-Three tiers, resolved once per process: primitive **composition** on API 30+
-where supported, **amplitude waveform** where the motor has volume control, and
-a **plain waveform** otherwise — where pulses are stretched to be felt at all
-and three-beat patterns drop to their outer two rather than becoming a rumble.
+Five tiers, resolved once per process: **the phone's own effects** on OPPO,
+OnePlus and realme (2.7), primitive **composition** on API 30+ where supported,
+Android's **named effects** (2.7), **amplitude waveform** where the motor has
+volume control, and a **plain waveform** otherwise — where pulses are stretched
+to be felt at all and three-beat patterns drop to their outer two rather than
+becoming a rumble.
 
-Placed on: play/pause (rising vs. falling pair), ±30s (accelerating triplet and
-its reverse), tab changes, pill toggles, scrub release, mini-player expand, and
-the pull-to-search threshold arming. Not on drag movement — a tick per pixel is
-a rattle, not feedback.
+Named where they mean something: play/pause (rising vs. falling pair), ±30s
+(accelerating triplet and its reverse), tab changes and sliding along the bar,
+switches, scrubbing, the player opening and closing, holds, and a pull or a
+swipe getting far enough to count. Any other tap is the light one (2.7). Not on
+drag movement — a tick per pixel is a rattle, not feedback.
 
 ## Loading skeletons
 

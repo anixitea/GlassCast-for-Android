@@ -1,22 +1,15 @@
 package com.glasscast.app.ui
 
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -24,7 +17,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -35,15 +27,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.glasscast.app.ui.theme.ErrorRed
 
 /**
  * Every bottom sheet in the app goes through here.
@@ -75,9 +62,8 @@ fun GlassSheet(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    // Liquid Glass: Apple's sheet. Larger corners, a lifted light (or
-    // charcoal) pane with the glass's rim of light along its top edge, and
-    // Apple's slim grabber.
+    // Material Glass: larger corners, a pane of glass over the app, and a
+    // slim grabber.
     val liquid = com.glasscast.app.ui.liquid.LocalLiquid.current
     // A tray in Glass floats: in from the foot of the screen as well as the
     // sides, round at the foot as at the top, as the ⋯ trays are.
@@ -108,37 +94,18 @@ fun GlassSheet(
         containerColor = if (liquid != null && containerColor == MaterialTheme.colorScheme.surfaceContainer) {
             // The liquid finish: clearer glass over a lighter blur.
             val clear = com.glasscast.app.ui.liquid.GlassFinish.liquid
-            if (liquid.dark) Color(0xFF1C1C1E).copy(alpha = if (frosted) (if (clear) 0.66f else 0.78f) else 1f)
-            else Color.White.copy(alpha = if (frosted) (if (clear) 0.70f else 0.80f) else 1f)
+            // A page in a sheet: the page's own surface with some of the glass's color in it.
+            androidx.compose.ui.graphics.lerp(liquid.tones.surface, liquid.tones.container, if (liquid.dark) 0.45f else 0.40f)
+                .copy(alpha = if (frosted) (if (clear) 0.68f else 0.80f) else 1f)
         } else {
             containerColor
         },
         contentColor = contentColor,
-        // The rim of light rides on the grabber's row, the top of the sheet
-        // itself. It used to be drawn by a modifier on the sheet, which sits
-        // outside the sheet's slide: the rim stayed at the top of the screen
-        // as a white line while the sheet came up under it (2.0).
         dragHandle = if (liquid != null) {
             {
                 androidx.compose.foundation.layout.Box(
                     Modifier
-                        .fillMaxWidth()
-                        .drawBehind {
-                            val r = 34.dp.toPx()
-                            drawRoundRect(
-                                brush = androidx.compose.ui.graphics.Brush.verticalGradient(
-                                    0f to Color.White.copy(
-                                        alpha = ((if (liquid.dark) 0.22f else 0.9f) * com.glasscast.app.ui.liquid.PaneFinish.light).coerceAtMost(1f)
-                                    ),
-                                    1f to Color.White.copy(alpha = 0f),
-                                    startY = 0f,
-                                    endY = 30.dp.toPx()
-                                ),
-                                size = androidx.compose.ui.geometry.Size(size.width, size.height + r),
-                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(r),
-                                style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx())
-                            )
-                        },
+                        .fillMaxWidth(),
                     contentAlignment = Alignment.Center
                 ) {
                     if (dragHandle != null) {
@@ -147,7 +114,7 @@ fun GlassSheet(
                                 .padding(top = 7.dp, bottom = 10.dp)
                                 .size(width = 36.dp, height = 5.dp)
                                 .clip(RoundedCornerShape(50))
-                                .background(liquid.tertiary)
+                                .background(liquid.tones.onContainer.copy(alpha = 0.34f))
                         )
                     }
                 }
@@ -157,12 +124,15 @@ fun GlassSheet(
         }
     ) {
         if (frosted) BlurBehindWindow(radius = if (com.glasscast.app.ui.liquid.GlassFinish.liquid) 18.dp else 28.dp)
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .heightIn(max = tallest),
-            content = content
-        )
+        // The picture behind the page (ui/scenery) is behind the page, not in here.
+        androidx.compose.runtime.CompositionLocalProvider(com.glasscast.app.ui.scenery.LocalScenery provides null) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = tallest),
+                content = content
+            )
+        }
     }
 }
 
@@ -203,7 +173,7 @@ private fun BlurBehindWindow(radius: androidx.compose.ui.unit.Dp) {
 }
 
 /**
- * "Are you sure?" as a sheet, in the shape of the other menus, instead of a
+ * "Are you sure?" as a panel, like the other menus, instead of a
  * stock dialog: the thing itself at the top (its cover, its name, whose it
  * is), so it's clear which one, then the action in red and Cancel.
  */
@@ -220,157 +190,19 @@ fun ConfirmSheet(
     /** Red for something that removes; the accent for one that adds (restoring a backup). */
     destructive: Boolean = true
 ) {
-    GlassSheet(onDismiss = onDismiss) {
-        Column(Modifier.navigationBarsPadding()) {
-            ConfirmBody(artUrl, title, subtitle, meta, action, icon, onConfirm, onDismiss, destructive)
-        }
-    }
-}
-
-/** [ConfirmSheet]'s contents, for a sheet that arrives at it as one of its pages (Library's menu). */
-@Composable
-internal fun ConfirmBody(
-    artUrl: String,
-    title: String,
-    subtitle: String?,
-    meta: String?,
-    action: String,
-    icon: ImageVector,
-    onConfirm: () -> Unit,
-    onDismiss: () -> Unit,
-    destructive: Boolean = true
-) {
     val haptics = rememberHaptics()
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 24.dp)
-            .padding(bottom = 28.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (artUrl.isNotBlank()) {
-                Artwork(url = artUrl, sizeDp = 76.dp, corner = 14.dp)
-                Spacer(Modifier.width(16.dp))
-            }
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (!subtitle.isNullOrBlank()) {
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                if (!meta.isNullOrBlank()) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = meta,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
+    SheetPanel(onDismiss = onDismiss, title = title, subtitle = subtitle.orEmpty(), artUrl = artUrl) { c, close ->
+        if (!meta.isNullOrBlank()) {
+            Text(text = meta, style = MaterialTheme.typography.labelMedium, color = c.muted, modifier = Modifier.padding(horizontal = 4.dp))
+            Spacer(Modifier.height(14.dp))
         }
-        Spacer(Modifier.height(24.dp))
-        val ink = if (destructive) ErrorRed else MaterialTheme.colorScheme.primary
-        SheetPillButton(
-            label = action,
-            icon = icon,
-            fill = ink.copy(alpha = 0.16f),
-            ink = ink,
-            onClick = {
-                haptics.play(if (destructive) Haptic.ToggleOff else Haptic.ToggleOn)
-                onConfirm()
-                onDismiss()
-            }
-        )
-        Spacer(Modifier.height(10.dp))
-        SheetPillButton(
-            label = tr("Cancel"),
-            icon = null,
-            fill = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-            ink = MaterialTheme.colorScheme.onSurface,
-            onClick = onDismiss
-        )
-    }
-}
-
-/** A full-width 54dp pill, squashing a little when pressed. */
-@Composable
-fun SheetPillButton(
-    label: String,
-    icon: ImageVector?,
-    fill: Color,
-    ink: Color,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    // Sea Glass: a long capsule of glass, colored for an action (red to
-    // remove, the accent to add), clear for Cancel.
-    val tokens = com.glasscast.app.ui.seaglass.LocalSea.current
-    if (tokens != null) {
-        val pigment = remember(fill, tokens) { com.glasscast.app.ui.seaglass.pigmentFor(fill, tokens) }
-        com.glasscast.app.ui.seaglass.GlassButton(
-            onClick = onClick,
-            pigment = pigment,
-            dark = tokens.dark,
-            recipe = com.glasscast.app.ui.seaglass.GlassRecipe.Quiet,
-            seed = label.hashCode(),
-            modifier = modifier
-                .fillMaxWidth()
-                .height(54.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (icon != null) {
-                    Icon(icon, contentDescription = null, tint = pigment.ink, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(8.dp))
-                }
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = pigment.ink
-                )
-            }
+        PanelButton(action, c, fill = if (destructive) null else c.accent, icon = icon, destructive = destructive) {
+            haptics.play(if (destructive) Haptic.ToggleOff else Haptic.ToggleOn)
+            onConfirm()
+            close()
         }
-        return
-    }
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val squash by animateFloatAsState(if (pressed) 0.97f else 1f, label = "pillSquash")
-    Row(
-        modifier
-            .fillMaxWidth()
-            .height(54.dp)
-            .graphicsLayer {
-                scaleX = squash
-                scaleY = squash
-            }
-            .clip(RoundedCornerShape(percent = 50))
-            .background(fill)
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        if (icon != null) {
-            Icon(icon, contentDescription = null, tint = ink, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(8.dp))
-        }
-        Text(
-            text = label,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = ink
-        )
+        Spacer(Modifier.height(8.dp))
+        PanelButton(tr("Cancel"), c, onClick = close)
+        Spacer(Modifier.height(4.dp))
     }
 }

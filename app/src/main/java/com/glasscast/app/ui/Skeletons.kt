@@ -97,11 +97,15 @@ private fun SkeletonLine(fraction: Float, height: Dp, modifier: Modifier = Modif
 
 /** Stands in for a directory search result or a chart row, artwork and all. */
 @Composable
-fun ResultRowSkeleton(index: Int = 0) {
+fun ResultRowSkeleton(index: Int = 0, first: Boolean = false, last: Boolean = false) {
+    // Material Glass: on the group the results come in on.
+    val group = groupedRow(androidx.compose.ui.graphics.Color.Unspecified, playing = false, first = first, last = last)
+    val card = group ?: lineCard("")
     Row(
-        Modifier
+        (if (card != null) Modifier.padding(horizontal = 12.dp, vertical = if (group != null) 1.5.dp else 3.dp).fillMaxWidth().then(card).padding(horizontal = 14.dp, vertical = 10.dp)
+        else Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 9.dp),
+            .padding(horizontal = 20.dp, vertical = 9.dp)),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {

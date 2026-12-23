@@ -1,5 +1,9 @@
 package com.glasscast.app.ui.theme
 
+import android.content.Context
+import android.content.res.Resources
+import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -20,8 +24,8 @@ import com.glasscast.app.R
  * they aren't open source, so this is the one to use.
  *
  * Static files, one per weight, cut from the variable font at width 100 and
- * subset to Latin (about 115 KB each): the same reason as Inter below, since
- * variation settings came out Regular on some phones. Two optical sizes, as
+ * subset to Latin (about 115 KB each): variation settings came out
+ * Regular on some phones. Two optical sizes, as
  * Google's own apps use it: opsz 18 for text, and a tighter opsz 36 cut for
  * titles and headlines.
  *
@@ -115,10 +119,6 @@ private fun Typography.inFamily(text: FontFamily, display: FontFamily = text): T
     labelSmall = labelSmall.copy(fontFamily = text)
 )
 
-/** The TV's faces: the same Google Sans Flex cuts. */
-val TvSans: FontFamily get() = Sans
-val TvSansDisplay: FontFamily get() = SansDisplay
-
 /*
  * Sea Glass's type: Newsreader for titles, Figtree for everything else
  * (the Original look moved to Google Sans Flex in 2.5; Sea Glass kept its pair).
@@ -130,14 +130,50 @@ val TvSansDisplay: FontFamily get() = SansDisplay
  * It replaced Fraunces in 1.9's third round: Fraunces' soft, wonky shapes
  * read as odd on a phone. One weight each, so nothing may ask for bold: synthesis
  * is off, and a bold request draws the regular cut rather than a smeared one.
- * Hangul has no Newsreader glyphs and falls back to the system's, as it does
- * for Figtree and Google Sans Flex.
+ *
+ * Newsreader has no Hangul, and what the phone puts in its place is a sans:
+ * a Korean title among English ones looked unfinished. So there's a Korean
+ * serif behind it (2.7): Noto Serif KR, whose stems at Medium are as heavy as
+ * Newsreader's and thin out as much (OFL; see NOTO-SERIF-KR-OFL.txt), a
+ * little smaller than itself, since Hangul fills its line where Latin has
+ * its small letters. It has the 2,800 syllables that are written, and the
+ * hanja that turn up in headlines. One cut goes with both of Newsreader's.
+ * (Android 10 and up can put one font behind another. Before that Korean is
+ * the phone's own.)
  */
-private val SeaDisplay = FontFamily(Font(R.font.newsreader_display, FontWeight.Normal))
-private val SeaText = FontFamily(Font(R.font.newsreader_text, FontWeight.Normal))
+object SeaFaces {
+    @Volatile
+    private var made: Pair<FontFamily, FontFamily>? = null
+
+    /** Newsreader's display cut, for page titles. */
+    val display: FontFamily get() = (made ?: Alone).first
+
+    /** And its text cut, for names in lists. */
+    val text: FontFamily get() = (made ?: Alone).second
+
+    /** Reads the fonts, once. Two megabytes of them are Korean, so the app does it early, off the main thread (GlassCastActivity). */
+    fun ready(context: Context) {
+        if (made != null) return
+        synchronized(this) {
+            if (made == null) made = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) Alone
+            else runCatching { context.resources.let { FontFamily(both(it, R.font.newsreader_display)) to FontFamily(both(it, R.font.newsreader_text)) } }.getOrDefault(Alone)
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun both(resources: Resources, latin: Int): android.graphics.Typeface {
+        fun face(id: Int) = android.graphics.fonts.FontFamily.Builder(android.graphics.fonts.Font.Builder(resources, id).build()).build()
+        return android.graphics.Typeface.CustomFallbackBuilder(face(latin))
+            .addCustomFallback(face(R.font.noto_serif_kr))
+            .setSystemFallback("serif")
+            .build()
+    }
+
+    private val Alone = FontFamily(Font(R.font.newsreader_display, FontWeight.Normal)) to FontFamily(Font(R.font.newsreader_text, FontWeight.Normal))
+}
 
 /** Newsreader's text cut, for a name set in a list row (Sea Glass only). */
-val SeaSerif: FontFamily get() = SeaText
+val SeaSerif: FontFamily get() = SeaFaces.text
 
 private fun TextStyle.serif(family: FontFamily, tracking: Float = 0f) = copy(
     fontFamily = family,
@@ -146,86 +182,44 @@ private fun TextStyle.serif(family: FontFamily, tracking: Float = 0f) = copy(
     letterSpacing = tracking.em
 )
 
-/** The tuned type in Figtree, with the titles in Newsreader. */
-val SeaType: Typography = TunedType.inFamily(Figtree).let { t ->
+/** The tuned type in Figtree, with the titles in Newsreader. Once [SeaFaces] is ready. */
+val SeaType: Typography by lazy { TunedType.inFamily(Figtree).let { t ->
     t.copy(
-        displayLarge = t.displayLarge.serif(SeaDisplay, -0.02f),
-        displayMedium = t.displayMedium.serif(SeaDisplay, -0.02f),
-        displaySmall = t.displaySmall.copy(fontSize = 38.sp, lineHeight = 44.sp).serif(SeaDisplay, -0.015f),
-        headlineLarge = t.headlineLarge.serif(SeaDisplay, -0.01f),
-        headlineMedium = t.headlineMedium.copy(fontSize = 27.sp, lineHeight = 33.sp).serif(SeaDisplay, -0.01f),
-        headlineSmall = t.headlineSmall.serif(SeaDisplay, -0.005f),
-        titleLarge = t.titleLarge.serif(SeaText),
-        titleMedium = t.titleMedium.copy(fontSize = 18.sp, lineHeight = 23.sp).serif(SeaText, -0.005f),
+        displayLarge = t.displayLarge.serif(SeaFaces.display, -0.02f),
+        displayMedium = t.displayMedium.serif(SeaFaces.display, -0.02f),
+        displaySmall = t.displaySmall.copy(fontSize = 38.sp, lineHeight = 44.sp).serif(SeaFaces.display, -0.015f),
+        headlineLarge = t.headlineLarge.serif(SeaFaces.display, -0.01f),
+        headlineMedium = t.headlineMedium.copy(fontSize = 27.sp, lineHeight = 33.sp).serif(SeaFaces.display, -0.01f),
+        headlineSmall = t.headlineSmall.serif(SeaFaces.display, -0.005f),
+        titleLarge = t.titleLarge.serif(SeaFaces.text),
+        titleMedium = t.titleMedium.copy(fontSize = 18.sp, lineHeight = 23.sp).serif(SeaFaces.text, -0.005f),
         // Labels set in capitals (the section names in Settings, a show's
         // episode count) are spaced out, as an eyebrow should be.
         labelMedium = t.labelMedium.copy(letterSpacing = 0.12.em, fontWeight = FontWeight.SemiBold)
     )
-}
+} }
 
-/*
- * Liquid Glass's type (2.0): Inter for everything, in two optical sizes.
- *
- * Apple's San Francisco is licensed for Apple platforms only, so it can't ship
- * in an Android app. Inter (OFL; see INTER-OFL.txt) is the nearest open face:
- * the same neutral grotesque shapes, tall lowercase and tight spacing at
- * display sizes. It comes at two optical sizes, the way SF switches from Text
- * to Display at 20 pt: opsz 16 for text and opsz 32 for titles.
- *
- * Static files, one per weight, cut from Inter 4.1's variable font and
- * subset to Latin (about 64 KB each). 2.0's first build shipped the variable
- * font and picked weights with variation settings, and on the Xiaomi every
- * weight came out Regular: Compose applies them through a shared Paint, and
- * that path isn't reliable everywhere. A static file per weight can't fail.
- *
- * Tracking follows Inter's own dynamic metrics (a + b·e^(c·size)), so large
- * titles close up and small labels open slightly, as SF's do.
+/**
+ * Google Sans itself, for Material Glass. It joined Google Fonts under the
+ * SIL Open Font License at the end of 2025 (see GOOGLE-SANS-OFL.txt), after
+ * the Flex above: narrower and rounder, and what Google's own Material apps
+ * are set in. Static cuts, subset as Flex is.
  */
-private val InterText = FontFamily(
-    Font(R.font.inter_text_400, FontWeight.Normal),
-    Font(R.font.inter_text_500, FontWeight.Medium),
-    Font(R.font.inter_text_600, FontWeight.SemiBold),
-    Font(R.font.inter_text_700, FontWeight.Bold)
-)
-private val InterDisplay = FontFamily(
-    Font(R.font.inter_display_400, FontWeight.Normal),
-    Font(R.font.inter_display_600, FontWeight.SemiBold),
-    Font(R.font.inter_display_700, FontWeight.Bold)
+private val GoogleSans = FontFamily(
+    Font(R.font.google_sans_text_400, FontWeight.Normal),
+    Font(R.font.google_sans_text_500, FontWeight.Medium),
+    Font(R.font.google_sans_text_600, FontWeight.SemiBold),
+    Font(R.font.google_sans_text_700, FontWeight.Bold)
 )
 
-/** Inter's dynamic tracking for a size in sp, in ems. */
-private fun interTracking(size: Float): Float = (-0.0223f + 0.185f * kotlin.math.exp(-0.1745f * size))
-
-private fun TextStyle.inter(display: Boolean): TextStyle {
-    val size = if (fontSize.isSp) fontSize.value else 15f
-    return copy(
-        fontFamily = if (display) InterDisplay else InterText,
-        letterSpacing = interTracking(size).em
+/** The tuned type in Google Sans, its headlines a step heavier. */
+val MaterialGlassType: Typography = TunedType.inFamily(GoogleSans).let { t ->
+    t.copy(
+        displaySmall = t.displaySmall.copy(fontWeight = FontWeight.Bold),
+        headlineMedium = t.headlineMedium.copy(fontWeight = FontWeight.Bold),
+        labelMedium = t.labelMedium.copy(letterSpacing = 0.02.em, fontWeight = FontWeight.SemiBold)
     )
 }
 
-/** GlassType's sizes, in Inter. Titles a weight up, as Apple sets them. */
-val LiquidType: Typography = GlassType.let { t ->
-    Typography(
-        displayLarge = t.displayLarge.inter(display = true),
-        displayMedium = t.displayMedium.inter(display = true),
-        displaySmall = t.displaySmall.copy(fontSize = 34.sp, lineHeight = 41.sp, fontWeight = FontWeight.Bold).inter(display = true),
-        headlineLarge = t.headlineLarge.inter(display = true),
-        headlineMedium = t.headlineMedium.copy(fontWeight = FontWeight.Bold).inter(display = true),
-        headlineSmall = t.headlineSmall.inter(display = true),
-        titleLarge = t.titleLarge.copy(fontWeight = FontWeight.SemiBold).inter(display = true),
-        titleMedium = t.titleMedium.inter(display = false),
-        titleSmall = t.titleSmall.inter(display = false),
-        bodyLarge = t.bodyLarge.inter(display = false),
-        bodyMedium = t.bodyMedium.inter(display = false),
-        bodySmall = t.bodySmall.inter(display = false),
-        labelLarge = t.labelLarge.inter(display = false),
-        // Labels in capitals (section names) sit at Apple's footnote: no
-        // extra spacing, which is how iOS sets them.
-        labelMedium = t.labelMedium.copy(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Normal).inter(display = false),
-        labelSmall = t.labelSmall.inter(display = false)
-    )
-}
-
-/** Inter's text cut, for a label that names Liquid Glass outside that look (its tile in Settings). */
-val LiquidSans: FontFamily get() = InterText
+/** Material Glass's face, for a label that names it in another look. */
+val GlassSans: FontFamily get() = GoogleSans

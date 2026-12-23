@@ -7,14 +7,11 @@ import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
@@ -26,8 +23,6 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.glasscast.app.data.Episode
 import java.text.SimpleDateFormat
@@ -90,69 +85,26 @@ fun HeardBeforeSheet(
     onNotSame: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val accent = MaterialTheme.colorScheme.primary
     val haptics = rememberHaptics()
-    GlassSheet(onDismiss = onDismiss) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 24.dp)
-                .padding(bottom = 28.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Artwork(url = artUrl, sizeDp = 64.dp, corner = 13.dp)
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = episode.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (showTitle.isNotBlank()) {
-                        Text(
-                            text = showTitle,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(20.dp))
-            Text(
-                text = if (heardAt > 0L) tr("You played this on {0}", heardDate(heardAt)) else tr("You've played this before"),
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Spacer(Modifier.height(20.dp))
-            SheetPillButton(
-                label = tr("Mark as played"),
-                icon = Icons.Filled.Done,
-                fill = accent.copy(alpha = 0.16f),
-                ink = accent,
-                onClick = {
-                    haptics.play(Haptic.ToggleOn)
-                    onMarkPlayed()
-                    onDismiss()
-                }
-            )
-            Spacer(Modifier.height(10.dp))
-            SheetPillButton(
-                label = tr("Not the same"),
-                icon = null,
-                fill = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-                ink = MaterialTheme.colorScheme.onSurface,
-                onClick = {
-                    onNotSame()
-                    onDismiss()
-                }
-            )
+    SheetPanel(onDismiss = onDismiss, title = episode.title, subtitle = showTitle, artUrl = artUrl) { c, close ->
+        Text(
+            text = if (heardAt > 0L) tr("You played this on {0}", heardDate(heardAt)) else tr("You've played this before"),
+            style = MaterialTheme.typography.titleLarge,
+            color = c.ink,
+            modifier = Modifier.padding(horizontal = 4.dp)
+        )
+        Spacer(Modifier.height(16.dp))
+        PanelButton(tr("Mark as played"), c, fill = c.accent, icon = Icons.Filled.Done) {
+            haptics.play(Haptic.ToggleOn)
+            onMarkPlayed()
+            close()
         }
+        Spacer(Modifier.height(8.dp))
+        PanelButton(tr("Not the same"), c) {
+            onNotSame()
+            close()
+        }
+        Spacer(Modifier.height(4.dp))
     }
 }
 

@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
+import com.glasscast.app.ui.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -48,6 +48,7 @@ import com.glasscast.app.data.ImageStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 val LocalImageStore = staticCompositionLocalOf<ImageStore> { error("No ImageStore") }
@@ -96,7 +97,13 @@ data class ArtworkColors(
     /** [accent] re-clamped for contrast against [meshBase], not the app ground. */
     val meshAccent: Color,
     /** Episode cards on the show page: kept apart from the cover's blur. Unspecified → [elevated]. */
-    val card: Color = Color.Unspecified
+    val card: Color = Color.Unspecified,
+    /** The cover's bottom edge just as it is, before [wash] is made of it (see [bottomEdgeColor]). */
+    val foot: Color = Color.Unspecified,
+    /** And its top edge, which the player's status bar is over. */
+    val head: Color = Color.Black,
+    /** Material Glass on the TV: the tones all of these are, for what's drawn as chrome. */
+    val tones: com.glasscast.app.ui.liquid.GlassTones? = null
 ) {
     /** White or near-black, whichever reads on [accent]. */
     val onAccent: Color
@@ -177,6 +184,10 @@ fun rememberArtworkColors(url: String): Pair<ArtworkColors, Boolean> = rememberA
     dark = com.glasscast.app.ui.theme.LocalIsDark.current,
     brand = com.glasscast.app.ui.theme.LocalBrandAccent.current
 )
+
+/** The colors a cover would have that was all [color]. */
+internal fun colorsOf(color: Color, dark: Boolean): ArtworkColors =
+    extract(Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888).apply { eraseColor(color.toArgb()) }, dark, color)
 
 private fun extract(bitmap: Bitmap, dark: Boolean, brand: Color): ArtworkColors {
     var generated = Palette.from(bitmap).maximumColorCount(24).generate()
@@ -264,6 +275,7 @@ private fun extract(bitmap: Bitmap, dark: Boolean, brand: Color): ArtworkColors 
     val averageL = FloatArray(3).also { ColorUtils.colorToHSL(average.toArgb(), it) }[2]
 
     val edge = bitmap.bottomEdgeColor()
+    val head = bitmap.bandColor(0f, 0.10f)
 
     // A neutral source gives a neutral color at any lightness. The ranges
     // below put a floor under saturation, which on a gray or a cream lifted
@@ -303,7 +315,9 @@ private fun extract(bitmap: Bitmap, dark: Boolean, brand: Color): ArtworkColors 
             card = dominant.tinted(dominantNeutral, 
                 { it.coerceIn(0.20f, 0.62f) },
                 { if (averageL < 0.42f) (averageL + 0.16f).coerceIn(0.24f, 0.40f) else 0.22f }
-            )
+            ),
+            foot = edge,
+            head = head
         )
     } else {
         ArtworkColors(
@@ -324,7 +338,9 @@ private fun extract(bitmap: Bitmap, dark: Boolean, brand: Color): ArtworkColors 
             card = dominant.tinted(dominantNeutral, 
                 { it.coerceIn(0.14f, 0.40f) },
                 { if (averageL > 0.60f) (averageL - 0.06f).coerceIn(0.78f, 0.84f) else 0.83f }
-            )
+            ),
+            foot = edge,
+            head = head
         )
     }
 }
@@ -371,10 +387,14 @@ private fun Color.isCloseTo(other: Color): Boolean {
  * ends and it reads as the blur carrying on rather than a second surface
  * starting.
  */
-private fun Bitmap.bottomEdgeColor(): Color {
-    val band = (height * 0.18f).toInt().coerceIn(1, height)
+private fun Bitmap.bottomEdgeColor(): Color = bandColor(0.82f, 0.18f)
+
+/** The mean of the band across this that starts [from] of the way down and is [tall] of its height. */
+private fun Bitmap.bandColor(from: Float, tall: Float): Color {
+    val band = (height * tall).toInt().coerceIn(1, height)
+    val top = (height * from).roundToInt().coerceIn(0, height - band)
     val pixels = IntArray(width * band)
-    getPixels(pixels, 0, width, 0, height - band, width, band)
+    getPixels(pixels, 0, width, 0, top, width, band)
 
     var r = 0L
     var g = 0L
@@ -438,15 +458,15 @@ fun Color.luminance(): Float = 0.2126f * red + 0.7152f * green + 0.0722f * blue
  */
 /** The mini player's card: light enough to sit above the bar. */
 val ArtworkColors.chromeSurface: Color
-    get() = meshBase.withHsl({ it.coerceAtMost(0.36f) }, { 0.22f })
+    get() = tones?.cardHigh ?: meshBase.withHsl({ it.coerceAtMost(0.36f) }, { 0.22f })
 
 /** The tab bar: the same hue a step darker, so the two stack as one object. */
 val ArtworkColors.chromeBar: Color
-    get() = meshBase.withHsl({ it.coerceAtMost(0.32f) }, { 0.14f })
+    get() = tones?.card ?: meshBase.withHsl({ it.coerceAtMost(0.32f) }, { 0.14f })
 
 /** A pale tone of the accent for filled buttons on the chrome. */
 val ArtworkColors.chromeButton: Color
-    get() = meshAccent.withHsl({ it.coerceIn(0.22f, 0.62f) }, { 0.82f })
+    get() = tones?.primary ?: meshAccent.withHsl({ it.coerceIn(0.22f, 0.62f) }, { 0.82f })
 
 /**
  * The tab bar's pale version, for a dark page (see GlassCastRoot, chromeMix):
@@ -750,6 +770,9 @@ fun artworkGround(colors: ArtworkColors): Brush = Brush.verticalGradient(
     1.00f to colors.background
 )
 
+/** From how many pixels across a cover counts as big ([Artwork]). */
+private const val BIG = 600
+
 /**
  * Never decodes during composition — a synchronous cache peek covers the first
  * frame, then the load happens off the main thread. The same Bitmap instance
@@ -768,10 +791,13 @@ fun Artwork(
     val store = LocalImageStore.current
     val px = with(LocalDensity.current) { sizeDp.roundToPx() }
 
-    var bitmap by remember(url, px) { mutableStateOf(store.peek(url, px)) }
+    // A big one starts as whatever size of it is there already, so a page that
+    // opens out of a cover is never without it.
+    val there = remember(url, px) { store.peek(url, px) }
+    var bitmap by remember(url, px) { mutableStateOf(there ?: if (px >= BIG) store.peekLargest(url) else null) }
 
     LaunchedEffect(url, px) {
-        if (bitmap == null && url.isNotBlank()) bitmap = store.load(url, px)
+        if (there == null && url.isNotBlank()) store.load(url, px)?.let { bitmap = it }
         onBitmap(bitmap)
     }
 

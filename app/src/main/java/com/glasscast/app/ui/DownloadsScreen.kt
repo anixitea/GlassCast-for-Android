@@ -1,5 +1,7 @@
 package com.glasscast.app.ui
 
+import androidx.compose.foundation.lazy.rememberLazyListState
+import dev.chrisbanes.haze.hazeSource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -16,7 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -26,8 +28,8 @@ import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
+import com.glasscast.app.ui.liquid.liquidBackdrop
+import com.glasscast.app.ui.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,7 +37,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import com.glasscast.app.ui.seaglass.rowCard
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -75,6 +76,7 @@ fun DownloadsScreen(
     feeds: List<Feed>,
     bottomInset: Dp,
     playingGuid: String?,
+    isPlaying: Boolean,
     onPlay: (Episode) -> Unit,
     onRemove: (String) -> Unit,
     /** Deleting by themselves (2.3), also in Settings › Downloads. */
@@ -129,110 +131,40 @@ fun DownloadsScreen(
         )
     }
 
+    // One group, a hair apart, as in Latest.
+    val grouped = inGroups()
+    val side = if (grouped) 12.dp else 16.dp
+    val list = rememberLazyListState()
+    val collapse = rememberTitleCollapse(list)
+    val pageHaze = rememberPageHaze()
+    // Material Glass: what the small title's pill looks through to.
+    val pageGlass = com.glasscast.app.ui.liquid.rememberPageBackdrop(MaterialTheme.colorScheme.background)
+    OnTabAgain(list, leave = { selecting.also { if (it) exitSelecting() } })
+    Box(Modifier.fillMaxSize()) {
     LazyColumn(
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = bottomInset + 24.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = Modifier
+        state = list,
+        contentPadding = PaddingValues(start = side, end = side, bottom = bottomInset + 24.dp),
+        verticalArrangement = Arrangement.spacedBy(if (grouped) 3.dp else 10.dp),
+        modifier = Modifier.followTheme()
             .fillMaxSize()
+            .hazeSource(pageHaze)
+            .liquidBackdrop(pageGlass)
             .readableWidth()
     ) {
         item(key = "header") {
             Column(
                 Modifier
                     .statusBarsPadding()
-                    .padding(horizontal = 8.dp)
-                    .padding(top = 44.dp, bottom = 10.dp)
+                    .padding(horizontal = 20.dp - side)
+                    .padding(top = PageTitleTop, bottom = if (grouped) 13.dp else 6.dp)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = tr("Downloads"),
-                        style = MaterialTheme.typography.displaySmall,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (selecting) {
-                        HeaderIcon(
-                            icon = com.glasscast.app.ui.liquid.LiquidIcons.SelectAll,
-                            description = tr("Select all"),
-                            active = selected.size == doneGuids.size
-                        ) { selected = if (selected.size == doneGuids.size) emptySet() else doneGuids }
-                        Spacer(Modifier.width(8.dp))
-                        HeaderIcon(
-                            icon = com.glasscast.app.ui.liquid.LiquidIcons.Trash,
-                            description = tr("Delete"),
-                            enabled = selected.isNotEmpty(),
-                            tint = MaterialTheme.colorScheme.error
-                        ) { confirming = true }
-                        Spacer(Modifier.width(8.dp))
-                        HeaderIcon(icon = com.glasscast.app.ui.liquid.LiquidIcons.Close, description = tr("Cancel")) { exitSelecting() }
-                    } else {
-                        // ⋯: selecting, and (2.3) deleting by themselves, each
-                        // choice a page of the menu.
-                        var menuOpen by remember { mutableStateOf(false) }
-                        val played = keepPlayedOptions()
-                        val old = keepDownloadsOptions()
-                        val menuFrom = rememberMenuAnchor()
-                        Box(Modifier.menuAnchor(menuFrom)) {
-                            HeaderIcon(
-                                icon = com.glasscast.app.ui.liquid.LiquidIcons.More,
-                                description = tr("More"),
-                                active = menuOpen
-                            ) {
-                                menuOpen = !menuOpen
-                            }
-                            GlassMenu(
-                                expanded = menuOpen,
-                                onDismiss = { menuOpen = false },
-                                anchor = menuFrom,
-                                content = MenuContent(
-                                    header = MenuHeader(
-                                        title = tr("Downloads"),
-                                        subtitle = if (done.isEmpty()) "" else formatBytes(bytes)
-                                    ),
-                                    quick = if (done.isEmpty()) emptyList() else listOf(
-                                        listOf(
-                                            MenuItem(tr("Select"), com.glasscast.app.ui.liquid.LiquidIcons.Select) { selecting = true },
-                                            MenuItem(tr("Select all"), com.glasscast.app.ui.liquid.LiquidIcons.SelectAll) {
-                                                selecting = true
-                                                selected = doneGuids
-                                            }
-                                        )
-                                    ),
-                                    groups = listOf(
-                                        listOf(
-                                            MenuItem(
-                                                tr("Delete Played Downloads"),
-                                                Icons.Outlined.DeleteSweep,
-                                                detail = played.firstOrNull { it.first == keepPlayed }?.second,
-                                                page = {
-                                                    MenuPage(
-                                                        tr("Delete Played Downloads"),
-                                                        listOf(played.map { (keep, label) ->
-                                                            MenuItem(label, checked = keep == keepPlayed) { onKeepPlayed(keep) }
-                                                        })
-                                                    )
-                                                }
-                                            ),
-                                            MenuItem(
-                                                tr("Delete Old Downloads"),
-                                                Icons.Outlined.AutoDelete,
-                                                detail = old.firstOrNull { it.first == keepDownloads }?.second,
-                                                page = {
-                                                    MenuPage(
-                                                        tr("Delete Old Downloads"),
-                                                        listOf(old.map { (keep, label) ->
-                                                            MenuItem(label, checked = keep == keepDownloads) { onKeepDownloads(keep) }
-                                                        })
-                                                    )
-                                                }
-                                            )
-                                        )
-                                    )
-                                )
-                            )
-                        }
-                    }
-                }
+                Text(
+                    text = tr("Downloads"),
+                    style = MaterialTheme.typography.displaySmall,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.bigTitleFade { collapse.value }
+                )
+                Spacer(Modifier.height(4.dp))
                 Text(
                     text = when {
                         selecting -> tr("{0} selected", selected.size)
@@ -267,7 +199,7 @@ fun DownloadsScreen(
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = tr("Long-press any episode and choose Download to keep it for when you're offline."),
+                        text = tr("Swipe any episode left to keep it for when you're offline."),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -275,9 +207,12 @@ fun DownloadsScreen(
             }
         }
 
-        items(active, key = { "active:" + it.guid }) { entry ->
+        val rows = active.size + done.size
+        itemsIndexed(active, key = { _, it -> "active:" + it.guid }) { index, entry ->
             val episode = episodesByGuid[entry.guid]
             DownloadRow(
+                first = index == 0,
+                last = index == rows - 1,
                 entry = entry,
                 episode = episode,
                 feed = feedsByUrl[entry.feedUrl],
@@ -286,14 +221,17 @@ fun DownloadsScreen(
                 onRemove = { onRemove(entry.guid) }
             )
         }
-        items(done, key = { "done:" + it.guid }) { entry ->
+        itemsIndexed(done, key = { _, it -> "done:" + it.guid }) { index, entry ->
             val episode = episodesByGuid[entry.guid]
             SwipeToDelete(onDelete = { onRemove(entry.guid) }, enabled = !selecting) {
                 DownloadRow(
+                    first = active.isEmpty() && index == 0,
+                    last = index == done.lastIndex,
                     entry = entry,
                     episode = episode,
                     feed = feedsByUrl[entry.feedUrl],
                     playing = entry.guid == playingGuid,
+                    isPlaying = isPlaying,
                     selecting = selecting,
                     selected = entry.guid in selected,
                     onClick = {
@@ -308,6 +246,80 @@ fun DownloadsScreen(
             }
         }
     }
+    PageTop(tr("Downloads"), list, collapse, pageHaze, pageGlass)
+    PageButtons(pageGlass, one = !selecting) {
+        if (selecting) {
+            BarButton(
+                com.glasscast.app.ui.liquid.LiquidIcons.SelectAll, tr("Select all"),
+                tint = if (selected.size == doneGuids.size) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground
+            ) { selected = if (selected.size == doneGuids.size) emptySet() else doneGuids }
+            BarButton(
+                com.glasscast.app.ui.liquid.LiquidIcons.Trash, tr("Delete"),
+                enabled = selected.isNotEmpty(), tint = MaterialTheme.colorScheme.error
+            ) { confirming = true }
+            BarButton(com.glasscast.app.ui.liquid.LiquidIcons.Close, tr("Cancel")) { exitSelecting() }
+        } else {
+            // ⋯: selecting, and (2.3) deleting by themselves, each
+            // choice a page of the menu.
+            var menuOpen by remember { mutableStateOf(false) }
+            val played = keepPlayedOptions()
+            val old = keepDownloadsOptions()
+            val picking = if (done.isEmpty()) emptyList() else listOf(
+                listOf(
+                    MenuItem(tr("Select"), com.glasscast.app.ui.liquid.LiquidIcons.Select) { selecting = true },
+                    MenuItem(tr("Select all"), com.glasscast.app.ui.liquid.LiquidIcons.SelectAll) {
+                        selecting = true
+                        selected = doneGuids
+                    }
+                )
+            )
+            val cleaning = listOf(
+                MenuItem(
+                    tr("Delete Played Downloads"),
+                    Icons.Outlined.DeleteSweep,
+                    detail = played.firstOrNull { it.first == keepPlayed }?.second,
+                    page = {
+                        MenuPage(
+                            tr("Delete Played Downloads"),
+                            listOf(played.map { (keep, label) ->
+                                MenuItem(label, checked = keep == keepPlayed) { onKeepPlayed(keep) }
+                            })
+                        )
+                    }
+                ),
+                MenuItem(
+                    tr("Delete Old Downloads"),
+                    Icons.Outlined.AutoDelete,
+                    detail = old.firstOrNull { it.first == keepDownloads }?.second,
+                    page = {
+                        MenuPage(
+                            tr("Delete Old Downloads"),
+                            listOf(old.map { (keep, label) ->
+                                MenuItem(label, checked = keep == keepDownloads) { onKeepDownloads(keep) }
+                            })
+                        )
+                    }
+                )
+            )
+            val menuFrom = rememberMenuAnchor()
+            BarButton(com.glasscast.app.ui.liquid.LiquidIcons.More, tr("More"), modifier = Modifier.menuAnchor(menuFrom)) { menuOpen = !menuOpen }
+            GlassMenu(
+                expanded = menuOpen,
+                onDismiss = { menuOpen = false },
+                anchor = menuFrom,
+                content = MenuContent(
+                    header = MenuHeader(
+                        title = tr("Downloads"),
+                        subtitle = if (done.isEmpty()) "" else formatBytes(bytes)
+                    ),
+                    quick = picking,
+                    glass = picking + cleaning.map { listOf(it) },
+                    groups = listOf(cleaning)
+                )
+            )
+        }
+    }
+    }
 }
 
 @Composable
@@ -318,12 +330,16 @@ private fun DownloadRow(
     playing: Boolean,
     onClick: () -> Unit,
     onRemove: () -> Unit,
+    isPlaying: Boolean = false,
     selecting: Boolean = false,
-    selected: Boolean = false
+    selected: Boolean = false,
+    /** Where it is in the list: the ends of a group are round. */
+    first: Boolean = false,
+    last: Boolean = false
 ) {
     // A light wash of the show's own color, so shows tell apart at a glance.
     val (showColors, _) = rememberArtworkColors(feed?.imageUrl.orEmpty().ifBlank { episode?.imageUrl.orEmpty() })
-    val wash by androidx.compose.animation.animateColorAsState(showColors.elevated, androidx.compose.animation.core.tween(400), label = "rowWash")
+    val wash by androidx.compose.animation.animateColorAsState(rowColor(showColors), androidx.compose.animation.core.tween(400), label = "rowWash")
     val art = episode?.imageUrl?.ifBlank { null } ?: feed?.imageUrl.orEmpty()
     // The episode's menu, from its ⋯ or by holding the row (2.4), the row
     // swelling and lifting as it opens (holdForMenu).
@@ -335,7 +351,9 @@ private fun DownloadRow(
         Modifier
             .fillMaxWidth()
             .menuAnchor(row, 20.dp)
-            .rowCard(if (com.glasscast.app.ui.seaglass.LocalSea.current != null) showColors.meshAccent else wash)
+            .then(
+                groupedRow(wash, playing, first, last, row) ?: Modifier.rowCard(wash)
+            )
             .holdForMenu(
                 row,
                 enabled = entry.state == DownloadState.DONE && (selecting || episode != null),
@@ -348,16 +366,23 @@ private fun DownloadRow(
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Artwork(url = art, sizeDp = 56.dp, corner = 11.dp)
+        Artwork(url = art, sizeDp = 56.dp, corner = 14.dp)
         Spacer(Modifier.width(13.dp))
         Column(Modifier.weight(1f)) {
-            Text(
-                text = (feed?.title ?: "").uppercase(),
-                style = MaterialTheme.typography.labelMedium,
-                color = if (playing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                // As in Latest. Its name in the accent could be yellow on blue.
+                if (playing) {
+                    Equalizer(color = MaterialTheme.colorScheme.primary, playing = isPlaying, size = 12.dp)
+                    Spacer(Modifier.width(7.dp))
+                }
+                Text(
+                    text = (feed?.title ?: "").uppercase(),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             Spacer(Modifier.height(3.dp))
             Text(
                 text = episode?.title ?: entry.title,
@@ -378,13 +403,7 @@ private fun DownloadRow(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error
                 )
-                else -> LinearProgressIndicator(
-                    progress = { entry.progress },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(4.dp)
-                        .clip(CircleShape)
-                )
+                else -> WorkLine({ entry.progress }, moving = entry.state == DownloadState.RUNNING)
             }
         }
         Spacer(Modifier.width(10.dp))
@@ -399,6 +418,7 @@ private fun DownloadRow(
                     menuOpen = it
                 },
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                place = MenuPlace.DOWNLOADS,
                 size = 40.dp,
                 anchor = if (held) PressedAnchor else null
             )
@@ -424,7 +444,7 @@ private fun DownloadRow(
             Box(
                 Modifier
                     .size(40.dp)
-                    .clip(CircleShape)
+                    .buttonGlass(Color.Transparent, CircleShape, kind = ButtonGlass.Clear)
                     .clickable(onClick = onRemove),
                 contentAlignment = Alignment.Center
             ) {
@@ -478,64 +498,3 @@ internal fun formatBytes(bytes: Long): String = when {
     else -> "0 MB"
 }
 
-/** A round header button, as on the other pages' top bars. */
-@Composable
-private fun HeaderIcon(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    description: String,
-    enabled: Boolean = true,
-    active: Boolean = false,
-    tint: Color = MaterialTheme.colorScheme.onSurface,
-    onClick: () -> Unit
-) {
-    // Sea Glass: a pebble of clear glass, or of the accent's glass when on.
-    val tokens = com.glasscast.app.ui.seaglass.LocalSea.current
-    if (tokens != null) {
-        val glass = if (active) tokens.brand else tokens.fog
-        com.glasscast.app.ui.seaglass.GlassButton(
-            onClick = onClick,
-            pigment = glass,
-            dark = tokens.dark,
-            enabled = enabled,
-            seed = icon.name.hashCode(),
-            modifier = Modifier.size(44.dp)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = description,
-                tint = if (tint == MaterialTheme.colorScheme.onSurface) glass.ink else tint,
-                modifier = Modifier.size(22.dp)
-            )
-        }
-        return
-    }
-    // Liquid Glass: Apple's toolbar glass (a pane lifted off the page).
-    val liquid = com.glasscast.app.ui.liquid.LocalLiquid.current
-    Box(
-        Modifier
-            .size(44.dp)
-            .then(
-                if (liquid != null && !active) with(com.glasscast.app.ui.liquid.Panes) { Modifier.pane(liquid) }
-                else Modifier
-            )
-            .clip(CircleShape)
-            .background(
-                if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
-                else if (liquid != null) Color.Transparent
-                else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.08f)
-            )
-            .clickable(enabled = enabled, onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = description,
-            tint = when {
-                !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
-                active -> MaterialTheme.colorScheme.primary
-                else -> tint
-            },
-            modifier = Modifier.size(22.dp)
-        )
-    }
-}

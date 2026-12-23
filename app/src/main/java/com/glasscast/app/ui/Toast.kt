@@ -20,8 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
-import androidx.compose.material3.Icon
+import com.glasscast.app.ui.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -56,7 +55,7 @@ import kotlinx.coroutines.delay
 data class ToastMessage(
     val text: String,
     val artUrl: String = "",
-    val icon: ImageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
+    val icon: ImageVector = PlayLaterIcon,
     /** A word to tap (2.2: Undo after an ad is skipped), and what it does. */
     val action: String? = null,
     val onAction: (() -> Unit)? = null,
@@ -71,7 +70,7 @@ class ToastState {
     fun show(
         text: String,
         artUrl: String = "",
-        icon: ImageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
+        icon: ImageVector = PlayLaterIcon,
         action: String? = null,
         onAction: (() -> Unit)? = null
     ) {
@@ -119,14 +118,14 @@ fun ToastHost(
         val tokens = com.glasscast.app.ui.seaglass.LocalSea.current
         // Frosted Glass: a capsule of glass over the page, Apple's way.
         val liquid = com.glasscast.app.ui.liquid.LocalLiquid.current
-        val ink = tokens?.ink ?: if (liquid != null && !liquid.dark) Color.Black else Color.White
+        val ink = tokens?.ink ?: liquid?.tones?.onContainer ?: Color.White
         Row(
             Modifier
                 .widthIn(max = 340.dp)
                 .then(
                     if (liquid != null) {
                         Modifier
-                            .liquidGlass(backdrop, com.glasscast.app.ui.liquid.LiquidMaterial.regular(liquid.dark), dark = liquid.dark)
+                            .liquidGlass(backdrop, com.glasscast.app.ui.liquid.LiquidMaterial.regular(liquid.tones), dark = liquid.dark)
                             .clip(RoundedCornerShape(percent = 50))
                     } else if (tokens != null) {
                         Modifier.seaGlass(
@@ -145,26 +144,19 @@ fun ToastHost(
                 .padding(start = 6.dp, end = 18.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (m.artUrl.isNotBlank()) {
+            // With no cover to show, the icon stands in its place.
+            val art = m.artUrl.isNotBlank()
+            if (art) {
                 Artwork(url = m.artUrl, sizeDp = 34.dp, corner = 17.dp)
-            } else {
-                Icon(
-                    m.icon,
-                    contentDescription = null,
-                    tint = ink,
-                    modifier = Modifier
-                        .padding(horizontal = 6.dp)
-                        .size(22.dp)
-                )
+                Spacer(Modifier.width(12.dp))
             }
-            Spacer(Modifier.width(12.dp))
             Icon(
                 m.icon,
                 contentDescription = null,
-                tint = ink.copy(alpha = 0.8f),
-                modifier = Modifier.size(18.dp)
+                tint = ink.copy(alpha = if (art) 0.8f else 1f),
+                modifier = if (art) Modifier.size(18.dp) else Modifier.padding(start = 10.dp, top = 6.dp, bottom = 6.dp).size(22.dp)
             )
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(if (art) 8.dp else 10.dp))
             Text(
                 text = m.text,
                 style = MaterialTheme.typography.titleSmall,

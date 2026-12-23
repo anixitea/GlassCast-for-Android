@@ -16,7 +16,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.UnfoldMore
-import androidx.compose.material3.Icon
+import com.glasscast.app.ui.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,7 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.glasscast.app.data.Episode
-import com.glasscast.app.ui.liquid.frostedGlass
+import com.glasscast.app.ui.liquid.tonePiece
 import com.glasscast.app.ui.seaglass.GlassRecipe
 import com.glasscast.app.ui.seaglass.Pigment
 import com.glasscast.app.ui.seaglass.clearGlass
@@ -209,7 +209,7 @@ private fun ScrubHandle(colors: ArtworkColors, glass: Pigment?, held: Float, mod
             glow = { held }
         ) to tokens.ink
         liquid != null -> Modifier
-            .frostedGlass(liquid.card.copy(alpha = if (liquid.dark) 0.82f else 0.88f), liquid.dark)
+            .tonePiece(liquid.card.copy(alpha = if (liquid.dark) 0.82f else 0.88f))
             .clip(shape) to liquid.ink
         else -> Modifier
             .shadow(6.dp, shape)
@@ -233,7 +233,7 @@ private fun ScrubBubble(text: String, colors: ArtworkColors, glass: Pigment?, mo
             .background(androidx.compose.ui.graphics.lerp(tokens.card, glass?.body ?: tokens.card, 0.18f))
             .border(0.75.dp, tokens.hairline, shape) to tokens.ink
         liquid != null -> Modifier
-            .frostedGlass(liquid.card.copy(alpha = if (liquid.dark) 0.86f else 0.92f), liquid.dark)
+            .tonePiece(liquid.card.copy(alpha = if (liquid.dark) 0.86f else 0.92f))
             .clip(shape) to liquid.ink
         else -> Modifier
             .shadow(6.dp, shape)

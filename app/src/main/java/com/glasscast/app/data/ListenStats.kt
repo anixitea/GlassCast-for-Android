@@ -67,7 +67,9 @@ data class StatsPeriod(
     /** Days so far in the period, for the daily average. */
     val daysSoFar: Int,
     /** Whether anything was counted before this period, so there's an earlier one to page to. */
-    val hasEarlier: Boolean
+    val hasEarlier: Boolean,
+    /** Which day each bar is, "2026-12-23", or which month, "2026-12" ([ListenStats.dayOf]). */
+    val keys: List<String> = emptyList()
 ) {
     val totalMs: Long get() = bars.sumOf { it.listenedMs }
     val savedMs: Long get() = bars.sumOf { it.savedMs }
@@ -296,7 +298,7 @@ class ListenStats(context: Context) {
                 }
                 val dates = dayRun(count)
                 val keys = dates.map { dayKey(it) }
-                val narrow = SimpleDateFormat("EEEEE", locale)
+                val short = SimpleDateFormat("EEE", locale)
                 val full = pattern("EEEMMMd")
                 val elapsed = keys.count { it <= todayKey }
                 return StatsPeriod(
@@ -304,7 +306,7 @@ class ListenStats(context: Context) {
                     shift = offset,
                     bars = keys.map { k -> if (k > todayKey) DayStats() else days[k] ?: DayStats() },
                     axis = dates.mapIndexed { i, d ->
-                        if (span == StatsSpan.WEEK) narrow.format(java.util.Date(d))
+                        if (span == StatsSpan.WEEK) short.format(java.util.Date(d))
                         else if (i % 7 == 0) (i + 1).toString() else ""
                     },
                     names = dates.map { full.format(java.util.Date(it)) },
@@ -316,7 +318,8 @@ class ListenStats(context: Context) {
                     },
                     elapsed = elapsed,
                     daysSoFar = elapsed,
-                    hasEarlier = earliest != null && earliest < keys.first()
+                    hasEarlier = earliest != null && earliest < keys.first(),
+                    keys = keys
                 )
             }
             StatsSpan.YEAR -> {
@@ -353,10 +356,28 @@ class ListenStats(context: Context) {
                     title = pattern("y").format(java.util.Date(starts.first())),
                     elapsed = elapsed,
                     daysSoFar = daysSoFar,
-                    hasEarlier = earliest != null && earliest < prefix + "01-01"
+                    hasEarlier = earliest != null && earliest < prefix + "01-01",
+                    keys = List(12) { prefix + String.format(Locale.US, "%02d", it + 1) }
                 )
             }
         }
+    }
+
+    /** The day [at] was, as [days] has it. */
+    fun dayOf(at: Long): String = dayKey(at)
+
+    /** How many days in a row something was listened to, up to today, or to yesterday if today hasn't started. */
+    fun streak(days: Map<String, DayStats> = _all.value): Int {
+        val cal = Calendar.getInstance()
+        cal.set(Calendar.HOUR_OF_DAY, 12)
+        fun heard() = (days[dayKey(cal.timeInMillis)]?.listenedMs ?: 0L) >= 60_000L
+        if (!heard()) cal.add(Calendar.DAY_OF_YEAR, -1)
+        var n = 0
+        while (n < 1_000 && heard()) {
+            n++
+            cal.add(Calendar.DAY_OF_YEAR, -1)
+        }
+        return n
     }
 
     private fun save() {

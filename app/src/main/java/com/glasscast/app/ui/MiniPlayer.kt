@@ -1,5 +1,6 @@
 package com.glasscast.app.ui
 
+import com.glasscast.app.ui.liquid.tonePiece
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.rememberUpdatedState
@@ -55,7 +56,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Forward30
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.Icon
+import com.glasscast.app.ui.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -106,7 +107,11 @@ fun MiniPlayer(
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
     /** The progress line as a wave (Settings › Player, 2.3). */
-    waveLine: Boolean = true
+    waveLine: Boolean = true,
+    /** Waiting for the audio: the wave snakes along the line until it's here. */
+    loading: Boolean = false,
+    /** False for a picture of one: the player closes back onto the app's own. */
+    home: Boolean = true
 ) {
     val haptics = rememberHaptics()
     val art = episode.imageUrl.ifBlank { feed?.imageUrl.orEmpty() }
@@ -171,12 +176,13 @@ fun MiniPlayer(
                 val p = collapse.value.coerceIn(0f, 1f)
                 val f = m.frame(p, size.width, barBounds(), selfBounds)
                 // Where the player closes on (see MiniHome).
-                selfBounds?.let { s ->
+                if (home) selfBounds?.let { s ->
                     MiniHome.card = f.rect.translate(s.topLeft)
                     MiniHome.art = f.art.translate(s.topLeft)
                     MiniHome.corner = f.radius
                     MiniHome.color = cardBg
                     MiniHome.solid = f.bgAlpha >= 0.999f
+                    MiniHome.tones = null
                 }
                 if (tokens != null && pigment != null) {
                     // The card's ground: drawn at the card's resting size and
@@ -338,6 +344,7 @@ fun MiniPlayer(
                         wavelength = 18.dp,
                         strokeWidth = 2.6.dp,
                         showThumb = false,
+                        loading = loading,
                         frameRate = 30,
                         voice = { com.glasscast.app.player.VoiceLevel.current() }
                     )
@@ -394,7 +401,14 @@ fun MiniPlayer(
                 }
                 .drawWithContent {
                     val b = m.bubblePhase(collapse.value.coerceIn(0f, 1f))
+                    if (!home) {
+                        seaClip.reset()
+                        seaClip.addRoundRect(RoundRect(0f, 0f, size.width, size.height, CornerRadius(m.artCorner)))
+                        clipPath(seaClip) { this@drawWithContent.drawContent() }
+                        return@drawWithContent
+                    }
                     MiniArtShape.sea = tokens != null
+                    MiniArtShape.seven = false
                     if (tokens != null) {
                         // Sea Glass: one outline all the way, a rounded
                         // square on the card becoming the pebble as it
@@ -510,7 +524,7 @@ private class MorphMetrics(density: androidx.compose.ui.unit.Density) {
  * full player's, so the two read as one control at two sizes.
  */
 @Composable
-private fun MiniPlayButton(
+internal fun MiniPlayButton(
     isPlaying: Boolean,
     fill: androidx.compose.ui.graphics.Color,
     tint: androidx.compose.ui.graphics.Color,
@@ -524,8 +538,9 @@ private fun MiniPlayButton(
     Box(
         Modifier
             .size(48.dp)
-            .clip(RoundedCornerShape(corner))
-            .background(fill)
+            .then(if (com.glasscast.app.ui.liquid.LocalLiquid.current != null) Modifier.tonePiece(fill, corner.coerceAtLeast(0.dp), light = 0.6f) else Modifier)
+            .clip(RoundedCornerShape(corner.coerceAtLeast(0.dp)))
+            .then(if (com.glasscast.app.ui.liquid.LocalLiquid.current != null) Modifier else Modifier.background(fill))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {

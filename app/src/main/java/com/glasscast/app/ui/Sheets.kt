@@ -1,8 +1,6 @@
 package com.glasscast.app.ui
 
 import androidx.compose.foundation.clickable
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -14,12 +12,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -58,8 +54,6 @@ import java.util.Locale
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.clip
 
 private val SPEED_PRESETS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
 
@@ -309,61 +303,21 @@ fun AddFeedPanel(expanded: Boolean, anchor: MenuAnchor?, store: FeedStore, onDis
                 }
             }
         }
-        androidx.compose.foundation.text.BasicTextField(
+        PanelField(
             value = url,
-            onValueChange = {
+            onChange = {
                 url = it
                 error = null
             },
-            singleLine = true,
-            textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.ink),
-            cursorBrush = androidx.compose.ui.graphics.SolidColor(c.accent),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
-            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { add() }),
-            modifier = Modifier
-                .fillMaxWidth()
-                .focusRequester(focus),
-            decorationBox = { field ->
-                androidx.compose.foundation.layout.Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(c.tile)
-                        .padding(horizontal = 18.dp, vertical = 16.dp)
-                ) {
-                    if (url.isEmpty()) {
-                        Text("https://example.com/feed.xml", style = MaterialTheme.typography.bodyLarge, color = c.muted, maxLines = 1)
-                    }
-                    field()
-                }
-            }
+            hint = "https://example.com/feed.xml",
+            c = c,
+            keyboard = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+            actions = androidx.compose.foundation.text.KeyboardActions(onDone = { add() }),
+            focus = focus
         )
-        error?.let {
-            Spacer(Modifier.height(8.dp))
-            Text(text = it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-        }
+        PanelError(error)
         Spacer(Modifier.height(10.dp))
-        val onAccent = if (c.accent.luminance() > 0.55f) Color(0xFF111114) else Color.White
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .height(54.dp)
-                .clip(RoundedCornerShape(percent = 50))
-                .background(if (url.isBlank()) c.tile else c.accent)
-                .clickable(enabled = url.isNotBlank() && !busy) { add() },
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (busy) {
-                CircularProgressIndicator(strokeWidth = 2.dp, color = onAccent, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(10.dp))
-            }
-            Text(
-                text = if (busy) tr("Adding…") else tr("Add"),
-                style = MaterialTheme.typography.titleMedium,
-                color = if (url.isBlank()) c.muted else onAccent
-            )
-        }
+        PanelButton(if (busy) tr("Adding…") else tr("Add"), c, fill = c.accent, busy = busy, enabled = url.isNotBlank()) { add() }
         Spacer(Modifier.height(12.dp))
         Text(
             text = tr("Looking for a show by name? Use the Search tab."),

@@ -55,13 +55,8 @@ object LiquidIcons {
         )
     }
 
-    val Search: ImageVector by lazy {
-        glyph(
-            "liquid.search",
-            "M10.4,3.4C14.27,3.4 17.4,6.53 17.4,10.4C17.4,14.27 14.27,17.4 10.4,17.4C6.53,17.4 3.4,14.27 3.4,10.4C3.4,6.53 6.53,3.4 10.4,3.4ZM10.4,5.4C7.64,5.4 5.4,7.64 5.4,10.4C5.4,13.16 7.64,15.4 10.4,15.4C13.16,15.4 15.4,13.16 15.4,10.4C15.4,7.64 13.16,5.4 10.4,5.4Z" to false,
-            "M14.52,16.28L19.52,21.28A1.25,1.25 0 0 0 21.28,19.52L16.28,14.52A1.25,1.25 0 0 0 14.52,16.28Z" to false
-        )
-    }
+    /** Jonathan's own ([com.glasscast.app.ui.OwnGlyphs]). */
+    val Search: ImageVector get() = com.glasscast.app.ui.OwnGlyphs.SearchPodcasts
 
     val Settings: ImageVector by lazy {
         glyph(

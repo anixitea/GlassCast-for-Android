@@ -1,5 +1,16 @@
 package com.glasscast.app.tv
 
+import androidx.compose.ui.focus.onFocusChanged
+import com.glasscast.app.ui.liquid.quiet
+import com.glasscast.app.ui.liquid.drawTonePiece
+import com.glasscast.app.ui.formatLength
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.runtime.CompositionLocalProvider
+import com.glasscast.app.ui.liquid.clear
+import com.glasscast.app.ui.liquid.filled
+import com.glasscast.app.ui.liquid.liquidBackdrop
+import com.glasscast.app.ui.liquid.tonePiece
 import com.glasscast.app.ui.tr
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -14,7 +25,6 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -36,7 +46,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Pause
@@ -44,7 +53,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material3.Icon
+import com.glasscast.app.ui.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -136,6 +145,7 @@ import androidx.compose.material.icons.outlined.BookmarkBorder
 import com.glasscast.app.data.Bookmark
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import com.glasscast.app.ui.OwnGlyphs
 import com.glasscast.app.ui.rememberSteadyPlaying
 import com.glasscast.app.ui.seaglass.GlassRecipe
 import com.glasscast.app.ui.seaglass.LocalSea
@@ -144,8 +154,12 @@ import com.glasscast.app.ui.seaglass.drawSeaWash
 import com.glasscast.app.ui.seaglass.seaPigment
 import com.glasscast.app.ui.seaglass.seaWash
 
-private enum class TvPanel(val label: String) {
-    UP_NEXT(tr("Up Next")), INFO(tr("Notes")), BOOKMARKS(tr("Bookmarks")), SOUND(tr("Speed & sound")), TIMER(tr("Timer"))
+private enum class TvPanel(val label: String, val icon: ImageVector) {
+    UP_NEXT(tr("Up Next"), OwnGlyphs.UpNext),
+    INFO(tr("Notes"), Icons.Outlined.Info),
+    BOOKMARKS(tr("Bookmarks"), Icons.Filled.Bookmark),
+    SOUND(tr("Speed & sound"), OwnGlyphs.Pulse),
+    TIMER(tr("Timer"), Icons.Filled.Bedtime)
 }
 
 private val Speeds = listOf(0.8f, 1f, 1.2f, 1.5f, 1.8f, 2f)
@@ -186,6 +200,8 @@ fun TvPlayerScreen(
     onPlayFromUpNext: (Int) -> Unit,
     onRemoveFromUpNext: (Episode) -> Unit,
     onClose: () -> Unit,
+    /** False while it's on its way out. */
+    open: Boolean = true,
     skipSilence: Boolean = false,
     voiceBoost: Boolean = false,
     onSkipSilenceChange: (Boolean) -> Unit = {},
@@ -244,7 +260,18 @@ fun TvPlayerScreen(
         else -> null
     }
 
-    LaunchedEffect(panel, transcriptOpen) { if (panel == null && !transcriptOpen) playFocus.requestWhenReady() }
+    // Opens on play. Closing the side panel or the transcript goes back to the
+    // button that opened it.
+    val keeper = remember { TvFocusKeeper() }
+    LaunchedEffect(panel, transcriptOpen) { if (panel == null && !transcriptOpen && !keeper.back()) playFocus.requestWhenReady() }
+    // Whatever takes the remote out of the player while it's open (Next going
+    // dim under it with the last of Up Next), play has it.
+    var inPlayer by remember { mutableStateOf(true) }
+    LaunchedEffect(inPlayer, open) {
+        if (inPlayer || !open) return@LaunchedEffect
+        delay(120)
+        playFocus.requestWhenReady()
+    }
     BackHandler { if (panel != null) panel = null else onClose() }
 
     fun open(p: TvPanel) {
@@ -252,26 +279,50 @@ fun TvPlayerScreen(
         panel = p
     }
 
-    Box(Modifier.fillMaxSize()) {
-        TvCoverBackdrop(url = art, colors = colors)
+    // Material Glass: the cover fills the left of the screen, top to bottom,
+    // and melts into the page, as the phone's does downward.
+    val tones = colors.tones
+    // What the side panel lies over, kept only while it's open.
+    val under = com.glasscast.app.ui.liquid.rememberPageBackdrop(colors.background)
+    val quiet = tones?.onSurfaceVariant ?: Color.White.copy(alpha = 0.72f)
+    Box(Modifier.fillMaxSize().onFocusChanged { inPlayer = it.hasFocus }.tvKeepsIn()) {
+        CompositionLocalProvider(LocalTvFocusKeeper provides keeper) {
+        Box(Modifier.fillMaxSize().liquidBackdrop(if (panel != null) under else null)) {
+        CompositionLocalProvider(LocalTvBackdropMoving provides (LocalTvBackdropMoving.current && panel == null)) {
+            TvCoverBackdrop(url = art, colors = colors)
+        }
+        if (tones != null) Artwork(
+            url = art,
+            sizeDp = 540.dp,
+            corner = 0.dp,
+            modifier = Modifier.align(Alignment.CenterStart).meltsInto(right = 0.40f)
+        )
 
         Row(
             Modifier
                 .fillMaxSize()
-                .padding(horizontal = TvSpacing.overscanH * 1.4f, vertical = TvSpacing.overscanV),
+                .padding(
+                    start = if (tones != null) 0.dp else TvSpacing.overscanH * 1.4f,
+                    end = if (tones != null) TvSpacing.overscanH else TvSpacing.overscanH * 1.4f,
+                    top = TvSpacing.overscanV, bottom = TvSpacing.overscanV
+                ),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Artwork(url = art, sizeDp = 400.dp, corner = 30.dp, modifier = Modifier.seaCoverPool(art, 30.dp))
-            Spacer(Modifier.width(64.dp))
+            if (tones != null) {
+                Spacer(Modifier.width(536.dp))
+            } else {
+                Artwork(url = art, sizeDp = 400.dp, corner = 30.dp, modifier = Modifier.seaCoverPool(art, 30.dp))
+                Spacer(Modifier.width(64.dp))
+            }
             Column(Modifier.weight(1f)) {
                 Text(
-                    text = (feed?.title ?: "").uppercase(),
-                    style = MaterialTheme.typography.labelLarge,
+                    text = if (tones != null) feed?.title.orEmpty() else (feed?.title ?: "").uppercase(),
+                    style = if (tones != null) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelLarge,
                     color = accent,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(if (tones != null) 2.dp else 6.dp))
                 key(episode.guid) {
                     Text(
                         text = episode.title,
@@ -283,18 +334,28 @@ fun TvPlayerScreen(
                             .basicMarquee(iterations = 1, initialDelayMillis = 1_500)
                     )
                 }
-                Spacer(Modifier.height(26.dp))
+                if (tones != null) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = listOf(formatDate(episode.pubDate), formatLength(if (durationMs > 0) durationMs else episode.durationMs))
+                            .filter { it.isNotBlank() }.joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = quiet,
+                        maxLines = 1
+                    )
+                }
+                Spacer(Modifier.height(if (tones != null) 20.dp else 26.dp))
                 TvScrubber(
                     progress = progress, playing = isPlaying, accent = accent, onSeekBy = onSeekBy,
                     marks = adMarks, markColor = colors.adMark
                 )
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                    Text(formatTime(positionMs), style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.72f))
+                    Text(formatTime(positionMs), style = MaterialTheme.typography.labelLarge, color = quiet)
                     Spacer(Modifier.weight(1f))
                     Text(
                         "-" + formatTime((durationMs - positionMs).coerceAtLeast(0L)),
                         style = MaterialTheme.typography.labelLarge,
-                        color = Color.White.copy(alpha = 0.72f)
+                        color = quiet
                     )
                 }
                 Spacer(Modifier.height(28.dp))
@@ -343,12 +404,41 @@ fun TvPlayerScreen(
                 // other language is longer); the side panel names each tab.
                 // Values show where there is one: queue length, speed, the
                 // timer's time left.
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(groupGap)) {
+                val bar = com.glasscast.app.ui.liquid.LocalLiquid.current?.flipped
+                if (bar != null) {
+                    // Material Glass: the phone's bar under the player, light
+                    // where the page is dark, the one the remote is on filled.
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(66.dp)
+                            .tonePiece(bar.container.copy(alpha = 0.60f))
+                            .padding(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        @Composable
+                        fun Slot(onClick: () -> Unit, content: @Composable (Color) -> Unit) = TvGlass(
+                            accent = accent, modifier = Modifier.weight(1f).fillMaxHeight(),
+                            bare = true, grow = 1f, glass = bar, onClick = onClick
+                        ) { ink -> content(ink) }
+                        Slot({ open(TvPanel.UP_NEXT) }) {
+                            TvBarContent(OwnGlyphs.UpNext, tr("Up Next"), upNext.size.takeIf { n -> n > 0 }?.toString(), it)
+                        }
+                        Slot({ transcriptOpen = true }) {
+                            com.glasscast.app.ui.TranscriptGlyph(tint = it, size = 26.dp, contentDescription = tr("Transcript"))
+                        }
+                        Slot({ open(TvPanel.BOOKMARKS) }) {
+                            TvBarContent(if (bookmarks.isEmpty()) Icons.Outlined.BookmarkBorder else Icons.Filled.Bookmark, tr("Bookmarks"), bookmarks.size.takeIf { n -> n > 0 }?.toString(), it)
+                        }
+                        Slot({ open(TvPanel.SOUND) }) { TvBarContent(OwnGlyphs.Pulse, tr("Speed & sound"), null, it) }
+                        Slot({ open(TvPanel.TIMER) }) { TvBarContent(Icons.Filled.Bedtime, tr("Sleep timer"), timerLabel, it) }
+                    }
+                } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(groupGap)) {
                     TvGroupButton(
                         corners = TvCorners(30.dp, 10.dp, 10.dp, 30.dp), height = 60.dp,
                         accent = accent, glyph = glyph, modifier = Modifier.weight(1f), seed = 11, onClick = { open(TvPanel.UP_NEXT) }
                     ) {
-                        TvBarContent(Icons.AutoMirrored.Filled.QueueMusic, tr("Up Next"), upNext.size.takeIf { n -> n > 0 }?.toString(), it)
+                        TvBarContent(OwnGlyphs.UpNext, tr("Up Next"), upNext.size.takeIf { n -> n > 0 }?.toString(), it)
                     }
                     TvGroupButton(
                         corners = TvCorners.all(10.dp), height = 60.dp,
@@ -367,7 +457,7 @@ fun TvPlayerScreen(
                         corners = TvCorners.all(10.dp), height = 60.dp,
                         accent = accent, glyph = glyph, modifier = Modifier.weight(1f), seed = 14, onClick = { open(TvPanel.SOUND) }
                     ) {
-                        TvBarContent(null, tr("Speed & sound"), speedLabel(speed), it)
+                        TvBarContent(OwnGlyphs.Pulse, tr("Speed & sound"), null, it)
                     }
                     TvGroupButton(
                         corners = TvCorners(10.dp, 30.dp, 30.dp, 10.dp), height = 60.dp,
@@ -378,7 +468,11 @@ fun TvPlayerScreen(
                 }
             }
         }
+        }
 
+        }
+
+        CompositionLocalProvider(LocalTvBehind provides under) {
         AnimatedVisibility(
             visible = panel != null,
             enter = slideInHorizontally(spring(dampingRatio = 0.9f, stiffness = 500f)) { it } + fadeIn(),
@@ -417,6 +511,7 @@ fun TvPlayerScreen(
                 onMoveInUpNext = onMoveInUpNext
             )
         }
+        }
 
         AnimatedVisibility(
             visible = transcriptOpen,
@@ -446,13 +541,11 @@ private fun speedLabel(speed: Float): String =
 
 /** One panel-bar slot: an icon, a value, or both. */
 @Composable
-private fun TvBarContent(icon: ImageVector?, description: String, value: String?, tint: Color) {
+private fun TvBarContent(icon: ImageVector, description: String, value: String?, tint: Color) {
     Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (icon != null) {
-            Icon(icon, contentDescription = description, tint = tint, modifier = Modifier.size(24.dp))
-        }
+        Icon(icon, contentDescription = description, tint = tint, modifier = Modifier.size(24.dp))
         if (value != null) {
-            if (icon != null) Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(8.dp))
             Text(
                 text = value,
                 style = MaterialTheme.typography.titleSmall,
@@ -582,7 +675,8 @@ private fun TvGroupButton(
     // except play, which keeps the Original's shape (round while paused, a
     // rounded square while playing) as a slab of the cover's glass, part lit
     // at rest.
-    if (tvLiquid()) {
+    val tones = tvTones()
+    if (tones != null) {
         androidx.compose.foundation.layout.BoxWithConstraints(
             modifier.height(height),
             contentAlignment = Alignment.Center
@@ -615,32 +709,29 @@ private fun TvGroupButton(
                         scaleY = s
                         alpha = if (enabled) 1f else 0.4f
                     }
-                    .tvClearGlass(
+                    .tvGlassControl(
                         shape = glassShape,
-                        accent = accent,
+                        tones = tones,
                         amount = { rest + (1f - rest) * focus.value },
                         glow = { if (pressed) 1f else 0f },
-                        lift = { focus.value },
-                        visible = { if (bare) focus.value else 1f }
+                        lift = { focus.value }
                     )
-                    .focusable(enabled = enabled, interactionSource = interaction)
-                    .clickable(enabled = enabled, interactionSource = interaction, indication = null, onClick = onClick),
+                    .tvKeepsFocus()
+                    .tvPress(interaction, enabled, onClick),
                 contentAlignment = Alignment.Center
             ) {
-                content(if (focused || primary && rest > 0.5f) glyph else Color.White)
+                content(if (focused) tones.onPrimary else tones.onContainer)
             }
         }
         return
     }
-    val tokens = LocalSea.current
-    if (tokens != null) {
+    if (LocalSea.current != null) {
         androidx.compose.foundation.layout.BoxWithConstraints(
             modifier.height(height),
             contentAlignment = Alignment.Center
         ) {
             val round = !primary && height >= 70.dp
             TvGlass(
-                tokens = tokens,
                 accent = accent,
                 modifier = if (round) Modifier.size(minOf(maxWidth, height)) else Modifier.fillMaxSize(),
                 rest = if (primary) 0.4f else 0f,
@@ -691,8 +782,8 @@ private fun TvGroupButton(
                 clip = true
             }
             .drawBehind { drawRect(fill.value) }
-            .focusable(enabled = enabled, interactionSource = interaction)
-            .clickable(enabled = enabled, interactionSource = interaction, indication = null, onClick = onClick),
+            .tvKeepsFocus()
+            .tvPress(interaction, enabled, onClick),
         contentAlignment = Alignment.Center
     ) {
         content(if (focused) glyph else Color.White)
@@ -712,13 +803,16 @@ private fun TvScrubber(
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val lit by animateFloatAsState(if (focused) 1f else 0f, tween(180), label = "scrubLit")
-    val glassRod = tvLiquid()
+    val glass = tvTones()
     Box(
         Modifier
             .fillMaxWidth()
             .height(48.dp)
-            .clip(RoundedCornerShape(24.dp))
-            .background(Color.White.copy(alpha = 0.12f * lit))
+            .then(
+                if (glass != null) Modifier.drawBehind {
+                    if (lit > 0f) drawTonePiece(androidx.compose.ui.geometry.RoundRect(0f, 0f, size.width, size.height, androidx.compose.ui.geometry.CornerRadius(size.height / 2f)), glass.quiet(), soft = true, strength = lit)
+                } else Modifier.clip(RoundedCornerShape(24.dp)).background(Color.White.copy(alpha = 0.12f * lit))
+            )
             .onPreviewKeyEvent { e ->
                 if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when (e.key) {
@@ -727,6 +821,7 @@ private fun TvScrubber(
                     else -> false
                 }
             }
+            .tvKeepsFocus()
             .focusable(interactionSource = interaction)
             .padding(horizontal = 16.dp),
         contentAlignment = Alignment.CenterStart
@@ -744,9 +839,6 @@ private fun TvScrubber(
             voice = { VoiceLevel.current() },
             marks = marks,
             markColor = markColor,
-            // Glass: the phone's rod of glass, which swells while it's focused.
-            glassLine = glassRod,
-            held = glassRod && focused
         )
     }
 }
@@ -790,27 +882,39 @@ private fun TvSidePanel(
             .fillMaxHeight()
             .width(600.dp)
             .padding(vertical = TvSpacing.overscanV, horizontal = 28.dp)
-            .tvPanel(RoundedCornerShape(34.dp), container = tvPanelColor(colors).copy(alpha = 0.97f))
-            .padding(horizontal = 28.dp, vertical = 26.dp)
+            .tvPanel(34.dp, container = tvPanelColor(colors).copy(alpha = 0.97f))
+            .tvKeepsIn()
+            .padding(horizontal = 28.dp, vertical = 20.dp)
     ) {
-        // Five tabs can outgrow the panel in a longer language; the row
-        // scrolls, and focus brings the chosen one into view.
+        // Symbols, the one that's open with its name beside it, as the phone's
+        // bars have them. All five fit, in any language; a very long name
+        // still scrolls.
         Row(
-            Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            Modifier.horizontalScroll(rememberScrollState()).padding(7.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             TvPanel.entries.forEach { t ->
-                TvChip(
-                    label = t.label,
-                    selected = t == tab,
+                TvGlass(
                     accent = accent,
-                    glyph = glyph,
-                    modifier = if (t == tab) Modifier.focusRequester(tabFocus) else Modifier,
+                    modifier = Modifier.height(52.dp).then(if (t == tab) Modifier.focusRequester(tabFocus) else Modifier),
+                    filled = t == tab,
+                    focusLights = false,
+                    recipe = GlassRecipe.Quiet,
+                    seed = glassSeed(t.name),
+                    grow = 1.03f,
                     onClick = { onTab(t) }
-                )
+                ) { ink ->
+                    Row(Modifier.padding(horizontal = if (t == tab) 20.dp else 17.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(t.icon, contentDescription = t.label, tint = ink, modifier = Modifier.size(24.dp))
+                        if (t == tab) {
+                            Spacer(Modifier.width(10.dp))
+                            Text(t.label, style = MaterialTheme.typography.titleSmall, color = ink, maxLines = 1)
+                        }
+                    }
+                }
             }
         }
-        Spacer(Modifier.height(22.dp))
+        Spacer(Modifier.height(16.dp))
         when (tab) {
             TvPanel.UP_NEXT -> {
                 if (upNext.isEmpty()) {
@@ -857,7 +961,7 @@ private fun TvSidePanel(
                             style = MaterialTheme.typography.bodyLarge,
                             color = Color.White.copy(alpha = if (focused) 1f else 0.82f),
                             modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(RoundedCornerShape(18.dp))
                                 .background(Color.White.copy(alpha = if (focused) 0.08f else 0f))
                                 .focusable(interactionSource = interaction)
                                 .padding(8.dp)
@@ -868,20 +972,19 @@ private fun TvSidePanel(
 
             // Scrolls, in case speed, sound and ads outgrow the panel.
             TvPanel.SOUND -> Column(Modifier.verticalScroll(rememberScrollState())) {
-                TvPanelLabel(tr("SPEED"))
+                TvPanelLabel(tr("Speed"))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Speeds.forEach { s ->
                         TvChip(
                             label = speedLabel(s),
                             selected = kotlin.math.abs(speed - s) < 0.01f,
                             accent = accent,
-                            glyph = glyph,
                             onClick = { onSpeedChange(s) }
                         )
                     }
                 }
-                Spacer(Modifier.height(26.dp))
-                TvPanelLabel(tr("SOUND"))
+                Spacer(Modifier.height(20.dp))
+                TvPanelLabel(tr("Sound"))
                 TvToggleRow(tr("Skip Silence"), skipSilence, accent) { onSkipSilenceChange(!skipSilence) }
                 TvToggleRow(tr("Boost Voices"), voiceBoost, accent) { onVoiceBoostChange(!voiceBoost) }
                 TvToggleRow(tr("Skip Ads"), skipAds, accent) { onSkipAdsChange(!skipAds) }
@@ -962,7 +1065,7 @@ private fun TvUpNextList(
 
     LazyColumn(
         state = listState,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(tvRowGap()),
         contentPadding = PaddingValues(bottom = 12.dp)
     ) {
         itemsIndexed(upNext, key = { _, e -> e.guid }) { index, e ->
@@ -1012,7 +1115,8 @@ private fun TvUpNextList(
                         .weight(1f)
                         .tvFocusableRow(
                             accent = accent,
-                            surface = Color.White,
+                            shape = tvRowShape(index == 0, index == upNext.lastIndex),
+                            rest = tvPanelTile(),
                             onLongClick = {
                                 moving = e.guid
                                 keys.swallowUp = true
@@ -1080,9 +1184,11 @@ private fun TvBookmarkList(
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .tvFocusableRow(accent = accent, surface = Color.White, onClick = onAdd)
-                    .background(accent.copy(alpha = 0.16f))
-                    .padding(horizontal = 14.dp, vertical = 14.dp),
+                    .tvFocusableRow(
+                        accent = accent, onClick = onAdd,
+                        shape = tvRowShape(first = true, last = true), rest = tvPanelTile()
+                    )
+                    .padding(horizontal = 18.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(Icons.Outlined.BookmarkAdd, contentDescription = null, tint = accent, modifier = Modifier.size(24.dp))
@@ -1109,7 +1215,10 @@ private fun TvBookmarkList(
                 Row(
                     Modifier
                         .weight(1f)
-                        .tvFocusableRow(accent = accent, surface = Color.White, onClick = { onSeekTo(b.positionMs) })
+                        .tvFocusableRow(
+                            accent = accent, onClick = { onSeekTo(b.positionMs) },
+                            shape = tvRowShape(first = true, last = true), rest = tvPanelTile()
+                        )
                         .padding(horizontal = 12.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -1149,46 +1258,38 @@ private fun TvBookmarkList(
 
 @Composable
 private fun TvPanelLabel(text: String) {
-    Text(text, style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.6f))
+    val ink = Color.White.copy(alpha = 0.6f)
+    com.glasscast.app.ui.Caption(text, color = ink)
     Spacer(Modifier.height(10.dp))
 }
 
-/** A small pill: selected fills with the accent; focus rings it. */
+/** A small pill: the one that's chosen is filled, and the one the remote is on has a ring. */
 @Composable
 internal fun TvChip(
     label: String,
     selected: Boolean,
     accent: Color,
-    glyph: Color,
     modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
     onClick: () -> Unit
 ) {
-    val tokens = LocalSea.current
-    if (tokens != null || tvLiquid()) {
-        TvGlass(
-            tokens = tokens,
-            accent = accent,
-            modifier = modifier.height(48.dp),
-            filled = selected,
-            focusLights = false,
-            recipe = GlassRecipe.Quiet,
-            seed = glassSeed(label),
-            grow = 1.05f,
-            onClick = onClick
-        ) { ink ->
-            Text(label, style = MaterialTheme.typography.titleSmall, color = ink, maxLines = 1, modifier = Modifier.padding(horizontal = 18.dp))
+    TvGlass(
+        accent = accent,
+        modifier = modifier.height(48.dp),
+        filled = selected,
+        focusLights = false,
+        recipe = GlassRecipe.Quiet,
+        seed = glassSeed(label),
+        grow = 1.05f,
+        onClick = onClick
+    ) { ink ->
+        Row(Modifier.padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (icon != null) {
+                Icon(icon, contentDescription = null, tint = ink, modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(9.dp))
+            }
+            Text(label, style = MaterialTheme.typography.titleSmall, color = ink, maxLines = 1)
         }
-        return
-    }
-    Box(
-        modifier
-            .height(48.dp)
-            .tvFocusable(shape = RoundedCornerShape(24.dp), accent = Color.White, onClick = onClick)
-            .background(if (selected) accent else Color.White.copy(alpha = 0.12f))
-            .padding(horizontal = 18.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(label, style = MaterialTheme.typography.titleSmall, color = if (selected) glyph else Color.White, maxLines = 1)
     }
 }
 
@@ -1197,28 +1298,12 @@ private fun TvToggleRow(label: String, checked: Boolean, accent: Color, onToggle
     Row(
         Modifier
             .fillMaxWidth()
-            .tvFocusableRow(accent = accent, surface = Color.White, onClick = onToggle)
-            .padding(horizontal = 14.dp, vertical = 14.dp),
+            .tvFocusableRow(accent = accent, onClick = onToggle, shape = tvRowShape(first = true, last = true))
+            .padding(horizontal = 18.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(label, style = MaterialTheme.typography.titleMedium, color = Color.White, modifier = Modifier.weight(1f))
-        val knob by animateFloatAsState(if (checked) 1f else 0f, spring(dampingRatio = 0.7f), label = "toggle")
-        Box(
-            Modifier
-                .width(56.dp)
-                .height(32.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(if (checked) accent else Color.White.copy(alpha = 0.22f))
-                .padding(4.dp)
-        ) {
-            Box(
-                Modifier
-                    .graphicsLayer { translationX = knob * 24.dp.toPx() }
-                    .size(24.dp)
-                    .clip(CircleShape)
-                    .background(if (checked) Color(0xFF15121A) else Color.White)
-            )
-        }
+        TvSwitch(checked, accent)
     }
 }
 
@@ -1227,8 +1312,8 @@ private fun TvOptionRow(label: String, selected: Boolean, accent: Color, onClick
     Row(
         Modifier
             .fillMaxWidth()
-            .tvFocusableRow(accent = accent, surface = Color.White, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 13.dp),
+            .tvFocusableRow(accent = accent, onClick = onClick, shape = tvRowShape(first = true, last = true))
+            .padding(horizontal = 18.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(label, style = MaterialTheme.typography.titleMedium, color = Color.White, modifier = Modifier.weight(1f))
@@ -1281,6 +1366,28 @@ internal fun TvCoverBackdrop(url: String, colors: ArtworkColors, darken: Float =
         soft = withContext(Dispatchers.Default) { com.glasscast.app.ui.softened(source).asImageBitmap() }
     }
     val clock = rememberDriftClock(LocalTvBackdropMoving.current)
+    // Material Glass: the page is the color its cover ends in, with the
+    // cover's light moving in it; it falls to that color, not to black.
+    val tones = colors.tones
+    if (tones != null) {
+        Box(Modifier.fillMaxSize().background(tones.surface)) {
+            Crossfade(targetState = soft, animationSpec = tween(700), label = "backdropCover") { image ->
+                if (image != null) DriftingCover(image, clock)
+            }
+            // A pale cover needs more of the page's color over it, for the words.
+            val hold = 0.52f + 0.30f * colors.meshBase.luminance()
+            fun a(more: Float) = ((hold + more) * darken).coerceIn(0f, 0.94f)
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(
+                        if (even) Brush.verticalGradient(0f to tones.wash.copy(alpha = a(0f)), 1f to tones.surface.copy(alpha = a(0.20f)))
+                        else Brush.horizontalGradient(0f to tones.surface.copy(alpha = a(0.10f)), 1f to tones.surface.copy(alpha = a(0.14f)))
+                    )
+            )
+        }
+        return
+    }
     Box(
         Modifier
             .fillMaxSize()

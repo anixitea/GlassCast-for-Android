@@ -6,7 +6,6 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -46,19 +45,25 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.wrapContentSize
+import com.glasscast.app.ui.liquid.clear
+import com.glasscast.app.ui.liquid.filled
+import com.glasscast.app.ui.liquid.tonePiece
+import com.glasscast.app.ui.liquid.tray
 import com.glasscast.app.ui.liquid.liquidGlass
+import com.glasscast.app.ui.liquid.quiet
+import com.glasscast.app.ui.liquid.tile
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.AllInclusive
-import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
+import com.glasscast.app.ui.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.SwipeToDismissBox
@@ -111,6 +116,7 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.BookmarkAdd
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.ui.layout.layout
 
 enum class PanelTab { UP_NEXT, INFO, BOOKMARKS, SPEED, TIMER }
 
@@ -164,20 +170,55 @@ fun PlayerPanel(
     glass: com.glasscast.app.ui.seaglass.Pigment? = null,
     /** Liquid Glass: the player's picture, for the panel to be glass over. */
     glassBackdrop: com.glasscast.app.ui.liquid.LiquidBackdrop? = null,
+    /** Material Glass: the strip's own colors at rest, the opposite of the page's, as the tab bar's are. */
+    barTones: com.glasscast.app.ui.liquid.GlassTones? = null,
     onTab: (PanelTab) -> Unit,
     onDrag: (Float) -> Unit,
     onDragEnd: (Float) -> Unit,
     modifier: Modifier = Modifier,
     body: @Composable (PanelTab) -> Unit
 ) {
-    androidx.compose.runtime.CompositionLocalProvider(LocalPanelInk provides ink) {
+    androidx.compose.runtime.CompositionLocalProvider(LocalPanelInk provides (glassBackdrop?.tones?.onContainer ?: ink)) {
         if (glassBackdrop != null) {
-            LiquidPanelContent(expand, tab, upNextCount, bookmarkCount, speed, timerArmed, accent, glassBackdrop, onTab, onDrag, onDragEnd, modifier, body)
+            LiquidPanelContent(expand, tab, upNextCount, bookmarkCount, speed, timerArmed, accent, glassBackdrop, barTones ?: glassBackdrop.tones, onTab, onDrag, onDragEnd, modifier, body)
         } else {
             PanelContent(expand, tab, art, upNextCount, bookmarkCount, speed, timerArmed, surface, accent, glass, onTab, onDrag, onDragEnd, modifier, body)
         }
     }
 }
+
+/**
+ * What a tab is called, in the room its buttons leave: in smaller letters when
+ * it takes that to show all of it, as it does in some languages, and cut short
+ * only where even that isn't enough and it has no shorter name. [room] is what
+ * there'll be once the panel is open, for a title whose room grows with it:
+ * the letters don't.
+ */
+@Composable
+private fun PanelName(shown: PanelTab?, style: androidx.compose.ui.text.TextStyle, room: Dp = Dp.Unspecified) {
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val long = panelTitle(shown)
+    val short = if (shown == PanelTab.TIMER) tr("Timer") else long
+    fun wide(name: String) = measurer.measure(name, style, softWrap = false, maxLines = 1).size.width
+    val needs = androidx.compose.runtime.remember(long, short, style, measurer) { wide(long) to wide(short) }
+    androidx.compose.foundation.layout.BoxWithConstraints {
+        val has = if (room == Dp.Unspecified) constraints.maxWidth.toFloat() else with(androidx.compose.ui.platform.LocalDensity.current) { room.toPx() }
+        val whole = needs.first * SmallestName <= has
+        val need = if (whole) needs.first else needs.second
+        // A hair less than all of it: letters don't get narrower quite as evenly as numbers do.
+        val k = if (need <= has) 1f else (has * 0.985f / need).coerceIn(SmallestName, 1f)
+        Text(
+            text = if (whole) long else short,
+            style = if (k == 1f) style else style.copy(fontSize = style.fontSize * k),
+            color = Ink,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+private const val SmallestName = 0.76f
 
 /** The panel's title for a tab, and the line under it. */
 @Composable
@@ -205,7 +246,7 @@ private fun panelSubtitle(shown: PanelTab?, upNextCount: Int, bookmarkCount: Int
 }
 
 /**
- * Liquid Glass's panel. At rest it's a capsule of glass floating over the
+ * Material Glass's panel. At rest it's a capsule of glass floating over the
  * foot of the player, the five buttons spread along it. Pulled up, the
  * capsule grows out to the edges and up into a sheet of the same glass, the
  * buttons gather to the right and the tab's title comes in at the left. It
@@ -222,6 +263,7 @@ private fun LiquidPanelContent(
     timerArmed: Boolean,
     accent: Color,
     backdrop: com.glasscast.app.ui.liquid.LiquidBackdrop,
+    barTones: com.glasscast.app.ui.liquid.GlassTones,
     onTab: (PanelTab) -> Unit,
     onDrag: (Float) -> Unit,
     onDragEnd: (Float) -> Unit,
@@ -230,6 +272,14 @@ private fun LiquidPanelContent(
 ) {
     val e = expand.coerceIn(0f, 1f)
     val open = e > 0.5f
+    // At rest it's a bar, and stands off the page as the tab bar does (dark
+    // on a light page, pale on a dark one). Opening, it turns into a page of
+    // the player's own light or dark, so reading in bed isn't a bright sheet.
+    // The glass turns all the way; what's written on it turns in the middle
+    // of that, quickly, so it's never long the same gray as the glass.
+    val turned = com.glasscast.app.ui.liquid.smooth(0.06f, 0.62f, e)
+    val glassTones = com.glasscast.app.ui.liquid.mixTones(barTones, backdrop.tones, turned)
+    val panelInk = androidx.compose.ui.graphics.lerp(barTones.onContainer, backdrop.tones.onContainer, com.glasscast.app.ui.liquid.smooth(0.36f, 0.64f, turned))
     // The capsule: in from the sides and off the top edge at rest, the
     // height of the header strip less its margins.
     val capsule = PanelHeaderHeight - 14.dp
@@ -238,21 +288,40 @@ private fun LiquidPanelContent(
         val top = 6.dp * (1f - e)
         val shapeH = capsule + (maxHeight - capsule) * e
         val shape = RoundedCornerShape(34.dp)
-        // Pulled up, the glass reaches a little past the screen's sides and
-        // foot (2% wider), so the lines of light along its rim are out of
-        // sight there; only the top edge, rounded, keeps them. At the screen's
-        // edge they read as stray white lines.
-        val overhang = maxWidth * 0.01f * e
+        // Pulled up, it's as wide as the screen exactly, so both its top
+        // corners are whole, and only that top edge catches the light: down
+        // the screen's sides it read as stray white lines. (It used to reach
+        // past the sides to hide them, and took most of each corner with it.)
+        // It does reach past the foot.
         Box(
             Modifier
-                .offset(inset - overhang, top)
-                // Allowed past the panel's bounds. A plain size can't be wider
-                // than the screen: it was cut back to the screen's width while
-                // still shifted left, which left a gap down the right side.
+                .offset(inset, top)
+                // Allowed past the panel's bounds, at the foot.
                 .wrapContentSize(Alignment.TopStart, unbounded = true)
-                .size(maxWidth - inset * 2 + overhang * 2, shapeH + 24.dp * e)
+                .size(maxWidth - inset * 2, shapeH + 24.dp * e)
                 .panelShadow(34.dp) { 0.16f + 0.24f * (e * 3f).coerceIn(0f, 1f) }
-                .liquidGlass(backdrop, com.glasscast.app.ui.liquid.LiquidMaterial.panel(), corner = 34.dp, dark = true)
+                .liquidGlass(
+                    backdrop,
+                    // A bar of the usual glass at rest; pulled up it's a page of
+                    // text, so it gathers body and blur on the way.
+                    remember(e, glassTones, com.glasscast.app.ui.liquid.GlassFinish.liquid) {
+                        val rest = com.glasscast.app.ui.liquid.LiquidMaterial.regular(glassTones)
+                        val slab = com.glasscast.app.ui.liquid.LiquidMaterial.slab(glassTones)
+                        rest.copy(
+                            ink = barTones.onContainer, inkTo = backdrop.tones.onContainer, turned = turned,
+                            dusk = (if (barTones.dark) 1f - turned else 0f) + (if (backdrop.tones.dark) turned else 0f),
+                            tint = androidx.compose.ui.graphics.lerp(rest.tint, slab.tint, e),
+                            strength = rest.strength + (slab.strength - rest.strength) * e,
+                            // A page of it bends at the top edge only a little.
+                            bend = com.glasscast.app.ui.liquid.GlassFinish.Bend * (1f - 0.75f * e),
+                            blur = com.glasscast.app.ui.liquid.GlassFinish.barBlur.let { it + ((slab.blur ?: it) - it) * e },
+                            shadow = false
+                        )
+                    },
+                    corner = 34.dp,
+                    dark = glassTones.dark,
+                    sheet = e
+                )
         )
         Column(
             Modifier
@@ -278,17 +347,13 @@ private fun LiquidPanelContent(
                             onDragEnd = { onDragEnd(velocity * 60f) },
                             onDragCancel = { onDragEnd(0f) }
                         )
-                    }
-                    .padding(top = 7.dp)
+                    },
+                // Just the row, in the middle of the capsule. There was a
+                // handle over it, which said what the glass already does and
+                // pushed the symbols 5dp below the middle.
+                verticalArrangement = Arrangement.Center
             ) {
-                Box(
-                    Modifier
-                        .align(Alignment.CenterHorizontally)
-                        .size(width = 32.dp, height = 4.dp)
-                        .clip(CircleShape)
-                        .background(Ink.copy(alpha = 0.36f))
-                )
-                Spacer(Modifier.height(5.dp))
+                androidx.compose.runtime.CompositionLocalProvider(LocalPanelInk provides panelInk) {
                 androidx.compose.foundation.layout.BoxWithConstraints(
                     Modifier
                         .fillMaxWidth()
@@ -300,6 +365,7 @@ private fun LiquidPanelContent(
                     val packed = 46.dp * 5 + 8.dp
                     val rowW = maxWidth + (packed - maxWidth) * e
                     val titleShown = ((e - 0.35f) / 0.5f).coerceIn(0f, 1f)
+                    val titleRoom = maxWidth - packed - 18.dp
                     if (titleShown > 0f) {
                         Column(
                             Modifier
@@ -309,14 +375,7 @@ private fun LiquidPanelContent(
                                 .graphicsLayer { alpha = titleShown }
                         ) {
                             val shown = if (open) tab else null
-                            Text(
-                                text = panelTitle(shown),
-                                style = MaterialTheme.typography.titleMedium,
-                                color = Ink,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            PanelName(shown, MaterialTheme.typography.titleMedium, room = titleRoom)
                             Text(
                                 text = panelSubtitle(shown, upNextCount, bookmarkCount, speed, timerArmed),
                                 style = MaterialTheme.typography.bodySmall,
@@ -339,7 +398,7 @@ private fun LiquidPanelContent(
                                 Modifier
                                     .matchParentSize()
                                     .graphicsLayer { alpha = e }
-                                    .liquidGlass(backdrop, com.glasscast.app.ui.liquid.LiquidMaterial.inset(), corner = 20.dp, dark = true)
+                                    .tonePiece(glassTones.tray(), 24.dp)
                             )
                         }
                         Row(
@@ -348,33 +407,34 @@ private fun LiquidPanelContent(
                                 .padding(4.dp),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            PanelTabButton(open && tab == PanelTab.UP_NEXT, { onTab(PanelTab.UP_NEXT) }, backdrop) {
-                                Icon(Icons.AutoMirrored.Filled.QueueMusic, tr("Up Next"), Modifier.size(21.dp), tint = Ink)
+                            PanelTabButton(open && tab == PanelTab.UP_NEXT, { onTab(PanelTab.UP_NEXT) }, glassTones) {
+                                Icon(OwnGlyphs.UpNext, tr("Up Next"), Modifier.size(22.dp), tint = Ink)
                             }
-                            PanelTabButton(open && tab == PanelTab.INFO, { onTab(PanelTab.INFO) }, backdrop) {
-                                TranscriptGlyph(tint = Ink, size = 21.dp, contentDescription = tr("Transcript"))
+                            PanelTabButton(open && tab == PanelTab.INFO, { onTab(PanelTab.INFO) }, glassTones) {
+                                TranscriptGlyph(tint = Ink, size = 23.dp, contentDescription = tr("Transcript"))
                             }
-                            PanelTabButton(open && tab == PanelTab.BOOKMARKS, { onTab(PanelTab.BOOKMARKS) }, backdrop) {
+                            PanelTabButton(open && tab == PanelTab.BOOKMARKS, { onTab(PanelTab.BOOKMARKS) }, glassTones) {
                                 Icon(
                                     if (bookmarkCount > 0) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
                                     tr("Bookmarks"),
-                                    Modifier.size(21.dp),
+                                    Modifier.size(23.dp),
                                     tint = Ink
                                 )
                             }
-                            PanelTabButton(open && tab == PanelTab.SPEED, { onTab(PanelTab.SPEED) }, backdrop) {
-                                Text(formatSpeed(speed), style = MaterialTheme.typography.titleSmall, color = Ink)
+                            PanelTabButton(open && tab == PanelTab.SPEED, { onTab(PanelTab.SPEED) }, glassTones) {
+                                Icon(OwnGlyphs.Pulse, tr("Speed & sound"), Modifier.size(21.5.dp), tint = Ink)
                             }
-                            PanelTabButton((open && tab == PanelTab.TIMER) || timerArmed, { onTab(PanelTab.TIMER) }, backdrop) {
+                            PanelTabButton((open && tab == PanelTab.TIMER) || timerArmed, { onTab(PanelTab.TIMER) }, glassTones) {
                                 Icon(
                                     Icons.Filled.Bedtime,
                                     tr("Sleep timer"),
                                     Modifier.size(20.dp),
-                                    tint = if (timerArmed) accent else Ink
+                                    tint = Ink
                                 )
                             }
                         }
                     }
+                }
                 }
             }
             Box(
@@ -390,6 +450,9 @@ private fun LiquidPanelContent(
         }
     }
 }
+
+/** The five buttons at the head of the panel, side by side. */
+private val PanelTabsWidth = 246.dp
 
 @Composable
 private fun PanelContent(
@@ -473,45 +536,33 @@ private fun PanelContent(
                     .background(Ink.copy(alpha = 0.34f))
             )
             Spacer(Modifier.height(12.dp))
-            Row(
+            /*
+             * At rest it's the five buttons, across the whole width. Pulled up,
+             * they draw in to the right and what's open gets its name beside
+             * them. (The name used to be there from the start, with the cover,
+             * in the room the buttons left: "Playing …".)
+             */
+            Box(
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 18.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(horizontal = 14.dp),
+                contentAlignment = Alignment.CenterStart
             ) {
-                // The cover takes up no room once the panel is open: its width
-                // shrinks with it, so the title slides left into its place
-                // instead of being left indented beside a gap.
-                val k = (1f - expand * 1.4f).coerceIn(0f, 1f)
-                Box(
-                    Modifier
-                        .width(52.dp * k)
-                        .graphicsLayer {
-                            alpha = k
-                            scaleX = 0.6f + 0.4f * k
-                            scaleY = 0.6f + 0.4f * k
-                        }
-                ) {
-                    Artwork(url = art, sizeDp = 40.dp, corner = 10.dp)
-                }
-
+                val named = com.glasscast.app.ui.liquid.smooth(0.30f, 0.85f, expand)
                 AnimatedContent(
                     targetState = if (open) tab else null,
                     transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 6.dp, end = PanelTabsWidth + 12.dp)
+                        .graphicsLayer {
+                            alpha = named
+                            translationX = (1f - named) * -14.dp.toPx()
+                        },
                     label = "panelTitle"
                 ) { shown ->
                     Column {
-                        Text(
-                            text = panelTitle(shown),
-                            // Sea Glass's serif runs wider: a size down, and an
-                            // ellipsis rather than losing the second word.
-                            style = if (tokens != null) com.glasscast.app.ui.seaglass.rowTitleStyle() else MaterialTheme.typography.titleMedium,
-                            color = Ink,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        PanelName(shown, if (tokens != null) com.glasscast.app.ui.seaglass.rowTitleStyle() else MaterialTheme.typography.titleMedium)
                         Text(
                             text = panelSubtitle(shown, upNextCount, bookmarkCount, speed, timerArmed),
                             style = MaterialTheme.typography.bodySmall,
@@ -527,6 +578,13 @@ private fun PanelContent(
                 // tab showing, and only while the panel is actually open.
                 Row(
                     Modifier
+                        .align(Alignment.CenterEnd)
+                        .layout { measurable, constraints ->
+                            val own = PanelTabsWidth.toPx()
+                            val w = (constraints.maxWidth + (own - constraints.maxWidth) * com.glasscast.app.ui.liquid.smooth(0.05f, 0.80f, expand)).roundToInt()
+                            val p = measurable.measure(constraints.copy(minWidth = w, maxWidth = w))
+                            layout(w, p.height) { p.place(0, 0) }
+                        }
                         .then(
                             if (tokens != null && glass != null) {
                                 Modifier.seaGlass(
@@ -537,12 +595,12 @@ private fun PanelContent(
                                 )
                             } else {
                                 Modifier
-                                    .clip(RoundedCornerShape(18.dp))
+                                    .clip(RoundedCornerShape(24.dp))
                                     .background(Ink.copy(alpha = 0.10f))
                             }
                         )
                         .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     // On glass, the icons take the glass's ink.
                     val onCapsule = if (tokens != null && glass != null) glass.ink else Ink
@@ -551,7 +609,7 @@ private fun PanelContent(
                         com.glasscast.app.ui.seaglass.LocalSeaTint provides glass
                     ) {
                     PanelTabButton(open && tab == PanelTab.UP_NEXT, { onTab(PanelTab.UP_NEXT) }) {
-                        Icon(Icons.AutoMirrored.Filled.QueueMusic, tr("Up Next"), Modifier.size(21.dp), tint = Ink)
+                        Icon(OwnGlyphs.UpNext, tr("Up Next"), Modifier.size(20.dp), tint = Ink)
                     }
                     PanelTabButton(open && tab == PanelTab.INFO, { onTab(PanelTab.INFO) }) {
                         TranscriptGlyph(tint = Ink, size = 21.dp, contentDescription = tr("Transcript"))
@@ -565,7 +623,7 @@ private fun PanelContent(
                         )
                     }
                     PanelTabButton(open && tab == PanelTab.SPEED, { onTab(PanelTab.SPEED) }) {
-                        Text(formatSpeed(speed), style = MaterialTheme.typography.titleSmall, color = Ink)
+                        Icon(OwnGlyphs.Pulse, tr("Speed & sound"), Modifier.size(19.5.dp), tint = Ink)
                     }
                     // Lit while a timer runs, not only while its tab is open —
                     // with the accent moon, the timer's only status in the player.
@@ -573,7 +631,7 @@ private fun PanelContent(
                         Icon(
                             Icons.Filled.Bedtime,
                             tr("Sleep timer"),
-                            Modifier.size(20.dp),
+                            Modifier.size(18.5.dp),
                             tint = if (timerArmed && glass == null) accent else Ink
                         )
                     }
@@ -600,15 +658,16 @@ private fun PanelContent(
 private fun PanelTabButton(
     active: Boolean,
     onClick: () -> Unit,
-    glass: com.glasscast.app.ui.liquid.LiquidBackdrop? = null,
+    glass: com.glasscast.app.ui.liquid.GlassTones? = null,
     content: @Composable () -> Unit
 ) {
-    // Frosted Glass: a drop of clear glass under the open tab, which also
+    // Material Glass: a drop of clear glass under the open tab, which also
     // comes up under a finger and swells a little while it's held, as the
     // switches' knobs do.
     if (glass != null) {
         val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
         val pressed by interaction.collectIsPressedAsState()
+        FeltTaps(interaction)
         val lit by androidx.compose.animation.core.animateFloatAsState(
             targetValue = if (active || pressed) 1f else 0f,
             animationSpec = androidx.compose.animation.core.tween(if (pressed) 110 else 260),
@@ -635,10 +694,11 @@ private fun PanelTabButton(
                             scaleX = k
                             scaleY = k
                         }
-                        .liquidGlass(glass, com.glasscast.app.ui.liquid.LiquidMaterial.disc(), corner = 18.dp, dark = true)
+                        .tonePiece(if (active) glass.filled() else glass.clear(), 18.dp)
                 )
             }
-            content()
+            // On the filled drop, the ink that reads on it.
+            androidx.compose.runtime.CompositionLocalProvider(LocalPanelInk provides if (active) glass.onPrimary else Ink) { content() }
         }
         return
     }
@@ -689,10 +749,12 @@ private fun PanelTabButton(
         }
         return
     }
+    // Original: the pill's own curve, a step in from it. Squarer corners ran
+    // into the pill's round end at the first button and the last.
     Box(
         Modifier
             .size(width = 46.dp, height = 40.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(percent = 50))
             .background(if (active) Ink.copy(alpha = 0.18f) else Color.Transparent)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
@@ -708,7 +770,7 @@ private fun PanelColors(accent: Color, content: @Composable () -> Unit) {
     val ink = Ink
     // Ink on paper in Sea Glass: the same roles, on a light scheme.
     val dark = ink.luminance() > 0.5f
-    MaterialTheme(
+    FeltTheme(
         colorScheme = if (!dark) androidx.compose.material3.lightColorScheme(
             primary = accent,
             onPrimary = if (accent.luminance() > 0.62f) Color(0xFF101014) else Color.White,
@@ -738,7 +800,6 @@ private fun PanelColors(accent: Color, content: @Composable () -> Unit) {
             outline = ink.copy(alpha = 0.20f),
             outlineVariant = ink.copy(alpha = 0.12f)
         ),
-        typography = MaterialTheme.typography,
         content = content
     )
 }
@@ -768,12 +829,17 @@ private fun Modifier.panelShadow(corner: Dp, strength: () -> Float): Modifier = 
 internal val LocalPanelOpen = androidx.compose.runtime.compositionLocalOf { true }
 
 /**
- * Up Next's rows flowing in as the panel opens: a row every 80ms, each
- * rising in over 220ms.
+ * Up Next's rows dealt in as the panel opens: a row every 60ms, each sliding
+ * up from under its place and easing into it over 420ms, so three or four are
+ * on their way at once. (At 22ms apart they came up with the panel as one,
+ * and there was nothing to see of it.)
  */
-private const val FlowStaggerMs = 80f
-private const val FlowRowMs = 220f
+private const val FlowStaggerMs = 60f
+private const val FlowRowMs = 420f
 private const val FlowRows = 10
+
+/** Off quickly, and a long glide to a stop. */
+private val FlowEasing = androidx.compose.animation.core.CubicBezierEasing(0.12f, 0.72f, 0.16f, 1f)
 
 /** One row of Up Next's draggable part: a queued episode, keep playing's head, or one of its line. */
 private sealed interface NextRow { val key: String }
@@ -871,21 +937,33 @@ fun PanelQueue(
     // The rows flow in each time the panel opens (or Up Next is turned to).
     val open = LocalPanelOpen.current
     val flow = remember { Animatable(0f) }
-    val rise = with(LocalDensity.current) { 20.dp.toPx() }
+    val rise = with(LocalDensity.current) { 40.dp.toPx() }
     fun Modifier.flowIn(i: Int): Modifier = graphicsLayer {
         val total = FlowStaggerMs * FlowRows + FlowRowMs
         val t = ((flow.value * total - minOf(i, FlowRows) * FlowStaggerMs) / FlowRowMs).coerceIn(0f, 1f)
-        val k = FastOutSlowInEasing.transform(t)
-        alpha = k
+        val k = FlowEasing.transform(t)
+        // There to be seen well before it stops, or the slide is over by the time it shows.
+        alpha = (t / 0.34f).coerceAtMost(1f)
         translationY = (1f - k) * rise
+        val s = 0.965f + 0.035f * k
+        scaleX = s
+        scaleY = s
     }
 
     // The tiles: the panel's ink, faint, made solid against the panel so
     // the tile under a swipe doesn't show through (on glass, faint glass).
     val solid = surface.alpha >= 0.99f
-    val tile = if (solid) Ink.copy(alpha = 0.075f).compositeOver(surface) else Ink.copy(alpha = 0.085f)
-    val quietTile = if (solid) Ink.copy(alpha = 0.045f).compositeOver(surface) else Ink.copy(alpha = 0.05f)
-    val liftedTile = if (solid) Ink.copy(alpha = 0.14f).compositeOver(surface) else Ink.copy(alpha = 0.16f)
+    // Material Glass: a step lighter than the panel by day and by night, in
+    // the cover's accent. Faint ink over the panel's own glass all but
+    // disappeared into it.
+    val glass = com.glasscast.app.ui.liquid.LocalLiquid.current?.tones
+    val tile = glass?.tile()
+        ?: if (solid) Ink.copy(alpha = 0.075f).compositeOver(surface) else Ink.copy(alpha = 0.085f)
+    val quietTile = glass?.tile()?.let { it.copy(alpha = it.alpha * 0.58f) }
+        ?: if (solid) Ink.copy(alpha = 0.045f).compositeOver(surface) else Ink.copy(alpha = 0.05f)
+    val playingTile = glass?.lit?.copy(alpha = 0.80f)
+        ?: if (solid) Ink.copy(alpha = 0.14f).compositeOver(surface) else Ink.copy(alpha = 0.16f)
+    val liftedTile = glass?.lit?.copy(alpha = 0.96f) ?: playingTile
 
     val built = remember(upNext, then) {
         buildList<NextRow> {
@@ -1078,7 +1156,7 @@ fun PanelQueue(
             state = listState,
             contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = bottomInset + 16.dp),
             verticalArrangement = Arrangement.spacedBy(3.dp),
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier.followTheme().fillMaxSize()
         ) {
             // What's been heard, scrolled up to.
             if (heard.isNotEmpty()) {
@@ -1111,7 +1189,7 @@ fun PanelQueue(
                     QueueRow(
                         episode = playing,
                         feed = feedFor(playing),
-                        tile = liftedTile,
+                        tile = playingTile,
                         shape = tileShape(heard.size, heard.size + 1, false),
                         quiet = false,
                         showShow = true,
@@ -1133,12 +1211,12 @@ fun PanelQueue(
                             .padding(horizontal = 20.dp, vertical = 40.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = null, tint = InkDim, modifier = Modifier.size(40.dp))
+                        Icon(OwnGlyphs.UpNext, contentDescription = null, tint = InkDim, modifier = Modifier.size(38.dp))
                         Spacer(Modifier.height(12.dp))
                         Text(tr("Nothing queued"), style = MaterialTheme.typography.titleMedium, color = Ink)
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = tr("Swipe any episode left to add it here."),
+                            text = tr("Tap ⋯ on any episode to add it here."),
                             style = MaterialTheme.typography.bodyMedium,
                             color = InkDim
                         )
@@ -1259,6 +1337,27 @@ private fun tileShape(index: Int, count: Int, held: Boolean): RoundedCornerShape
 }
 
 /**
+ * A queue row's show, told by color as in every other list: its cover's own
+ * deep color over the whole tile in Original, and in Sea Glass a wash of its
+ * glass coming in from the cover's side. Material Glass's tiles are the
+ * panel's own glass.
+ */
+@Composable
+private fun queueColor(art: String, strength: Float): Modifier {
+    if (com.glasscast.app.ui.liquid.LocalLiquid.current != null) return Modifier
+    val (own, _) = rememberArtworkColors(art)
+    val sea = com.glasscast.app.ui.seaglass.LocalSea.current
+        ?: return Modifier.background(own.chromeSurface.copy(alpha = 0.72f * strength))
+    val glass = com.glasscast.app.ui.seaglass.rememberPigment(own.meshAccent, sea.dark).body
+    return Modifier.background(
+        androidx.compose.ui.graphics.Brush.horizontalGradient(
+            0f to glass.copy(alpha = (if (sea.dark) 0.40f else 0.62f) * strength),
+            0.62f to glass.copy(alpha = 0f)
+        )
+    )
+}
+
+/**
  * One row of Up Next on its tile: cover, title, the show (or for keep
  * playing's line, the date) and length, and a handle, or whatever
  * [trailing] puts at its end. [quiet] for keep playing's line and what's
@@ -1285,6 +1384,7 @@ private fun QueueRow(
             .fillMaxWidth()
             .clip(shape)
             .background(tile)
+            .then(queueColor(episode.imageUrl.ifBlank { feed?.imageUrl.orEmpty() }, if (quiet) 0.62f else 1f))
             .clickable(onClick = onClick)
             .padding(start = 9.dp, end = if (handle != null || trailing != null) 2.dp else 16.dp, top = 9.dp, bottom = 9.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -1380,9 +1480,7 @@ fun PanelBookmarks(
                                 dark = tokens.dark
                             )
                         } else {
-                            Modifier
-                                .clip(RoundedCornerShape(percent = 50))
-                                .background(accent.copy(alpha = 0.22f))
+                            Modifier.buttonGlass(accent.copy(alpha = 0.22f))
                         }
                     )
                     .clickable(
@@ -1429,7 +1527,7 @@ fun PanelBookmarks(
 
         LazyColumn(
             contentPadding = PaddingValues(bottom = bottomInset + 16.dp),
-            modifier = Modifier
+            modifier = Modifier.followTheme()
                 .fillMaxSize()
                 .imePadding()
         ) {
@@ -1505,8 +1603,7 @@ private fun BookmarkRow(
     ) {
         Box(
             Modifier
-                .clip(RoundedCornerShape(10.dp))
-                .background(accent.copy(alpha = 0.18f))
+                .buttonGlass(accent.copy(alpha = 0.18f), RoundedCornerShape(10.dp), ButtonGlass.Clear)
                 .padding(horizontal = 10.dp, vertical = 6.dp)
         ) {
             Text(
@@ -1545,8 +1642,7 @@ private fun BookmarkRow(
             Box(
                 Modifier
                     .size(36.dp)
-                    .clip(CircleShape)
-                    .background(accent)
+                    .buttonGlass(accent, CircleShape, ButtonGlass.Filled)
                     .clickable { onDone(text.text) },
                 contentAlignment = Alignment.Center
             ) {
@@ -1614,6 +1710,7 @@ fun SpeedPanel(
     skipIntros: Boolean = false,
     onSkipIntros: (Boolean) -> Unit = {}
 ) {
+    val haptics = rememberHaptics()
     Column(
         Modifier
             .fillMaxSize()
@@ -1641,9 +1738,12 @@ fun SpeedPanel(
             description = tr("Speed")
         )
         Spacer(Modifier.height(10.dp))
+        // Material Glass: the speeds as one joined row (SpeedRow).
+        val glass = com.glasscast.app.ui.liquid.LocalLiquid.current?.tones
+        if (glass != null) SpeedRow(speed = speed, tones = glass, onSpeed = onSpeedChange, modifier = Modifier.fillMaxWidth())
         // One row, six equal chips — a lone 2× wrapping onto a second line
         // looked like an afterthought. Equal widths fill the row exactly.
-        Row(
+        if (glass == null) Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
@@ -1671,7 +1771,10 @@ fun SpeedPanel(
                             .clickable(
                                 interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                                 indication = null
-                            ) { onSpeedChange(preset) },
+                            ) {
+                                haptics.play(Haptic.Select)
+                                onSpeedChange(preset)
+                            },
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -1689,7 +1792,10 @@ fun SpeedPanel(
                         .height(44.dp)
                         .clip(RoundedCornerShape(percent = 50))
                         .background(if (active) accent else Ink.copy(alpha = 0.10f))
-                        .clickable { onSpeedChange(preset) },
+                        .clickable {
+                            haptics.play(Haptic.Select)
+                            onSpeedChange(preset)
+                        },
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
@@ -1702,11 +1808,7 @@ fun SpeedPanel(
             }
         }
         Spacer(Modifier.height(22.dp))
-        Text(
-            text = tr("SOUND"),
-            style = MaterialTheme.typography.labelMedium,
-            color = InkDim
-        )
+        Caption(tr("Sound"), color = InkDim)
         Spacer(Modifier.height(4.dp))
         PanelSwitchRow(
             title = tr("Skip Silence"),
@@ -1778,8 +1880,8 @@ private const val TIMER_STEPS = 36
 
 /**
  * The sleep timer (2.5): a rail of minutes to slide to how long, Start, or
- * End of Episode. While one runs, what's left counts down at the top with
- * Cancel beside it, and the rail can set a new one.
+ * End of Episode. While one runs, what's left counts down at the top, a
+ * button to cancel it joins the others, and the rail can set a new one.
  */
 @Composable
 fun TimerPanel(
@@ -1804,27 +1906,16 @@ fun TimerPanel(
             .padding(horizontal = 26.dp)
             .padding(top = 12.dp, bottom = bottomInset + 16.dp)
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = if (armed) remainingLabel else formatMinutes(minutes),
-                style = MaterialTheme.typography.displaySmall,
-                color = if (armed) accent else Ink,
-                modifier = Modifier.weight(1f)
-            )
-            if (armed) {
-                Box(
-                    Modifier
-                        .panelQuiet(0.12f)
-                        .clickable {
-                            haptics.play(Haptic.ToggleOff)
-                            SleepTimer.cancel()
-                        }
-                        .padding(horizontal = 18.dp, vertical = 10.dp)
-                ) {
-                    Text(tr("Cancel"), style = MaterialTheme.typography.titleSmall, color = Ink)
-                }
-            }
-        }
+        // Over the middle of the rail, as the speed is on its page, whether it's
+        // how long it'll be or how long is left. (Digits of one width, so it
+        // doesn't shift about as it counts down.)
+        Text(
+            text = if (armed) remainingLabel else formatMinutes(minutes),
+            style = MaterialTheme.typography.displaySmall.copy(fontFeatureSettings = "tnum"),
+            color = if (armed) accent else Ink,
+            maxLines = 1,
+            modifier = Modifier.align(Alignment.CenterHorizontally)
+        )
         Spacer(Modifier.height(6.dp))
         Rail(
             count = TIMER_STEPS,
@@ -1842,8 +1933,7 @@ fun TimerPanel(
                 Modifier
                     .weight(1f)
                     .height(48.dp)
-                    .clip(RoundedCornerShape(percent = 50))
-                    .background(accent)
+                    .buttonGlass(accent, kind = ButtonGlass.Filled)
                     .clickable {
                         haptics.play(Haptic.ToggleOn)
                         SleepTimer.armMinutes(minutes)
@@ -1853,7 +1943,7 @@ fun TimerPanel(
                 Text(
                     text = if (armed) tr("Restart") else tr("Start"),
                     style = MaterialTheme.typography.titleSmall,
-                    color = if (accent.luminance() > 0.62f) Color(0xFF101014) else Color.White
+                    color = buttonInk(if (accent.luminance() > 0.62f) Color(0xFF101014) else Color.White, ButtonGlass.Filled)
                 )
             }
             Box(
@@ -1868,6 +1958,25 @@ fun TimerPanel(
                 contentAlignment = Alignment.Center
             ) {
                 Text(tr("End of Episode"), style = MaterialTheme.typography.titleSmall, color = Ink, maxLines = 1)
+            }
+            // And while one's running, a way to stop it.
+            androidx.compose.animation.AnimatedVisibility(
+                visible = armed,
+                enter = fadeIn(tween(200)) + androidx.compose.animation.expandHorizontally(spring(dampingRatio = 0.8f, stiffness = 500f), clip = false),
+                exit = fadeOut(tween(120)) + androidx.compose.animation.shrinkHorizontally(spring(dampingRatio = 1f, stiffness = 500f), clip = false)
+            ) {
+                Box(
+                    Modifier
+                        .size(48.dp)
+                        .panelQuiet(0.10f)
+                        .clickable {
+                            haptics.play(Haptic.ToggleOff)
+                            SleepTimer.cancel()
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Filled.Close, contentDescription = tr("Cancel"), tint = Ink, modifier = Modifier.size(22.dp))
+                }
             }
         }
         Spacer(Modifier.height(22.dp))
@@ -1941,9 +2050,7 @@ private fun Modifier.panelQuiet(alpha: Float): Modifier {
             .background(com.glasscast.app.ui.seaglass.quietFill(tokens))
             .border(0.75.dp, tokens.hairline, shape)
     } else {
-        this
-            .clip(shape)
-            .background(Ink.copy(alpha = alpha))
+        this.buttonGlass(Ink.copy(alpha = alpha), shape)
     }
 }
 
@@ -1958,18 +2065,23 @@ private fun QueueToggle(
 ) {
     val haptics = rememberHaptics()
     val fill by animateFloatAsState(if (on && enabled) 1f else 0f, Motion.effects(), label = "queueToggle")
+    val glass = com.glasscast.app.ui.liquid.LocalLiquid.current?.tones
     Box(
         Modifier
             .size(40.dp)
             .graphicsLayer { alpha = if (enabled) 1f else 0.35f }
-            .panelQuiet(0.10f)
-            .background(Ink.copy(alpha = 0.18f * fill), CircleShape)
+            .then(
+                if (glass != null) Modifier
+                    .tonePiece(androidx.compose.ui.graphics.lerp(glass.quiet(), glass.filled(), fill))
+                    .clip(CircleShape)
+                else Modifier.panelQuiet(0.10f).background(Ink.copy(alpha = 0.18f * fill), CircleShape)
+            )
             .clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Switch) {
                 haptics.play(if (on) Haptic.ToggleOff else Haptic.ToggleOn)
                 onClick()
             },
         contentAlignment = Alignment.Center
     ) {
-        Icon(icon, contentDescription = description, tint = if (on && enabled) Ink else InkDim, modifier = Modifier.size(20.dp))
+        Icon(icon, contentDescription = description, tint = if (on && enabled) glass?.onPrimary ?: Ink else InkDim, modifier = Modifier.size(20.dp))
     }
 }

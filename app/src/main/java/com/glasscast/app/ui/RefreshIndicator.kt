@@ -6,6 +6,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -46,8 +47,40 @@ fun CookieRefreshIndicator(
     refreshing: Boolean,
     modifier: Modifier = Modifier
 ) {
+    // Felt as the pull gets far enough: let go now and it refreshes.
+    val haptics = rememberHaptics()
+    val busy by androidx.compose.runtime.rememberUpdatedState(refreshing)
+    androidx.compose.runtime.LaunchedEffect(state) {
+        var far = false
+        androidx.compose.runtime.snapshotFlow { state.distanceFraction >= 1f }.collect { now ->
+            if (now && !far && !busy) haptics.play(Haptic.Reach)
+            far = now
+        }
+    }
     val fraction = state.distanceFraction
     if (fraction <= 0f && !refreshing) return
+    // Material Glass: Material's own indicator, the shape that keeps turning
+    // into the next, in a round of the look's tone.
+    val glass = com.glasscast.app.ui.liquid.LocalLiquid.current?.tones
+    if (glass != null) {
+        Box(
+            modifier
+                .graphicsLayer {
+                    val f = fraction.coerceIn(0f, 1.4f)
+                    translationY = 72.dp.toPx() * f - 28.dp.toPx()
+                    val grow = if (refreshing) 1f else 0.45f + 0.55f * f.coerceAtMost(1f)
+                    scaleX = grow
+                    scaleY = grow
+                    alpha = if (refreshing) 1f else f.coerceIn(0f, 1f)
+                    rotationZ = if (refreshing) 0f else f * 220f
+                }
+                .size(52.dp)
+                .shadow(8.dp, CircleShape)
+                .background(glass.container, CircleShape),
+            contentAlignment = androidx.compose.ui.Alignment.Center
+        ) { ShapeLoader(progress = null, size = 36.dp, accent = glass.primary) }
+        return
+    }
 
     val spin by rememberInfiniteTransition(label = "refreshSpin").animateFloat(
         initialValue = 0f,

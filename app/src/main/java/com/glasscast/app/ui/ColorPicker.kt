@@ -5,36 +5,27 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
 /** The hue track: the spectrum, red to red. */
@@ -63,81 +54,49 @@ internal fun ColorPickerSheet(
     val color = hsv(hue, sat, value)
     val haptics = rememberHaptics()
 
-    GlassSheet(onDismiss = onDismiss) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 24.dp)
-                .padding(bottom = 24.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier
-                        .size(56.dp)
-                        .shadow(6.dp, CircleShape)
-                        .clip(CircleShape)
-                        .background(color)
-                )
-                Spacer(Modifier.width(16.dp))
-                Column {
-                    Text(
-                        text = tr("Custom Color"),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "#%06X".format(android.graphics.Color.HSVToColor(floatArrayOf(hue, sat, value)) and 0xFFFFFF),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(24.dp))
-            GradientSlider(
-                fraction = hue / 360f,
-                brush = Brush.horizontalGradient(HueStops),
-                thumb = hsv(hue, 1f, 1f),
-                onChange = { hue = it * 360f }
-            )
-            Spacer(Modifier.height(18.dp))
-            GradientSlider(
-                fraction = sat,
-                brush = Brush.horizontalGradient(listOf(hsv(hue, 0f, value), hsv(hue, 1f, value))),
-                thumb = color,
-                onChange = { sat = it }
-            )
-            Spacer(Modifier.height(18.dp))
-            GradientSlider(
-                fraction = value,
-                brush = Brush.horizontalGradient(listOf(Color.Black, hsv(hue, sat, 1f))),
-                thumb = color,
-                onChange = { value = it }
-            )
-
-            Spacer(Modifier.height(28.dp))
-            SheetPillButton(
-                label = tr("Use this color"),
-                icon = Icons.Filled.Check,
-                fill = color,
-                ink = if (color.luminance() > 0.6f) ChromeInk else Color.White,
-                onClick = {
-                    haptics.play(Haptic.ToggleOn)
-                    onPick(android.graphics.Color.HSVToColor(floatArrayOf(hue, sat, value)))
-                    onDismiss()
-                }
-            )
-            Spacer(Modifier.height(10.dp))
-            SheetPillButton(
-                label = tr("Cancel"),
-                icon = null,
-                fill = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-                ink = MaterialTheme.colorScheme.onSurface,
-                onClick = onDismiss
+    SheetPanel(
+        onDismiss = onDismiss,
+        title = tr("Custom Color"),
+        subtitle = "#%06X".format(android.graphics.Color.HSVToColor(floatArrayOf(hue, sat, value)) and 0xFFFFFF),
+        lead = {
+            Box(
+                Modifier
+                    .size(54.dp)
+                    .clip(CircleShape)
+                    .background(color)
             )
         }
+    ) { c, close ->
+        Spacer(Modifier.height(4.dp))
+        GradientSlider(
+            fraction = hue / 360f,
+            brush = Brush.horizontalGradient(HueStops),
+            thumb = hsv(hue, 1f, 1f),
+            onChange = { hue = it * 360f }
+        )
+        Spacer(Modifier.height(16.dp))
+        GradientSlider(
+            fraction = sat,
+            brush = Brush.horizontalGradient(listOf(hsv(hue, 0f, value), hsv(hue, 1f, value))),
+            thumb = color,
+            onChange = { sat = it }
+        )
+        Spacer(Modifier.height(16.dp))
+        GradientSlider(
+            fraction = value,
+            brush = Brush.horizontalGradient(listOf(Color.Black, hsv(hue, sat, 1f))),
+            thumb = color,
+            onChange = { value = it }
+        )
+        Spacer(Modifier.height(20.dp))
+        PanelButton(tr("Use this color"), c, fill = color, icon = Icons.Filled.Check) {
+            haptics.play(Haptic.ToggleOn)
+            onPick(android.graphics.Color.HSVToColor(floatArrayOf(hue, sat, value)))
+            close()
+        }
+        Spacer(Modifier.height(8.dp))
+        PanelButton(tr("Cancel"), c, onClick = close)
+        Spacer(Modifier.height(4.dp))
     }
 }
 

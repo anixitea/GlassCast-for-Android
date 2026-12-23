@@ -1,26 +1,23 @@
 package com.glasscast.app.ui
 
+import dev.chrisbanes.haze.hazeSource
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.Podcasts
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.MyLocation
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.glasscast.app.ui.liquid.liquidBackdrop
 import com.glasscast.app.data.StoreRegion
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,7 +47,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import com.glasscast.app.ui.seaglass.chromePill
 import com.glasscast.app.ui.seaglass.seaCoverPool
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -163,6 +159,12 @@ fun DiscoverScreen(
         pendingHide = result
     }
 
+    val collapse = rememberTitleCollapse(listState)
+    val pageHaze = rememberPageHaze()
+    // Material Glass: what the small title's pill looks through to.
+    val pageGlass = com.glasscast.app.ui.liquid.rememberPageBackdrop(MaterialTheme.colorScheme.background)
+    OnTabAgain(listState)
+    Box(Modifier.fillMaxSize()) {
     // Pulling down deals a new hand, like the refresh button.
     val pullState = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
     androidx.compose.material3.pulltorefresh.PullToRefreshBox(
@@ -186,71 +188,18 @@ fun DiscoverScreen(
     LazyColumn(
         state = listState,
         contentPadding = PaddingValues(bottom = bottomInset + 24.dp),
-        modifier = Modifier.fillMaxSize()
+        modifier = Modifier.followTheme().fillMaxSize().hazeSource(pageHaze).liquidBackdrop(pageGlass)
     ) {
         item(key = "header") {
-            Row(
-                Modifier
+            Text(
+                text = tr("Discover"),
+                style = MaterialTheme.typography.displaySmall,
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier
                     .statusBarsPadding()
-                    .padding(horizontal = 24.dp)
-                    .padding(top = 44.dp, bottom = 16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = tr("Discover"),
-                    style = MaterialTheme.typography.displaySmall,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.weight(1f)
-                )
-                // The globe (2.6.5): which country's podcasts.
-                Box(
-                    Modifier
-                        .size(44.dp)
-                        .menuAnchor(globe)
-                        .chromePill(MaterialTheme.colorScheme.surfaceContainerHigh, seed = 15)
-                        .clip(CircleShape)
-                        .clickable {
-                            haptics.play(Haptic.Select)
-                            regionsOpen = true
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        Icons.Outlined.Public,
-                        contentDescription = tr("Podcasts from"),
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-                Spacer(Modifier.width(10.dp))
-                Box(
-                    Modifier
-                        .size(44.dp)
-                        .chromePill(MaterialTheme.colorScheme.surfaceContainerHigh, seed = 14)
-                        .clip(CircleShape)
-                        .clickable(enabled = shelves != null) {
-                            haptics.play(Haptic.Select)
-                            round += 1
-                            scope.launch { listState.animateScrollToItem(0) }
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (shelves == null) {
-                        CircularProgressIndicator(
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    } else {
-                        Icon(
-                            Icons.Filled.Refresh,
-                            contentDescription = tr("New recommendations"),
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                }
-            }
+                    .padding(start = 20.dp, end = 20.dp, top = PageTitleTop, bottom = 16.dp)
+                    .bigTitleFade { collapse.value }
+            )
         }
 
         if (visible == null) {
@@ -263,6 +212,7 @@ fun DiscoverScreen(
                 item(key = "picks-title") { ShelfTitle(tr("Top picks for you"), tr("The best of your strongest genres")) }
                 item(key = "picks") {
                     LazyRow(
+                        modifier = Modifier.followTheme(),
                         contentPadding = PaddingValues(horizontal = 20.dp),
                         horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
@@ -285,6 +235,7 @@ fun DiscoverScreen(
                     item(key = "title:" + shelf.title) { ShelfTitle(shelf.title, shelf.subtitle) }
                     item(key = "row:" + shelf.title) {
                         LazyRow(
+                            modifier = Modifier.followTheme(),
                             contentPadding = PaddingValues(horizontal = 20.dp),
                             horizontalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
@@ -300,6 +251,20 @@ fun DiscoverScreen(
                         Spacer(Modifier.height(26.dp))
                     }
                 }
+        }
+    }
+    }
+    PageTop(tr("Discover"), listState, collapse, pageHaze, pageGlass)
+    PageButtons(pageGlass) {
+        // The globe (2.6.5): which country's podcasts.
+        BarButton(Icons.Outlined.Public, tr("Podcasts from"), modifier = Modifier.menuAnchor(globe)) {
+            haptics.play(Haptic.Select)
+            regionsOpen = true
+        }
+        BarButton(Icons.Filled.Refresh, tr("New recommendations"), spinning = shelves == null, enabled = shelves != null) {
+            haptics.play(Haptic.Select)
+            round += 1
+            scope.launch { listState.animateScrollToItem(0) }
         }
     }
     }
@@ -443,7 +408,7 @@ internal fun genreFor(category: String): Int? {
 
 @Composable
 private fun ShelfTitle(title: String, subtitle: String) {
-    Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 12.dp)) {
+    Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp)) {
         Text(
             text = title,
             style = MaterialTheme.typography.headlineMedium,
@@ -457,7 +422,6 @@ private fun ShelfTitle(title: String, subtitle: String) {
     }
 }
 
-/** The large carousel card: cover full-bleed, name set over a darkening foot. */
 /** The large carousel card: cover full-bleed, name set over a darkening foot. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -607,6 +571,7 @@ private fun DiscoverSkeleton() {
     Column {
         ShelfTitle(tr("Top picks for you"), tr("Finding shows…"))
         LazyRow(
+            modifier = Modifier.followTheme(),
             contentPadding = PaddingValues(horizontal = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             userScrollEnabled = false
@@ -620,10 +585,11 @@ private fun DiscoverSkeleton() {
         }
         Spacer(Modifier.height(28.dp))
         repeat(2) {
-            Box(Modifier.padding(horizontal = 24.dp).padding(bottom = 12.dp)) {
+            Box(Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp)) {
                 ShimmerBox(Modifier.size(width = 180.dp, height = 22.dp), shape = RoundedCornerShape(8.dp))
             }
             LazyRow(
+                modifier = Modifier.followTheme(),
                 contentPadding = PaddingValues(horizontal = 20.dp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 userScrollEnabled = false

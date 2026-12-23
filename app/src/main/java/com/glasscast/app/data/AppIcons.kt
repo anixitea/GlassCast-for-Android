@@ -30,10 +30,18 @@ enum class AppIcon(val alias: String, val family: IconFamily, val preview: Int) 
     ROSE(".icon.Rose", IconFamily.SEA_GLASS, R.drawable.icon_rose),
     AMBER(".icon.Amber", IconFamily.SEA_GLASS, R.drawable.icon_amber),
     MINT(".icon.Mint", IconFamily.SEA_GLASS, R.drawable.icon_mint),
+    // Material Glass's (2.7), in the places of the four liquid ones: the same
+    // aliases, so nobody who'd picked one of those loses the icon off their
+    // home screen. Material Glass, Bloom, Lilac and Night.
     LIQUID_GLASS(".icon.LiquidGlass", IconFamily.LIQUID_GLASS, R.drawable.icon_liquid_glass),
     PRISM(".icon.Prism", IconFamily.LIQUID_GLASS, R.drawable.icon_prism),
     CLEAR(".icon.Clear", IconFamily.LIQUID_GLASS, R.drawable.icon_clear),
-    DARK(".icon.Dark", IconFamily.LIQUID_GLASS, R.drawable.icon_dark);
+    DARK(".icon.Dark", IconFamily.LIQUID_GLASS, R.drawable.icon_dark),
+    // And four of its own: clear glass over a dark gradient, in black and three colors.
+    GRAPHITE(".icon.Graphite", IconFamily.LIQUID_GLASS, R.drawable.icon_graphite),
+    OCEAN(".icon.Ocean", IconFamily.LIQUID_GLASS, R.drawable.icon_ocean),
+    EMBER(".icon.Ember", IconFamily.LIQUID_GLASS, R.drawable.icon_ember),
+    EMERALD(".icon.Emerald", IconFamily.LIQUID_GLASS, R.drawable.icon_emerald);
 
     /**
      * The alias as a component. Its class name is relative to the code's
@@ -81,7 +89,7 @@ object AppIcons {
         return runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 // One call, one broadcast to the launcher: it sees the swap
-                // as a single change rather than fifteen.
+                // as a single change rather than nineteen.
                 pm.setComponentEnabledSettings(
                     listOf(PackageManager.ComponentEnabledSetting(icon.component(context), on, flags)) +
                         others.map { PackageManager.ComponentEnabledSetting(it.component(context), off, flags) }

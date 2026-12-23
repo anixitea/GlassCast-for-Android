@@ -137,6 +137,7 @@ fun GlassButton(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    com.glasscast.app.ui.FeltTaps(interaction)
     val squash by animateFloatAsState(
         targetValue = if (pressed) 0.94f else 1f,
         animationSpec = spring(dampingRatio = 0.8f, stiffness = 700f),

@@ -10,15 +10,12 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateZoom
@@ -33,8 +30,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -45,15 +40,12 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -63,10 +55,7 @@ import androidx.compose.material.icons.outlined.FolderOff
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.HideImage
 import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -83,12 +72,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
@@ -105,7 +92,6 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -117,8 +103,7 @@ import com.glasscast.app.data.GridSize
 import com.glasscast.app.ui.liquid.liquidBackdrop
 import com.glasscast.app.ui.seaglass.chromePill
 import com.glasscast.app.ui.seaglass.seaCoverPool
-import com.glasscast.app.ui.theme.ErrorRed
-import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -233,7 +218,7 @@ internal fun rememberGridMorph(target: GridSize, sidePadding: Dp = 40.dp): GridM
         morph.shown = target
         if (from > 0f && to > 0f) {
             morph.scale.snapTo(from / to)
-            morph.scale.animateTo(1f, spring(dampingRatio = 0.9f, stiffness = 380f))
+            morph.scale.animateTo(1f, spring(dampingRatio = 0.9f, stiffness = 380f, visibilityThreshold = Motion.FINE))
         }
     }
     return morph
@@ -490,7 +475,7 @@ internal fun FolderCovers(
         if (url.isNotBlank()) {
             Artwork(url = url, sizeDp = 180.dp, corner = corner, fill = true)
         } else {
-            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.followTheme().fillMaxSize()) {
                 // Margins and gaps scale with the pane, so a small tile is the same picture.
                 val pad = maxWidth * 0.09f
                 val gap = maxWidth * 0.06f
@@ -615,7 +600,6 @@ internal fun FolderScreen(
     gridSize: GridSize,
     onGridSize: (GridSize) -> Unit,
     bottomInset: Dp,
-    hazeState: HazeState,
     onBack: () -> Unit,
     onOpenFeed: (Feed) -> Unit,
     onShowActions: (Feed) -> Unit,
@@ -629,14 +613,16 @@ internal fun FolderScreen(
         { gridState.firstVisibleItemScrollOffset }
     )
     val pageGlass = com.glasscast.app.ui.liquid.rememberPageBackdrop(MaterialTheme.colorScheme.background)
+    val pageHaze = rememberPageHaze()
     Box(Modifier.fillMaxSize()) {
         LazyVerticalGrid(
             columns = GridCells.Adaptive(minSize = morph.shown.cell()),
             state = gridState,
-            modifier = Modifier
+            modifier = Modifier.followTheme()
                 .fillMaxSize()
                 .measuredBy(morph)
                 .pinchToResize(gridSize, onGridSize)
+                .hazeSource(pageHaze)
                 // Frosted Glass: recorded for the bar buttons' glass.
                 .liquidBackdrop(pageGlass),
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = bottomInset + 24.dp),
@@ -645,7 +631,7 @@ internal fun FolderScreen(
         ) {
             item(span = { GridItemSpan(maxLineSpan) }, key = "title", contentType = "title") {
                 Column {
-                    Spacer(Modifier.statusBarsPadding().height(56.dp))
+                    Spacer(Modifier.statusBarsPadding().height(PageTitleTop))
                     Text(
                         text = name,
                         style = MaterialTheme.typography.displaySmall,
@@ -682,7 +668,7 @@ internal fun FolderScreen(
             derivedStateOf { gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 0 }
         }
         TopGlassFade(
-            hazeState = hazeState,
+            hazeState = pageHaze,
             pageColor = MaterialTheme.colorScheme.background,
             modifier = Modifier.align(Alignment.TopCenter),
             active = scrolled
@@ -706,28 +692,7 @@ internal fun FolderScreen(
             ) {
                 BarButton(Icons.AutoMirrored.Filled.ArrowBack, tr("Back"), onClick = onBack)
             }
-            Box(
-                Modifier
-                    .align(Alignment.CenterStart)
-                    .padding(horizontal = 54.dp)
-                    .graphicsLayer {
-                        val shown = ((collapse.value - 0.55f) / 0.45f).coerceIn(0f, 1f)
-                        alpha = shown
-                        translationY = (1f - shown) * 8.dp.toPx()
-                    }
-                    .then(
-                        if (com.glasscast.app.ui.liquid.LocalLiquid.current != null) Modifier.padding(horizontal = 8.dp, vertical = 11.dp)
-                        else Modifier.chromePill(pillColor, seed = 15).padding(horizontal = 20.dp, vertical = 11.dp)
-                    )
-            ) {
-                Text(
-                    text = name,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            TitlePill(name, collapse, pageGlass, Modifier.align(Alignment.CenterStart).padding(horizontal = 52.dp), seed = 15)
             val optionsFrom = rememberMenuAnchor()
             Box(
                 Modifier
@@ -748,38 +713,14 @@ internal fun FolderScreen(
 // ------------------------------------------------------------- the menu
 
 /**
- * Library's long-press menu, as pages of one sheet: a show's actions, where
- * to move it, a new folder's name, unsubscribing; a folder's actions and its
- * new name. Going deeper slides the next page in from the side and the sheet
- * grows or shrinks to fit, instead of one sheet dropping and another rising.
+ * Library's long-press menu: a show's actions or a folder's, in the same tray
+ * as every ⋯, and a panel to type a folder's name in.
  */
 internal sealed interface LibraryMenu {
-    /** How deep the page is, for which way it slides. */
-    val depth: Int
-
-    data class ShowActions(val feed: Feed) : LibraryMenu {
-        override val depth: Int get() = 0
-    }
-
-    data class MoveTo(val feed: Feed) : LibraryMenu {
-        override val depth: Int get() = 1
-    }
-
-    data class NewFolder(val feed: Feed) : LibraryMenu {
-        override val depth: Int get() = 2
-    }
-
-    data class Unsubscribe(val feed: Feed) : LibraryMenu {
-        override val depth: Int get() = 1
-    }
-
-    data class FolderActions(val name: String) : LibraryMenu {
-        override val depth: Int get() = 0
-    }
-
-    data class Rename(val name: String) : LibraryMenu {
-        override val depth: Int get() = 1
-    }
+    data class ShowActions(val feed: Feed) : LibraryMenu
+    data class NewFolder(val feed: Feed) : LibraryMenu
+    data class FolderActions(val name: String) : LibraryMenu
+    data class Rename(val name: String) : LibraryMenu
 }
 
 @Composable
@@ -841,8 +782,7 @@ internal fun LibraryMenuSheet(
     /*
      * A show's or a folder's actions are a tray now (2.3), like every ⋯,
      * growing out of the cover that was held; moving to a folder is a page
-     * in it. What needs typing or a second look (naming a folder,
-     * unsubscribing) is still a sheet.
+     * in it, and so is being asked about unsubscribing.
      */
     val trayFor = menu?.takeIf { it is LibraryMenu.ShowActions || it is LibraryMenu.FolderActions }
     var lastTray by remember { mutableStateOf<LibraryMenu?>(null) }
@@ -878,43 +818,51 @@ internal fun LibraryMenuSheet(
                                     )
                                 )
                             }),
-                            MenuItem(tr("Unsubscribe"), Icons.Outlined.DeleteOutline, destructive = true) {
-                                onMenu(LibraryMenu.Unsubscribe(t.feed))
-                            }
+                            // Asked in the tray too, not in a sheet from the bottom.
+                            MenuItem(tr("Unsubscribe"), Icons.Outlined.DeleteOutline, destructive = true, page = {
+                                MenuPage(
+                                    title = tr("Unsubscribe?"),
+                                    groups = listOf(
+                                        listOf(
+                                            MenuItem(tr("Unsubscribe"), Icons.Outlined.DeleteOutline, destructive = true) {
+                                                scope.launch { store.unsubscribe(t.feed) }
+                                            },
+                                            MenuItem(tr("Cancel"), Icons.Filled.Close)
+                                        )
+                                    )
+                                )
+                            })
                         )
                     )
                 )
                 is LibraryMenu.FolderActions -> {
                     val members = feeds.filter { it.folder == t.name }
                     val coverUrl = art.urlFor(t.name, covers)
+                    val rename = MenuItem(tr("Rename"), Icons.Outlined.Edit) { onMenu(LibraryMenu.Rename(t.name)) }
+                    val choose = MenuItem(tr("Choose cover"), Icons.Outlined.Image) {
+                        coverFor = t.name
+                        pickCover.launch(
+                            androidx.activity.result.PickVisualMediaRequest(
+                                androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly
+                            )
+                        )
+                    }
+                    val bare = if (coverUrl.isBlank()) null
+                    else MenuItem(tr("Remove cover"), Icons.Outlined.HideImage) { art.remove(t.name) }
+                    val ungroup = MenuItem(tr("Ungroup"), Icons.Outlined.FolderOff) {
+                        haptics.play(Haptic.ToggleOff)
+                        onUngrouped(t.name)
+                        art.remove(t.name)
+                        scope.launch {
+                            delay(120)
+                            store.renameFolder(t.name, "")
+                        }
+                        toast.show(text = tr("Ungrouped {0}", t.name), icon = Icons.Outlined.GridView)
+                    }
                     MenuContent(
                         header = MenuHeader(t.name, showCount(members.size), coverUrl.ifBlank { members.firstOrNull()?.imageUrl.orEmpty() }),
-                        groups = listOf(
-                            buildList {
-                                add(MenuItem(tr("Rename"), Icons.Outlined.Edit) { onMenu(LibraryMenu.Rename(t.name)) })
-                                add(MenuItem(tr("Choose cover"), Icons.Outlined.Image) {
-                                    coverFor = t.name
-                                    pickCover.launch(
-                                        androidx.activity.result.PickVisualMediaRequest(
-                                            androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly
-                                        )
-                                    )
-                                })
-                                if (coverUrl.isNotBlank()) {
-                                    add(MenuItem(tr("Remove cover"), Icons.Outlined.HideImage) { art.remove(t.name) })
-                                }
-                                add(MenuItem(tr("Ungroup"), Icons.Outlined.FolderOff) {
-                                    haptics.play(Haptic.ToggleOff)
-                                    onUngrouped(t.name)
-                                    art.remove(t.name)
-                                    scope.launch {
-                                        delay(120)
-                                        store.renameFolder(t.name, "")
-                                    }
-                                    toast.show(text = tr("Ungrouped {0}", t.name), icon = Icons.Outlined.GridView)
-                                })
-                            }
-                        )
+                        groups = listOf(listOfNotNull(rename, choose, bare, ungroup)),
+                        glass = listOf(listOf(rename), listOfNotNull(choose, bare), listOf(ungroup))
                     )
                 }
                 else -> MenuContent()
@@ -922,271 +870,50 @@ internal fun LibraryMenuSheet(
         )
     }
 
-    val current = menu?.takeIf { trayFor == null } ?: return
-    GlassSheet(onDismiss = close) {
-        AnimatedContent(
-            targetState = current,
-            transitionSpec = {
-                val deeper = targetState.depth >= initialState.depth
-                (slideInHorizontally(spring(dampingRatio = 0.92f, stiffness = 420f)) { w -> if (deeper) w / 5 else -w / 5 } +
-                    fadeIn(tween(200, delayMillis = 50))) togetherWith
-                    (slideOutHorizontally(spring(dampingRatio = 0.92f, stiffness = 420f)) { w -> if (deeper) -w / 5 else w / 5 } +
-                        fadeOut(tween(130))) using
-                    SizeTransform(clip = true) { _, _ ->
-                        spring(dampingRatio = 0.9f, stiffness = 420f, visibilityThreshold = IntSize(1, 1))
-                    }
+    // Naming a folder is a panel, like everything else that's typed.
+    val naming = menu?.takeIf { trayFor == null }
+    var lastNaming by remember { mutableStateOf<LibraryMenu?>(null) }
+    if (naming != null && naming != lastNaming) lastNaming = naming
+    val page = lastNaming ?: return
+    androidx.compose.runtime.key(page) {
+        SheetPanel(
+            expanded = naming != null,
+            onDismiss = {
+                lastNaming = null
+                if (naming != null) close()
             },
-            label = "libraryMenu"
-        ) { page ->
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .imePadding()
-                    .navigationBarsPadding()
-                    // The confirmation has its own margin under its buttons.
-                    .padding(bottom = if (page is LibraryMenu.Unsubscribe) 0.dp else 20.dp)
-            ) {
-                when (page) {
-                    is LibraryMenu.ShowActions -> {
-                        SheetHeader(
-                            art = { Artwork(url = page.feed.imageUrl, sizeDp = 56.dp, corner = 12.dp) },
-                            title = page.feed.title,
-                            subtitle = page.feed.folder.ifBlank { page.feed.author }
-                        )
-                        MenuRow(Icons.Outlined.Folder, tr("Move to folder")) { onMenu(LibraryMenu.MoveTo(page.feed)) }
-                        MenuRow(Icons.Outlined.DeleteOutline, tr("Unsubscribe"), tint = ErrorRed) {
-                            onMenu(LibraryMenu.Unsubscribe(page.feed))
-                        }
-                    }
-
-                    is LibraryMenu.MoveTo -> {
-                        PageTitle(tr("Move to folder")) { onMenu(LibraryMenu.ShowActions(page.feed)) }
-                        Column(
-                            Modifier
-                                .heightIn(max = 420.dp)
-                                .verticalScroll(rememberScrollState())
-                        ) {
-                            MenuRow(
-                                Icons.Outlined.GridView,
-                                tr("No folder"),
-                                checked = page.feed.folder.isBlank()
-                            ) { move(page.feed, "") }
-                            folders.forEach { name ->
-                                val members = feeds.filter { it.folder == name }
-                                MenuRow(
-                                    icon = null,
-                                    label = name,
-                                    detail = showCount(members.size),
-                                    leading = {
-                                        FolderCovers(members, corner = 8.dp, modifier = Modifier.size(36.dp), coverUrl = art.urlFor(name, covers))
-                                    },
-                                    checked = page.feed.folder == name
-                                ) { move(page.feed, name) }
-                            }
-                            MenuRow(
-                                Icons.Outlined.CreateNewFolder,
-                                tr("New folder"),
-                                tint = MaterialTheme.colorScheme.primary
-                            ) { onMenu(LibraryMenu.NewFolder(page.feed)) }
-                        }
-                    }
-
-                    is LibraryMenu.NewFolder -> NamePage(
-                        title = tr("New folder"),
-                        initial = suggestFolderName(page.feed),
-                        action = tr("Create"),
-                        onBack = { onMenu(LibraryMenu.MoveTo(page.feed)) },
-                        onDone = { typed -> move(page.feed, resolveFolderName(typed, folders)) }
-                    )
-
-                    is LibraryMenu.Unsubscribe -> ConfirmBody(
-                        artUrl = page.feed.imageUrl,
-                        title = page.feed.title,
-                        subtitle = page.feed.author,
-                        meta = store.episodesFor(page.feed.url).size.takeIf { it > 0 }?.let { tr("{0} EPISODES", it) },
-                        action = tr("Unsubscribe"),
-                        icon = Icons.Outlined.DeleteOutline,
-                        onConfirm = { scope.launch { store.unsubscribe(page.feed) } },
-                        onDismiss = close
-                    )
-
-                    is LibraryMenu.FolderActions -> {
-                        val members = feeds.filter { it.folder == page.name }
-                        val coverUrl = art.urlFor(page.name, covers)
-                        SheetHeader(
-                            art = { FolderCovers(members, corner = 12.dp, modifier = Modifier.size(56.dp), coverUrl = coverUrl) },
-                            title = page.name,
-                            subtitle = showCount(members.size)
-                        )
-                        MenuRow(Icons.Outlined.Edit, tr("Rename")) { onMenu(LibraryMenu.Rename(page.name)) }
-                        MenuRow(Icons.Outlined.Image, tr("Choose cover")) {
-                            coverFor = page.name
-                            close()
-                            pickCover.launch(
-                                androidx.activity.result.PickVisualMediaRequest(
-                                    androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly
-                                )
-                            )
-                        }
-                        if (coverUrl.isNotBlank()) {
-                            MenuRow(Icons.Outlined.HideImage, tr("Remove cover")) {
-                                close()
-                                art.remove(page.name)
-                            }
-                        }
-                        MenuRow(Icons.Outlined.FolderOff, tr("Ungroup")) {
-                            close()
-                            haptics.play(Haptic.ToggleOff)
-                            onUngrouped(page.name)
-                            art.remove(page.name)
-                            scope.launch {
-                                delay(120)
-                                store.renameFolder(page.name, "")
-                            }
-                            toast.show(text = tr("Ungrouped {0}", page.name), icon = Icons.Outlined.GridView)
-                        }
-                    }
-
-                    is LibraryMenu.Rename -> NamePage(
-                        title = tr("Rename folder"),
-                        initial = page.name,
-                        action = tr("Save"),
-                        onBack = { onMenu(LibraryMenu.FolderActions(page.name)) },
-                        onDone = { typed ->
-                            val to = resolveFolderName(typed, folders - page.name)
-                            close()
-                            if (to != page.name) {
-                                store.renameFolder(page.name, to)
-                                art.rename(page.name, to)
-                                onRenamed(page.name, to)
-                            }
-                        }
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SheetHeader(art: @Composable () -> Unit, title: String, subtitle: String) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 24.dp)
-            .padding(bottom = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        art()
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (subtitle.isNotBlank()) {
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+            title = if (page is LibraryMenu.NewFolder) tr("New folder") else tr("Rename folder"),
+            subtitle = when (page) {
+                is LibraryMenu.NewFolder -> page.feed.title
+                is LibraryMenu.Rename -> page.name
+                else -> ""
+            },
+            artUrl = (page as? LibraryMenu.NewFolder)?.feed?.imageUrl.orEmpty(),
+            typing = true
+        ) { c, _ ->
+            when (page) {
+                is LibraryMenu.NewFolder -> FolderName(
+                    initial = suggestFolderName(page.feed),
+                    action = tr("Create"),
+                    c = c,
+                    onDone = { typed -> move(page.feed, resolveFolderName(typed, folders)) }
                 )
-            }
-        }
-    }
-}
-
-/** A deeper page's title, with the way back beside it. */
-@Composable
-private fun PageTitle(text: String, onBack: () -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(start = 12.dp, end = 24.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            Modifier
-                .size(40.dp)
-                .clip(CircleShape)
-                .clickable(onClick = onBack),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                Icons.AutoMirrored.Filled.ArrowBack,
-                contentDescription = tr("Back"),
-                tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(22.dp)
-            )
-        }
-        Spacer(Modifier.width(6.dp))
-        Text(
-            text = text,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface
-        )
-    }
-}
-
-@Composable
-private fun MenuRow(
-    icon: ImageVector?,
-    label: String,
-    detail: String? = null,
-    tint: Color? = null,
-    checked: Boolean = false,
-    leading: (@Composable () -> Unit)? = null,
-    onClick: () -> Unit
-) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 24.dp, vertical = if (leading != null) 9.dp else 15.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        if (leading != null) {
-            leading()
-            Spacer(Modifier.width(14.dp))
-        } else if (icon != null) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = tint ?: MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(21.dp)
-            )
-            Spacer(Modifier.width(16.dp))
-        }
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.titleSmall,
-                color = tint ?: MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (!detail.isNullOrBlank()) {
-                Text(
-                    text = detail,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1
+                is LibraryMenu.Rename -> FolderName(
+                    initial = page.name,
+                    action = tr("Save"),
+                    c = c,
+                    onDone = { typed ->
+                        val to = resolveFolderName(typed, folders - page.name)
+                        close()
+                        if (to != page.name) {
+                            store.renameFolder(page.name, to)
+                            art.rename(page.name, to)
+                            onRenamed(page.name, to)
+                        }
+                    }
                 )
+                else -> {}
             }
-        }
-        if (checked) {
-            Icon(
-                Icons.Filled.Check,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(20.dp)
-            )
         }
     }
 }
@@ -1194,63 +921,27 @@ private fun MenuRow(
 /**
  * A folder's name, typed: the field with [initial] selected (so typing
  * replaces a suggestion, or the old name), and the button. The keyboard
- * comes up once the page has slid in, not during the slide.
+ * comes up once the panel has settled, not on its way.
  */
 @Composable
-private fun NamePage(
-    title: String,
-    initial: String,
-    action: String,
-    onBack: () -> Unit,
-    onDone: (String) -> Unit
-) {
+private fun FolderName(initial: String, action: String, c: TrayColors, onDone: (String) -> Unit) {
     var value by remember { mutableStateOf(TextFieldValue(initial, TextRange(0, initial.length))) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
-        delay(260)
+        delay(320)
         focus.requestWhenReady()
     }
-    val ready = value.text.isNotBlank()
-    val submit = { if (ready) onDone(value.text) }
-    PageTitle(title, onBack)
-    Column(Modifier.padding(horizontal = 24.dp)) {
-        OutlinedTextField(
-            value = value,
-            onValueChange = { if (it.text.length <= 40) value = it },
-            singleLine = true,
-            placeholder = {
-                Text(
-                    tr("Folder name"),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            },
-            textStyle = MaterialTheme.typography.bodyLarge,
-            keyboardOptions = KeyboardOptions(
-                capitalization = KeyboardCapitalization.Words,
-                imeAction = ImeAction.Done
-            ),
-            keyboardActions = KeyboardActions(onDone = { submit() }),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = MaterialTheme.colorScheme.onSurface,
-                unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
-                focusedBorderColor = MaterialTheme.colorScheme.primary,
-                unfocusedBorderColor = MaterialTheme.colorScheme.outline,
-                cursorColor = MaterialTheme.colorScheme.primary
-            ),
-            shape = RoundedCornerShape(16.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .focusRequester(focus)
-        )
-        Spacer(Modifier.height(16.dp))
-        val accent = MaterialTheme.colorScheme.primary
-        SheetPillButton(
-            label = action,
-            icon = null,
-            fill = accent.copy(alpha = if (ready) 0.18f else 0.08f),
-            ink = if (ready) accent else MaterialTheme.colorScheme.onSurfaceVariant,
-            onClick = submit
-        )
-    }
+    val submit = { if (value.text.isNotBlank()) onDone(value.text) }
+    PanelField(
+        value = value,
+        onChange = { if (it.text.length <= 40) value = it },
+        hint = tr("Folder name"),
+        c = c,
+        keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
+        actions = KeyboardActions(onDone = { submit() }),
+        focus = focus
+    )
+    Spacer(Modifier.height(10.dp))
+    PanelButton(action, c, fill = c.accent, enabled = value.text.isNotBlank(), onClick = submit)
+    Spacer(Modifier.height(4.dp))
 }

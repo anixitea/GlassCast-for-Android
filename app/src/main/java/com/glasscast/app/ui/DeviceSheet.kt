@@ -1,6 +1,5 @@
 package com.glasscast.app.ui
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,7 +8,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -23,9 +21,8 @@ import androidx.compose.material.icons.filled.CastConnected
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Speaker
 import androidx.compose.material.icons.filled.Tv
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
+import com.glasscast.app.ui.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -50,10 +47,7 @@ import androidx.mediarouter.media.MediaRouteSelector
 import androidx.mediarouter.media.MediaRouter
 import com.google.android.gms.cast.CastMediaControlIntent
 
-/*
- * White on the player's dark panel color; ink when the sheet is paper (Sea
- * Glass). Set by DeviceSheet from its surface for everything inside it.
- */
+/** The panel's own ink, for everything inside it. */
 private val LocalDeviceInk = androidx.compose.runtime.staticCompositionLocalOf { Color.White }
 private val Ink: Color
     @Composable @androidx.compose.runtime.ReadOnlyComposable get() = LocalDeviceInk.current
@@ -120,36 +114,9 @@ fun DeviceSheet(
 
     val casting = routes.any { it.id == selectedId }
 
-    val sheetInk = com.glasscast.app.ui.seaglass.LocalSea.current?.takeIf { surface.luminance() > 0.5f }?.ink ?: Color.White
-    androidx.compose.runtime.CompositionLocalProvider(LocalDeviceInk provides sheetInk) {
-    GlassSheet(
-        onDismiss = onDismiss,
-        containerColor = surface,
-        contentColor = Ink,
-        dragHandle = {
-            Box(
-                Modifier
-                    .padding(top = 10.dp, bottom = 6.dp)
-                    .size(width = 36.dp, height = 4.dp)
-                    .clip(CircleShape)
-                    .background(Ink.copy(alpha = 0.34f))
-            )
-        }
-    ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 18.dp)
-                .padding(bottom = 18.dp)
-        ) {
-            Text(
-                text = tr("Play on"),
-                style = MaterialTheme.typography.headlineMedium,
-                color = Ink,
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp)
-            )
-
+    SheetPanel(onDismiss = onDismiss, title = tr("Play on"), dark = if (com.glasscast.app.ui.liquid.LocalLiquid.current != null) null else surface.luminance() < 0.5f) { c, _ ->
+        androidx.compose.runtime.CompositionLocalProvider(LocalDeviceInk provides c.ink) {
+        Column(Modifier.fillMaxWidth()) {
             DeviceRow(
                 icon = Icons.AutoMirrored.Filled.VolumeUp,
                 name = tr("This phone"),
@@ -165,11 +132,7 @@ fun DeviceSheet(
                     Modifier.padding(horizontal = 16.dp, vertical = 16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    CircularProgressIndicator(
-                        strokeWidth = 2.dp,
-                        color = InkDim,
-                        modifier = Modifier.size(16.dp)
-                    )
+                    Spinner(16.dp, InkDim)
                     Spacer(Modifier.width(12.dp))
                     Text(
                         text = tr("Looking for TVs and speakers on your Wi-Fi…"),
@@ -217,7 +180,7 @@ fun DeviceSheet(
                 openOutputSwitcher(context)
             }
         }
-    }
+        }
     }
 }
 
@@ -234,8 +197,10 @@ private fun DeviceRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(if (selected) Ink.copy(alpha = 0.12f) else Color.Transparent)
+            .then(
+                if (selected) Modifier.buttonGlass(Ink.copy(alpha = 0.12f), RoundedCornerShape(18.dp), corner = 24.dp)
+                else Modifier.clip(RoundedCornerShape(18.dp))
+            )
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -244,14 +209,16 @@ private fun DeviceRow(
         Box(
             Modifier
                 .size(42.dp)
-                .clip(CircleShape)
-                .background(if (selected) accent else Ink.copy(alpha = 0.10f)),
+                .buttonGlass(if (selected) accent else Ink.copy(alpha = 0.10f), CircleShape, if (selected) ButtonGlass.Filled else ButtonGlass.Quiet),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (selected && accent.luminance() > 0.62f) Color(0xFF16141A) else Ink,
+                tint = buttonInk(
+                    if (selected && accent.luminance() > 0.62f) Color(0xFF16141A) else Ink,
+                    if (selected) ButtonGlass.Filled else ButtonGlass.Quiet
+                ),
                 modifier = Modifier.size(22.dp)
             )
         }
@@ -272,11 +239,7 @@ private fun DeviceRow(
             )
         }
         when {
-            busy -> CircularProgressIndicator(
-                strokeWidth = 2.dp,
-                color = Ink,
-                modifier = Modifier.size(18.dp)
-            )
+            busy -> Spinner(18.dp, Ink)
             selected -> Icon(Icons.Filled.Check, contentDescription = null, tint = accent)
         }
     }

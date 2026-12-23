@@ -410,9 +410,14 @@ class PlayerConnection(
         // An empty player has no progress to report; keep the remembered one.
         if (c.mediaItemCount == 0) return
         val d = c.duration
-        _durationMs.value = if (d > 0 && d != C.TIME_UNSET) d else 0L
+        // While an episode loads the player can't say how long it is, but its
+        // feed usually has.
+        _durationMs.value = if (d > 0 && d != C.TIME_UNSET) d else knownLength()
         _positionMs.value = c.currentPosition.coerceAtLeast(0L)
     }
+
+    private fun knownLength(): Long =
+        _currentMediaId.value?.let { store.episodeByGuid(it) }?.durationMs?.coerceAtLeast(0L) ?: 0L
 
     private var ticking = false
     private fun startTicker() {
@@ -500,19 +505,33 @@ class PlayerConnection(
 
     fun togglePlayPause() {
         val c = controller ?: return
-        if (c.isPlaying) c.pause() else c.play()
+        // Loading counts as playing: it isn't yet, so a pause pressed then
+        // used to ask it to play again.
+        if (c.isPlaying || c.playWhenReady && c.playbackState == Player.STATE_BUFFERING) c.pause() else c.play()
     }
 
     fun seekTo(ms: Long) {
-        controller?.seekTo(ms.coerceAtLeast(0L))
-        _positionMs.value = ms.coerceAtLeast(0L)
+        val c = controller
+        val target = ms.coerceAtLeast(0L)
+        if (c != null) moveTo(c, target)
+        _positionMs.value = target
+    }
+
+    /**
+     * Until an episode has loaded, the player doesn't know it can be moved
+     * around in and drops a plain seek, so a skip pressed while it loaded was
+     * lost. Seeking to the item by its place in the queue is always taken.
+     */
+    private fun moveTo(c: MediaController, ms: Long) {
+        if (c.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)) c.seekTo(ms)
+        else c.seekTo(c.currentMediaItemIndex, ms)
     }
 
     fun seekBy(deltaMs: Long) {
         val c = controller ?: return
         val target = (c.currentPosition + deltaMs)
             .coerceIn(0L, if (c.duration > 0) c.duration else Long.MAX_VALUE)
-        c.seekTo(target)
+        moveTo(c, target)
         _positionMs.value = target
     }
 

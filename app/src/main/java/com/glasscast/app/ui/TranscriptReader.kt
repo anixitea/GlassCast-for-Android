@@ -278,13 +278,13 @@ internal fun TranscriptReader(
     }
 
     val style = rememberReaderStyle(textScale)
-    BoxWithConstraints(modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier.followTheme().fillMaxSize()) {
         val anchor = maxHeight * 0.24f
         val top = 36.dp
         follower.anchor = with(LocalDensity.current) { (anchor - top).coerceAtLeast(0.dp).toPx() }
         LazyColumn(
             state = listState,
-            modifier = Modifier
+            modifier = Modifier.followTheme()
                 .fillMaxSize()
                 .nestedScroll(reading)
                 .readerEdgeFade(top = 40.dp, bottom = 64.dp),

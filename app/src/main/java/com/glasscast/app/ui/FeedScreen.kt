@@ -1,5 +1,6 @@
 package com.glasscast.app.ui
 
+import androidx.compose.material3.pulltorefresh.pullToRefresh
 import com.glasscast.app.ui.liquid.liquidBackdrop
 import com.glasscast.app.ui.seaglass.drawSeaWash
 import com.glasscast.app.ui.seaglass.clearGlass
@@ -33,13 +34,13 @@ import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
+import com.glasscast.app.ui.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -63,11 +64,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.lazy.itemsIndexed
 import com.glasscast.app.data.Episode
 import com.glasscast.app.data.EpisodeSort
 import com.glasscast.app.data.Feed
 import com.glasscast.app.data.FeedStore
-import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.launch
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -77,8 +80,9 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.graphics.graphicsLayer
@@ -95,7 +99,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import com.glasscast.app.ui.seaglass.coverPool
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun FeedScreen(
     feed: Feed,
@@ -111,10 +115,12 @@ fun FeedScreen(
     hidePlayed: Boolean = false,
     onHidePlayedChange: (Boolean) -> Unit = {},
     onSubscribe: () -> Unit = {},
+    /** Unsubscribes. The check asks first, in a menu of its own. Null leaves the check a plain mark. */
+    onUnsubscribe: (() -> Unit)? = null,
     onBack: () -> Unit,
     onPlay: (Episode) -> Unit,
-    onPlayNext: (Episode) -> Unit = {},
-    onAddToQueue: (Episode) -> Unit = {},
+    /** An episode swiped left: downloads it, or cancels or removes its download. */
+    onDownload: (Episode) -> Unit = {},
     onTogglePlayed: (Episode) -> Unit = {},
     playingGuid: String? = null,
     isPlaying: Boolean = false,
@@ -127,8 +133,7 @@ fun FeedScreen(
     /** The shelf's show being fetched to open, for its "Opening…". */
     openingUrl: String? = null,
     /** Shows marked Not interested in Discover: kept off the shelf too. */
-    hidden: Set<String> = emptySet(),
-    hazeState: HazeState
+    hidden: Set<String> = emptySet()
 ) {
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
@@ -176,6 +181,10 @@ fun FeedScreen(
      * below reads these colors, so they're swapped here once.
      */
     val tokens = com.glasscast.app.ui.seaglass.LocalSea.current
+    val glassShow = com.glasscast.app.ui.liquid.LocalLiquid.current?.tones
+    // Settings > Player's Full-Screen Cover goes for this page too: off, the cover is a card.
+    val fullCover by (androidx.compose.ui.platform.LocalContext.current.applicationContext as com.glasscast.app.GlassCastApp)
+        .settings.fullCover.collectAsStateWithLifecycle()
     val glass = tokens?.let { com.glasscast.app.ui.seaglass.animatePigment(remember(coverColors, it.dark) { com.glasscast.app.ui.seaglass.seaPigment(coverColors.meshAccent, it.dark) }) }
     val seaWash = if (tokens != null && glass != null) com.glasscast.app.ui.seaglass.seaWash(coverColors, glass, tokens) else null
     val washColors = if (tokens != null && glass != null && seaWash != null) {
@@ -189,6 +198,19 @@ fun FeedScreen(
             divider = tokens.hairline,
             // Paper with a little of the show's color in it.
             card = androidx.compose.ui.graphics.lerp(tokens.card, glass.body, if (tokens.dark) 0.16f else 0.18f)
+        )
+    } else if (glassShow != null) {
+        // Material Glass: the page is the color the cover ends in, and what sits
+        // on it is the cover's accent (coverTones).
+        coverColors.copy(
+            background = glassShow.surface,
+            wash = glassShow.wash,
+            elevated = glassShow.cardHigh,
+            accent = glassShow.primary,
+            content = glassShow.onSurface,
+            contentVariant = glassShow.onSurfaceVariant,
+            divider = glassShow.outline,
+            card = glassShow.card
         )
     } else {
         coverColors
@@ -219,7 +241,9 @@ fun FeedScreen(
                         sizeDp = if (compact) 220.dp else 268.dp,
                         corner = 22.dp,
                         onBitmap = { coverBitmap = it },
-                        modifier = (if (tokens != null && glass != null) Modifier.coverPool(glass, 22f, tokens.dark) else Modifier)
+                        modifier = Modifier
+                            .betweenPlayer(if (compact) 220.dp else 268.dp, 22.dp)
+                            .then(if (tokens != null && glass != null) Modifier.coverPool(glass, 22f, tokens.dark) else Modifier)
                             // Where the tapped tile's cover lands (2.6).
                             .flightTarget(RoundedCornerShape(22.dp))
                     )
@@ -289,21 +313,36 @@ fun FeedScreen(
         val quiet = washColors.content.copy(alpha = 0.12f)
 
         ButtonGroup(
-            height = 58.dp,
+            height = if (glassShow != null) 72.dp else 62.dp,
             modifier = Modifier
-                .padding(horizontal = 40.dp)
+                .padding(horizontal = if (glassShow != null) 20.dp else 40.dp)
                 .padding(bottom = 20.dp)
         ) {
+            var askLeave by remember { mutableStateOf(false) }
             GroupButton(
                 position = GroupPosition.Start,
-                container = if (subscribed) washColors.accent.copy(alpha = 0.22f) else quiet,
+                container = if (subscribed) washColors.accent.copy(alpha = if (askLeave) 0.34f else 0.22f) else quiet,
                 content = if (subscribed) washColors.accent else washColors.content,
                 icon = if (subscribed) Icons.Filled.Check else Icons.Filled.Add,
                 description = if (subscribed) tr("In your library") else tr("Add to library"),
                 iconSize = 24.dp,
-                enabled = subscribed || !subscribing
+                enabled = subscribed || !subscribing,
+                overlay = {
+                    // Out of the check itself, like every other menu.
+                    GlassMenu(
+                        expanded = askLeave,
+                        onDismiss = { askLeave = false },
+                        content = listOf(
+                            MenuItem(tr("Unsubscribe"), Icons.Outlined.DeleteOutline, destructive = true) { onUnsubscribe?.invoke() },
+                            MenuItem(tr("Cancel"), Icons.Filled.Close)
+                        ).let { answers ->
+                            val ask = MenuHeader(tr("Unsubscribe?"), feed.title, feed.imageUrl)
+                            MenuContent(header = ask, groups = listOf(answers), glassHeader = ask, glass = listOf(answers))
+                        }
+                    )
+                }
             ) {
-                if (!subscribed && !subscribing) onSubscribe()
+                if (subscribed) askLeave = onUnsubscribe != null else if (!subscribing) onSubscribe()
             }
             GroupButton(
                 position = GroupPosition.Middle,
@@ -317,21 +356,19 @@ fun FeedScreen(
             ) {
                 next?.let(onPlay)
             }
-            val appSettings = (androidx.compose.ui.platform.LocalContext.current.applicationContext as com.glasscast.app.GlassCastApp).settings
-            val newEpisodesOn by appSettings.newEpisodeNotifications.collectAsStateWithLifecycle()
-            val quietFeeds by appSettings.quietFeeds.collectAsStateWithLifecycle()
-            val notifies = newEpisodesOn && feed.url !in quietFeeds
             /*
-             * The ⋯ (2.3): refresh, the filters, the order and the show's own
-             * setting, which used to be a row of pills under the group and a
-             * refresh button here. They're kept a tap away instead of always
-             * on the page.
+             * The ⋯ (2.3): the order, the filters and downloading what's new,
+             * which used to be a row of pills under the group. They're kept a
+             * tap away instead of always on the page. Refreshing is pulling
+             * the page down, and notifications are the bell behind the (i).
              */
             var showMenu by remember { mutableStateOf(false) }
             val anyDownloaded = downloads.values.any { it.feedUrl == feed.url && it.state == com.glasscast.app.data.DownloadState.DONE }
             GroupButton(
                 position = GroupPosition.End,
-                container = if (showMenu) washColors.content.copy(alpha = 0.2f) else quiet,
+                // The pair either side of Play in one color.
+                container = if (glassShow == null && tokens == null) washColors.accent.copy(alpha = if (showMenu) 0.34f else 0.22f)
+                else if (showMenu) washColors.content.copy(alpha = 0.2f) else quiet,
                 content = washColors.content,
                 icon = Icons.Filled.MoreHoriz,
                 description = tr("More"),
@@ -339,53 +376,33 @@ fun FeedScreen(
                 // A preview has nothing to filter or refresh yet.
                 enabled = subscribed,
                 overlay = {
+                    // The order, as a pair of buttons, the chosen one lit.
+                    val order = listOf(
+                        MenuItem(tr("Newest first"), NewestFirstIcon, checked = sort == EpisodeSort.NEWEST_FIRST, keepOpen = true) {
+                            if (sort != EpisodeSort.NEWEST_FIRST) onToggleSort()
+                        },
+                        MenuItem(tr("Oldest first"), OldestFirstIcon, checked = sort == EpisodeSort.OLDEST_FIRST, keepOpen = true) {
+                            if (sort != EpisodeSort.OLDEST_FIRST) onToggleSort()
+                        }
+                    )
+                    val hide = MenuItem(tr("Hide played"), OwnGlyphs.HidePlayed, checked = hidePlayed, keepOpen = true) {
+                        onHidePlayedChange(!hidePlayed)
+                    }
+                    val onlyHere = if (!anyDownloaded && !downloadedOnly) null
+                    else MenuItem(tr("Downloaded only"), Icons.Filled.FilterList, checked = downloadedOnly, keepOpen = true) { downloadedOnly = !downloadedOnly }
+                    val auto = if (onAutoDownloadChange == null) null
+                    else MenuItem(tr("Download new episodes"), com.glasscast.app.ui.liquid.LiquidIcons.Downloads, checked = autoDownload, keepOpen = true) {
+                        onAutoDownloadChange(!autoDownload)
+                    }
                     GlassMenu(
                         expanded = showMenu,
                         onDismiss = { showMenu = false },
+                        artUrl = feed.imageUrl,
                         content = MenuContent(
                             header = MenuHeader(feed.title, feed.author, feed.imageUrl),
-                            // The order, as a pair of buttons, the chosen one lit.
-                            quick = listOf(
-                                listOf(
-                                    MenuItem(tr("Newest first"), NewestFirstIcon, checked = sort == EpisodeSort.NEWEST_FIRST, keepOpen = true) {
-                                        if (sort != EpisodeSort.NEWEST_FIRST) onToggleSort()
-                                    },
-                                    MenuItem(tr("Oldest first"), OldestFirstIcon, checked = sort == EpisodeSort.OLDEST_FIRST, keepOpen = true) {
-                                        if (sort != EpisodeSort.OLDEST_FIRST) onToggleSort()
-                                    }
-                                )
-                            ),
-                            wide = MenuItem(
-                                if (refreshing) tr("Refreshing…") else tr("Refresh"),
-                                Icons.Filled.Refresh
-                            ) { if (!refreshing) scope.launch { store.refresh(feed) } },
-                            groups = listOf(
-                                buildList {
-                                    add(MenuItem(tr("Hide played"), Icons.Filled.Done, checked = hidePlayed, keepOpen = true) {
-                                        onHidePlayedChange(!hidePlayed)
-                                    })
-                                    if (anyDownloaded || downloadedOnly) {
-                                        add(MenuItem(tr("Downloaded only"), Icons.Filled.FilterList, checked = downloadedOnly, keepOpen = true) {
-                                            downloadedOnly = !downloadedOnly
-                                        })
-                                    }
-                                    if (onAutoDownloadChange != null) {
-                                        add(MenuItem(tr("Download new episodes"), com.glasscast.app.ui.liquid.LiquidIcons.Downloads, checked = autoDownload, keepOpen = true) {
-                                            onAutoDownloadChange(!autoDownload)
-                                        })
-                                    }
-                                    // This show's new-episode notifications (2.5). Turning
-                                    // one on with them all off turns them on, for this show.
-                                    add(MenuItem(tr("Notify New Episodes"), Icons.Outlined.Notifications, checked = notifies, keepOpen = true) {
-                                        if (!notifies) {
-                                            if (!newEpisodesOn) appSettings.setNewEpisodeNotifications(true)
-                                            appSettings.setFeedNotifies(feed.url, true)
-                                        } else {
-                                            appSettings.setFeedNotifies(feed.url, false)
-                                        }
-                                    })
-                                }
-                            )
+                            quick = listOf(order),
+                            groups = listOf(listOfNotNull(hide, onlyHere, auto)),
+                            glass = listOf(order, listOfNotNull(hide, onlyHere), listOfNotNull(auto))
                         )
                     )
                 }
@@ -402,7 +419,7 @@ fun FeedScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 16.dp),
-                horizontalArrangement = Arrangement.Center
+                horizontalArrangement = if (glassShow != null) Arrangement.Start else Arrangement.Center
             ) {
                 Pill(
                     label = tr("Downloaded only"),
@@ -423,13 +440,14 @@ fun FeedScreen(
 
     fun LazyListScope.showEpisodes() {
 
-        items(listed, key = { it.guid }) { episode ->
-            SwipeToQueue(
+        itemsIndexed(listed, key = { _, it -> it.guid }) { index, episode ->
+            EpisodeSwipes(
                 accent = washColors.accent,
-                onAddToQueue = { onAddToQueue(episode) },
+                download = downloads[episode.guid],
+                onDownload = { onDownload(episode) },
                 played = episode.effectivelyPlayed,
                 onTogglePlayed = { onTogglePlayed(episode) },
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = rowGap()),
                 enabled = subscribed
             ) {
                 EpisodeRow(
@@ -440,6 +458,8 @@ fun FeedScreen(
                     download = downloads[episode.guid],
                     // A preview's episodes aren't in the library to act on.
                     menu = subscribed,
+                    first = index == 0,
+                    last = index == listed.lastIndex,
                     onClick = { onPlay(episode) }
                 )
             }
@@ -467,35 +487,59 @@ fun FeedScreen(
     val config = LocalConfiguration.current
     val twoPane = config.screenWidthDp > config.screenHeightDp && config.screenHeightDp >= 480
     // Frosted Glass: the back and info buttons are real glass over the page
-    // (rememberPageBackdrop). The glass sees the cover's wash where the list
-    // leaves the page bare, as the buttons sit at the top.
-    val pageGlass = com.glasscast.app.ui.liquid.rememberPageBackdrop(washColors.wash)
+    // (rememberPageBackdrop).
+    val pageGlass = com.glasscast.app.ui.liquid.rememberPageBackdrop(if (twoPane) washColors.wash else washColors.background)
+    val pageHaze = rememberPageHaze()
     val glassDark = washColors.wash.luminance() < 0.5f
 
+    // Pulling the page down refreshes the show, as Library and Latest do
+    // (Jonathan). It was a choice in the ⋯.
+    val pull = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
+    val haptics = rememberHaptics()
     Box(
         Modifier
             .fillMaxSize()
-            .background(artworkGround(washColors))
-            .then(
-                if (tokens != null && seaWash != null) {
-                    // The cover's colors, washed across the page: its glass
-                    // color pooled behind the header, two more of its colors
-                    // coming in from the sides, and the paper tinted under it all.
-                    Modifier.drawBehind {
-                        val center = if (twoPane) Offset(size.width * 0.21f, size.height * 0.4f) else Offset(size.width / 2f, 240.dp.toPx())
-                        drawSeaWash(seaWash, tokens.dark, center, maxOf(size.width * 0.85f, 440.dp.toPx()))
-                    }
-                } else {
-                    Modifier
+            .pullToRefresh(
+                isRefreshing = refreshing,
+                state = pull,
+                onRefresh = {
+                    haptics.play(Haptic.Select)
+                    scope.launch { store.refresh(feed) }
                 }
             )
     ) {
+        // The page's ground, for the blur at its top to look at with the rest.
+        // It had the rows alone, over a color that was only nearly this one.
+        Box(
+            Modifier
+                .matchParentSize()
+                .hazeSource(pageHaze, zIndex = -1f)
+                // Material Glass's wash is the header's, and scrolls off with it (below).
+                // Left on the page it stayed behind the top third of the screen, and
+                // it's a card's own lightness: every card up there went into it.
+                .then(if (glassShow != null && !twoPane) Modifier.background(glassShow.surface) else Modifier.background(artworkGround(washColors)))
+                .then(
+                    if (tokens != null && seaWash != null) {
+                        // The cover's colors, washed across the page: its glass
+                        // color pooled behind the header, two more of its colors
+                        // coming in from the sides, and the paper tinted under it all.
+                        Modifier.drawBehind {
+                            val center = if (twoPane) Offset(size.width * 0.21f, size.height * 0.4f) else Offset(size.width / 2f, 240.dp.toPx())
+                            drawSeaWash(seaWash, tokens.dark, center, maxOf(size.width * 0.85f, 440.dp.toPx()))
+                        }
+                    } else {
+                        Modifier
+                    }
+                )
+        ) {
+            if (twoPane && tokens == null) ArtworkBackdrop(url = feed.imageUrl, colors = washColors, modifier = Modifier.fillMaxSize())
+        }
 
         if (twoPane) {
-            if (tokens == null) ArtworkBackdrop(url = feed.imageUrl, colors = washColors, modifier = Modifier.fillMaxSize())
             Row(
                 Modifier
                     .fillMaxSize()
+                    .hazeSource(pageHaze)
                     .liquidBackdrop(pageGlass)
             ) {
                 Box(
@@ -514,7 +558,7 @@ fun FeedScreen(
                 LazyColumn(
                     state = listState,
                     contentPadding = PaddingValues(top = 72.dp, end = 12.dp, bottom = bottomInset + 24.dp),
-                    modifier = Modifier
+                    modifier = Modifier.followTheme()
                         .weight(0.58f)
                         .fillMaxHeight()
                         .statusBarsPadding()
@@ -526,8 +570,9 @@ fun FeedScreen(
         LazyColumn(
             state = listState,
             contentPadding = PaddingValues(bottom = bottomInset + 24.dp),
-            modifier = Modifier
+            modifier = Modifier.followTheme()
                 .fillMaxSize()
+                .hazeSource(pageHaze)
                 .liquidBackdrop(pageGlass)
         ) {
             item {
@@ -541,7 +586,24 @@ fun FeedScreen(
                  * just under the bar brings the cover, the title and the
                  * actions all into the first screenful.
                  */
-                Box(Modifier.fillMaxWidth()) {
+                Column(
+                    if (glassShow == null) Modifier else Modifier.background(
+                        // The color the cover ends in, down past the title, and
+                        // the page's own by the foot of the buttons.
+                        Brush.verticalGradient(0f to glassShow.wash, 0.70f to glassShow.wash, 0.97f to glassShow.surface, 1f to glassShow.surface)
+                    )
+                ) {
+                if (glassShow != null && fullCover) {
+                    GlassShowHeader(
+                        feed = feed,
+                        count = sorted.size,
+                        latest = sorted.maxOfOrNull { it.pubDate } ?: 0L,
+                        tones = glassShow,
+                        ground = washColors.wash,
+                        scrolled = { if (listState.firstVisibleItemIndex == 0) listState.firstVisibleItemScrollOffset.toFloat() else 0f },
+                        onBitmap = { coverBitmap = it }
+                    )
+                } else Box(Modifier.fillMaxWidth()) {
                     if (tokens == null) ArtworkBackdrop(
                         url = feed.imageUrl,
                         colors = washColors,
@@ -553,6 +615,7 @@ fun FeedScreen(
                 }
 
                 ShowActions()
+                }
             }
             showEpisodes()
         }
@@ -564,7 +627,7 @@ fun FeedScreen(
             derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0 }
         }
         TopGlassFade(
-            hazeState = hazeState,
+            hazeState = pageHaze,
             // Sea Glass: the paper as the cover's wash tints it up there.
             pageColor = if (seaWash != null) androidx.compose.ui.graphics.lerp(seaWash.ground, seaWash.main, 0.34f) else washColors.wash,
             active = feedScrolled,
@@ -604,26 +667,18 @@ fun FeedScreen(
                 dark = tokens.dark,
                 seed = 51,
                 modifier = Modifier
+                    .aboveFlyingArtwork(LocalNavScope.current)
                     .statusBarsPadding()
                     .padding(start = 14.dp, top = 6.dp)
                     .size(44.dp)
             ) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("Back"), tint = tokens.ink, modifier = Modifier.size(22.dp))
             }
-        } else if (pageGlass != null) {
-            com.glasscast.app.ui.liquid.LiquidGlassButton(
-                backdrop = pageGlass,
-                icon = Icons.AutoMirrored.Filled.ArrowBack,
-                description = tr("Back"),
-                dark = glassDark,
-                modifier = Modifier
-                    .statusBarsPadding()
-                    .padding(start = 14.dp, top = 6.dp),
-                onClick = onBack
-            )
-        } else
-        Box(
+        } else if (glassShow == null) Box(
+            // Material Glass has none: the phone's own back is all it takes, and
+            // this was one more thing on the cover.
             Modifier
+                .aboveFlyingArtwork(LocalNavScope.current)
                 .statusBarsPadding()
                 .padding(start = 14.dp, top = 6.dp)
                 .size(44.dp)
@@ -643,7 +698,7 @@ fun FeedScreen(
         // Show info, the back button's twin on the right: the show's
         // description in a tray that grows out of it (2.3; the show's
         // Download new episodes setting is in the ⋯ now, not here too).
-        val hasInfo = feed.description.isNotBlank() || feed.categories.isNotEmpty()
+        val hasInfo = subscribed || feed.description.isNotBlank() || feed.categories.isNotEmpty()
         val infoFrom = rememberMenuAnchor()
         if (hasInfo && tokens != null) {
             com.glasscast.app.ui.seaglass.GlassButton(
@@ -653,6 +708,7 @@ fun FeedScreen(
                 seed = 52,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
+                    .aboveFlyingArtwork(LocalNavScope.current)
                     .statusBarsPadding()
                     .padding(end = 14.dp, top = 6.dp)
                     .size(44.dp)
@@ -668,6 +724,7 @@ fun FeedScreen(
                 dark = glassDark,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
+                    .aboveFlyingArtwork(LocalNavScope.current)
                     .statusBarsPadding()
                     .padding(end = 14.dp, top = 6.dp)
                     .menuAnchor(infoFrom),
@@ -677,6 +734,7 @@ fun FeedScreen(
             Box(
                 Modifier
                     .align(Alignment.TopEnd)
+                    .aboveFlyingArtwork(LocalNavScope.current)
                     .statusBarsPadding()
                     .padding(end = 14.dp, top = 6.dp)
                     .size(44.dp)
@@ -694,9 +752,17 @@ fun FeedScreen(
                 )
             }
         }
+        CookieRefreshIndicator(
+            state = pull,
+            refreshing = refreshing,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+        )
         ShowInfoPanel(
             expanded = showInfo,
             feed = feed,
+            subscribed = subscribed,
             episodeCount = episodes.size,
             anchor = infoFrom,
             onDismiss = { showInfo = false }
@@ -716,14 +782,34 @@ fun FeedScreen(
 private fun ShowInfoPanel(
     expanded: Boolean,
     feed: Feed,
+    subscribed: Boolean,
     episodeCount: Int,
     anchor: MenuAnchor,
     onDismiss: () -> Unit
 ) {
+    // The show's new-episode notifications (2.5): a bell beside its name.
+    // Turning one on with them all off turns them on, for this show.
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val appSettings = (context.applicationContext as com.glasscast.app.GlassCastApp).settings
+    val anyNotify by appSettings.newEpisodeNotifications.collectAsStateWithLifecycle()
+    val quiet by appSettings.quietFeeds.collectAsStateWithLifecycle()
+    val notifies = anyNotify && feed.url !in quiet
+    val allow = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { }
+    val bell = MenuItem(tr("Notifications"), if (notifies) BellOnIcon else BellOffIcon, checked = notifies, keepOpen = true) {
+        if (!notifies) {
+            if (!anyNotify) appSettings.setNewEpisodeNotifications(true)
+            if (android.os.Build.VERSION.SDK_INT >= 33 && !com.glasscast.app.background.NewEpisodeNotifier.canPost(context)) {
+                allow.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+        appSettings.setFeedNotifies(feed.url, !notifies)
+    }
     GlassPanel(
         expanded = expanded,
         onDismiss = onDismiss,
-        header = MenuHeader(feed.title, feed.author, feed.imageUrl),
+        header = MenuHeader(feed.title, feed.author, feed.imageUrl, actions = if (subscribed) listOf(bell) else emptyList()),
         anchor = anchor
     ) { c ->
         val description = remember(feed.description) { stripHtml(feed.description) }
@@ -768,6 +854,9 @@ private fun EpisodeRow(
     isPlaying: Boolean,
     download: com.glasscast.app.data.DownloadEntry? = null,
     menu: Boolean = true,
+    /** Where it sits in the list: the ends of a group are round. */
+    first: Boolean = false,
+    last: Boolean = false,
     onClick: () -> Unit
 ) {
     val played = episode.effectivelyPlayed
@@ -786,28 +875,24 @@ private fun EpisodeRow(
      * itself would let the reveal show through every played row.
      */
     val tokens = com.glasscast.app.ui.seaglass.LocalSea.current
-    // Frosted Glass: a card of frosted glass in the show's colors, the
-    // page's wash showing softly through it, with the rim's light.
+    // One group of flat cards in the cover's tones, its ends round and its
+    // middles nearly square. The one playing stands out of it, round on every
+    // corner and in the deeper tone. Sea Glass's are cards of paper.
     val liquid = com.glasscast.app.ui.liquid.LocalLiquid.current
+    val (top, foot) = if (tokens != null) 20.dp to 20.dp else groupedCorners(playing, first, last)
+    val shape = RoundedCornerShape(topStart = top, topEnd = top, bottomEnd = foot, bottomStart = foot)
     Column(
         Modifier
             .fillMaxWidth()
-            .menuAnchor(row, 20.dp)
-            .then(
-                if (liquid != null) {
-                    with(com.glasscast.app.ui.liquid.FrostedGlass) {
-                        Modifier.frosted(
-                            colors.card.takeOrElse { colors.elevated }.copy(alpha = 0.80f),
-                            colors.background.luminance() < 0.4f,
-                            20.dp
-                        )
-                    }
-                } else {
-                    Modifier
+            // Held, it lifts out of the group, cut to its own corners.
+            .menuAnchor(row, maxOf(20.dp, top), maxOf(20.dp, foot))
+            .clip(shape)
+            .background(
+                if (liquid != null && playing) liquid.tones.lit
+                else colors.card.takeOrElse { colors.elevated }.let {
+                    if (playing && tokens == null) livelier(it, colors.accent, com.glasscast.app.ui.theme.LocalIsDark.current) else it
                 }
             )
-            .clip(RoundedCornerShape(20.dp))
-            .then(if (liquid == null) Modifier.background(colors.card.takeOrElse { colors.elevated }) else Modifier)
             .then(if (tokens != null) Modifier.border(0.75.dp, tokens.hairline, RoundedCornerShape(20.dp)) else Modifier)
             .holdForMenu(row, onClick = onClick, onHold = if (hasMenu) ({
                 held = true
@@ -894,13 +979,114 @@ private fun EpisodeRow(
                         menuOpen = it
                     },
                     tint = colors.contentVariant,
-                    onShowPage = true,
+                    place = MenuPlace.SHOW,
                     size = 32.dp,
                     anchor = if (held) PressedAnchor else null
                 )
             }
         }
     }
+    }
+}
+
+/**
+ * A show's header in Material Glass: the cover from edge to edge, melting
+ * into its own color at the foot, with the show's name set large over the
+ * place where it goes. The cover lags the page a little as it scrolls away.
+ */
+@Composable
+private fun GlassShowHeader(
+    feed: Feed,
+    count: Int,
+    latest: Long,
+    tones: com.glasscast.app.ui.liquid.GlassTones,
+    /** The page at its top, which the cover melts into. */
+    ground: Color,
+    scrolled: () -> Float,
+    onBitmap: (android.graphics.Bitmap?) -> Unit
+) {
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.followTheme().fillMaxWidth()) {
+        val side = maxWidth
+        Artwork(
+            url = feed.imageUrl,
+            sizeDp = side,
+            corner = 0.dp,
+            onBitmap = onBitmap,
+            modifier = Modifier
+                .betweenPlayer(side, 0.dp)
+                .graphicsLayer { translationY = scrolled() * 0.42f }
+                // Where the tapped tile's cover lands (2.6). The melt is part
+                // of what flies, so nothing changes when it lands.
+                .flightTarget(RoundedCornerShape(0.dp))
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    drawContent()
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            0.00f to Color.Black,
+                            0.42f to Color.Black,
+                            0.58f to Color.Black.copy(alpha = 0.86f),
+                            0.72f to Color.Black.copy(alpha = 0.48f),
+                            // Low enough by here for its maker's name to read over any cover.
+                            0.82f to Color.Black.copy(alpha = 0.22f),
+                            0.92f to Color.Black.copy(alpha = 0.07f),
+                            1.00f to Color.Transparent
+                        ),
+                        blendMode = BlendMode.DstIn
+                    )
+                }
+        )
+        // The status bar's icons, legible over any cover. This and the name are
+        // drawn over the cover while it flies in from its tile; under it, they
+        // only turned up once it had landed.
+        Box(
+            Modifier
+                .aboveFlyingArtwork(LocalNavScope.current)
+                .fillMaxWidth()
+                .height(96.dp)
+                .background(Brush.verticalGradient(listOf(ground.copy(alpha = 0.46f), ground.copy(alpha = 0f))))
+        )
+        Column(
+            Modifier
+                .aboveFlyingArtwork(LocalNavScope.current)
+                .fillMaxWidth()
+                .padding(top = side * 0.80f)
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 18.dp)
+        ) {
+            if (feed.author.isNotBlank()) {
+                Text(
+                    text = feed.author,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = tones.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(2.dp))
+            }
+            val long = feed.title.length > 24
+            Text(
+                text = feed.title,
+                style = MaterialTheme.typography.displaySmall.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontSize = if (long) 30.sp else 40.sp,
+                    lineHeight = if (long) 34.sp else 44.sp,
+                    letterSpacing = (-0.6).sp
+                ),
+                color = tones.onSurface,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = buildString {
+                    append(tr("{0} EPISODES", count))
+                    if (latest > 0) append(tr(" · UPDATED {0}", formatDate(latest).uppercase()))
+                },
+                style = MaterialTheme.typography.labelMedium,
+                color = tones.onSurfaceVariant
+            )
+        }
     }
 }
 
@@ -917,8 +1103,7 @@ private fun SeeAllEpisodes(count: Int, colors: ArtworkColors, onClick: () -> Uni
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 6.dp)
             .pressGive(press)
-            .clip(RoundedCornerShape(20.dp))
-            .background(colors.content.copy(alpha = 0.07f))
+            .buttonGlass(colors.content.copy(alpha = 0.07f), RoundedCornerShape(20.dp), corner = 26.dp)
             .clickable(interactionSource = press, indication = null) {
                 haptics.play(Haptic.Tap)
                 onClick()
@@ -963,6 +1148,7 @@ private fun SimilarShows(
         )
         Spacer(Modifier.height(12.dp))
         androidx.compose.foundation.lazy.LazyRow(
+            modifier = Modifier.followTheme(),
             contentPadding = PaddingValues(horizontal = 24.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
