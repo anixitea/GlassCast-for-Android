@@ -1,5 +1,6 @@
 package com.glasscast.app.ui
 
+import com.glasscast.app.data.art
 import com.glasscast.app.ui.liquid.tonePiece
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
@@ -114,7 +115,7 @@ fun MiniPlayer(
     home: Boolean = true
 ) {
     val haptics = rememberHaptics()
-    val art = episode.imageUrl.ifBlank { feed?.imageUrl.orEmpty() }
+    val art = episode.art(feed)
     val (colors, _) = rememberArtworkColors(art)
 
     // The card: solid, dark in both themes, in the cover's own hue.
@@ -162,6 +163,14 @@ fun MiniPlayer(
     // and 30 times a second (see FrameClock).
     val spin = rememberFrameClock(running = isPlaying && collapsed, fps = 30)
 
+    val titleStyle = if (tokens != null) MaterialTheme.typography.titleSmall.copy(
+        fontFamily = com.glasscast.app.ui.theme.SeaSerif,
+        fontWeight = androidx.compose.ui.text.font.FontWeight.Normal,
+        fontSize = androidx.compose.ui.unit.TextUnit(16f, androidx.compose.ui.unit.TextUnitType.Sp)
+    ) else MaterialTheme.typography.titleSmall
+    // The player comes out of these, and goes back to them (PlayerFlight.kt).
+    fun Modifier.said(tell: (Rect) -> Unit) = if (!home) this else with(MiniHome) { told(tell) }
+
     // The card's text and controls exist only while the card does: invisible
     // buttons above the bar would otherwise swallow taps meant for the page.
     val showContent by remember { derivedStateOf { collapse.value.coerceIn(0f, 1f) < 0.35f } }
@@ -183,6 +192,12 @@ fun MiniPlayer(
                     MiniHome.color = cardBg
                     MiniHome.solid = f.bgAlpha >= 0.999f
                     MiniHome.tones = null
+                    MiniHome.page = null
+                    MiniHome.ink = cardInk
+                    MiniHome.accent = cardAccent
+                    MiniHome.fill = cardAccent
+                    MiniHome.glyph = cardGlyph
+                    MiniHome.titleSp = titleStyle.fontSize.value
                 }
                 if (tokens != null && pigment != null) {
                     // The card's ground: drawn at the card's resting size and
@@ -317,21 +332,19 @@ fun MiniPlayer(
                 Column(Modifier.weight(1f)) {
                     Text(
                         text = episode.title,
-                        style = if (tokens != null) MaterialTheme.typography.titleSmall.copy(
-                            fontFamily = com.glasscast.app.ui.theme.SeaSerif,
-                            fontWeight = androidx.compose.ui.text.font.FontWeight.Normal,
-                            fontSize = androidx.compose.ui.unit.TextUnit(16f, androidx.compose.ui.unit.TextUnitType.Sp)
-                        ) else MaterialTheme.typography.titleSmall,
+                        style = titleStyle,
                         color = cardInk,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.said { MiniHome.title = it }
                     )
                     Text(
                         text = feed?.title.orEmpty(),
                         style = MaterialTheme.typography.bodySmall,
                         color = if (tokens != null) tokens.muted else cardInk.copy(alpha = 0.70f),
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.said { MiniHome.show = it }
                     )
                     Spacer(Modifier.height(5.dp))
                     WavySlider(
@@ -346,11 +359,12 @@ fun MiniPlayer(
                         showThumb = false,
                         loading = loading,
                         frameRate = 30,
-                        voice = { com.glasscast.app.player.VoiceLevel.current() }
+                        voice = { com.glasscast.app.player.VoiceLevel.current() },
+                        modifier = Modifier.said { MiniHome.line = it }
                     )
                 }
                 Spacer(Modifier.width(12.dp))
-                if (tokens != null && pigment != null) {
+                Box(Modifier.said { MiniHome.play = it }) { if (tokens != null && pigment != null) {
                     SeaPlayPebble(
                         isPlaying = isPlaying,
                         pigment = pigment,
@@ -372,7 +386,7 @@ fun MiniPlayer(
                             onPlayPause()
                         }
                     )
-                }
+                } }
             }
         }
 

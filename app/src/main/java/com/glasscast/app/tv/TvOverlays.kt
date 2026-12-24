@@ -1,5 +1,6 @@
 package com.glasscast.app.tv
 
+import com.glasscast.app.data.art
 import com.glasscast.app.ui.tr
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -149,7 +150,7 @@ fun TvEpisodeMenu(
     onPlayNext: () -> Unit,
     onAddToQueue: () -> Unit,
     onTogglePlayed: () -> Unit,
-    /** Unplayed episodes Mark this and older would mark, this one included (2.1). */
+    /** Unplayed episodes Mark this and earlier would mark, this one included (2.1). */
     olderCount: Int = 0,
     onMarkOlder: () -> Unit = {},
     /** Tagged Heard before (2.1): offers to take the tag off. */
@@ -188,7 +189,7 @@ fun TvEpisodeMenu(
                 .tvPanel(34.dp, container = tvPanelColor(colors).copy(alpha = 0.98f))
                 .padding(32.dp)
         ) {
-            Artwork(url = episode.imageUrl.ifBlank { feed?.imageUrl.orEmpty() }, sizeDp = 200.dp, corner = 22.dp)
+            Artwork(url = episode.art(feed), sizeDp = 200.dp, corner = 22.dp)
             Spacer(Modifier.width(32.dp))
             Column(Modifier.weight(1f)) {
                 Text(episode.title, style = MaterialTheme.typography.headlineSmall, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -213,7 +214,7 @@ fun TvEpisodeMenu(
                         if (played) tr("Mark as unplayed") else tr("Mark as played"),
                         Modifier.fillMaxWidth()
                     ) { onTogglePlayed(); onDismiss() }
-                    if (markOlder) TvMenuPiece(Icons.Filled.DoneAll, tr("Mark this and older as played"), Modifier.fillMaxWidth()) { onMarkOlder(); onDismiss() }
+                    if (markOlder) TvMenuPiece(Icons.Filled.DoneAll, tr("Mark this and earlier as played"), Modifier.fillMaxWidth()) { onMarkOlder(); onDismiss() }
                     if (heardBefore) TvMenuPiece(Icons.Filled.Close, tr("Not heard before"), Modifier.fillMaxWidth()) { onNotHeardBefore(); onDismiss() }
                 }
             }

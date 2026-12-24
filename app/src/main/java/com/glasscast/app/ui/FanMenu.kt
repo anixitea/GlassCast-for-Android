@@ -270,6 +270,7 @@ internal fun Fan(
             .then(
                 if (glass == null) Modifier else Modifier.meltGlass(behind, glass.dark, blur = GlassFinish.menuBlur) {
                     calm = 1f
+                    finish = 1f
                     // They run out of the finger like drops, and let go of each other one by one.
                     var most = 0f
                     for (a in out) most = maxOf(most, a.value)
@@ -295,7 +296,7 @@ internal fun Fan(
                         melt = maxOf(melt, pull)
                         piece(
                             c.x / density - w / 2f, c.y / density - w / 2f, w, w,
-                            mixColor(glass.container, glass.primary, q), GlassFinish.Color + (0.88f - GlassFinish.Color) * q,
+                            mixColor(glass.container, glass.primary, q), GlassFinish.Button + (0.88f - GlassFinish.Button) * q,
                             glass.onContainer, glass.onPrimary, q,
                             // Round, and squarer under the finger, as every button here is.
                             corner = w / 2f + (18f - w / 2f) * q,
@@ -316,7 +317,7 @@ internal fun Fan(
                     if (said > 0.02f) {
                         val c = labelAt()
                         val w = wide / density * (0.86f + 0.14f * said)
-                        piece(c.x / density - w / 2f, c.y / density - LABEL / 2f, w, LABEL, glass.container, GlassFinish.Color * said, glass.onContainer, pull = 0f)
+                        piece(c.x / density - w / 2f, c.y / density - LABEL / 2f, w, LABEL, glass.container, GlassFinish.Button * said, glass.onContainer, pull = 0f)
                     }
                 }
             )

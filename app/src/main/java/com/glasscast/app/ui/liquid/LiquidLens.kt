@@ -41,9 +41,19 @@ import androidx.compose.ui.unit.dp
 
 /**
  * The look's finish (Settings > Appearance > Glass): Frosted, the default, or
- * Liquid. The numbers were settled on in the prototype. Both mix in half of
- * the Material color and bend the page the same way; Frosted blurs it, and
+ * Liquid. The bars' numbers were settled on in the prototype. Both mix in half
+ * of the Material color and bend the page the same way; Frosted blurs it, and
  * Liquid all but leaves it sharp and has a little less color in it.
+ *
+ * Everything else was so near the same in both that only the bars told you
+ * which was on. Since 2.7.5 they're two kinds of glass all through the app:
+ *
+ *  - Frosted is ground glass. What's behind it is only its colors. It's
+ *    milky, it has no shine, and a menu puts the page behind it out of focus.
+ *  - Liquid is water. What's behind it is there, bent at the edges, and it has
+ *    just the color it takes to be read on. Cards over a picture are drops of
+ *    it, the player's page is the cover in still water, and what you slide
+ *    along a row of symbols is a lens over them.
  *
  * A snapshot state, read while drawing. Set from Settings.glassLiquid by
  * GlassCastApp.followGlassFinish.
@@ -51,8 +61,12 @@ import androidx.compose.ui.unit.dp
 object GlassFinish {
     var liquid by androidx.compose.runtime.mutableStateOf(false)
 
-    /** How much of the Material color is mixed over the page. */
+    /** How much of the Material color is mixed over the page, on a bar. */
     val Color: Float get() = if (liquid) 0.42f else 0.50f
+
+    /** And on a button, or a choice in a menu: a word or a symbol, where a bar has a row of them. */
+    val Button: Float get() = if (liquid) 0.26f else 0.60f
+    val Filled: Float get() = if (liquid) 0.52f else 0.72f
     val Bend = 35.dp
     val FrostedBlur = 5.dp
     val LiquidBlur = 0.5.dp
@@ -64,11 +78,16 @@ object GlassFinish {
     val barBlur: Dp get() = if (liquid) 1.dp else FrostedBlur
     val miniBlur: Dp get() = if (liquid) 3.dp else FrostedBlur
 
+    val buttonBlur: Dp get() = if (liquid) LiquidBlur else 11.dp
+
     /** A menu's choices: a little more than the bars, and not so much that there's nothing left to see through them. */
-    val menuBlur: Dp get() = if (liquid) 3.dp else 8.dp
+    val menuBlur: Dp get() = if (liquid) 2.dp else 13.dp
 
     /** A panel of words or fields, over more of the page. */
-    val trayBlur: Dp get() = if (liquid) 10.dp else 16.dp
+    val trayBlur: Dp get() = if (liquid) 8.dp else 20.dp
+
+    /** The page under a menu: Frosted's goes out of focus with it. */
+    val pageBlur: Dp get() = if (liquid) 0.dp else 9.dp
 }
 
 /**
@@ -88,15 +107,16 @@ data class LiquidMaterial(
     val inkTo: Color = ink,
     val turned: Float = 0f,
     val dusk: Float = -1f,
-    /** See [MeltScope.calm]. */
-    val calm: Float = 0f
+    /** See [MeltScope.calm] and [MeltScope.finish]. */
+    val calm: Float = 0f,
+    val finish: Float = 0f
 ) {
     companion object {
-        /** The quiet glass nearly everything is: bars, buttons, the skips. */
-        fun regular(t: GlassTones) = LiquidMaterial(t.container, GlassFinish.Color, t.onContainer, calm = 1f)
+        /** The quiet glass nearly everything is that floats over a page by itself: a button, a title, a message. */
+        fun regular(t: GlassTones) = LiquidMaterial(t.container, GlassFinish.Button, t.onContainer, blur = GlassFinish.buttonBlur, calm = 1f, finish = 1f)
 
-        /** The filled piece: play, the tab you're on. */
-        fun filled(t: GlassTones) = LiquidMaterial(t.primary, GlassFinish.Color + 0.12f, t.onPrimary)
+        /** A bar, along the foot of a page. */
+        fun bar(t: GlassTones) = LiquidMaterial(t.container, GlassFinish.Color, t.onContainer, blur = GlassFinish.barBlur, calm = 1f)
 
         /**
          * A slab with lists or a lot of text on it (the player's panel pulled
@@ -105,7 +125,7 @@ data class LiquidMaterial(
          */
         fun slab(t: GlassTones) = LiquidMaterial(
             androidx.compose.ui.graphics.lerp(t.container, t.surface, 0.30f),
-            if (GlassFinish.liquid) 0.40f else 0.50f, t.onContainer, blur = 26.dp
+            if (GlassFinish.liquid) 0.34f else 0.58f, t.onContainer, blur = if (GlassFinish.liquid) 9.dp else 30.dp, finish = 1f
         )
     }
 }
@@ -161,22 +181,24 @@ fun rememberPageBackdrop(ground: Color): LiquidBackdrop? {
     return if (look != null) backdrop else null
 }
 
-/** Records what this draws, for glass over it to refract. Draws it as usual too. */
-fun Modifier.liquidBackdrop(backdrop: LiquidBackdrop?): Modifier =
-    if (backdrop == null) this else this.then(LiquidBackdropElement(backdrop))
+/** Records what this draws, for glass over it to refract. Draws it as usual too. [wanted] is read while drawing: without it, it's only drawn. */
+fun Modifier.liquidBackdrop(backdrop: LiquidBackdrop?, wanted: (() -> Boolean)? = null): Modifier =
+    if (backdrop == null) this else this.then(LiquidBackdropElement(backdrop, wanted))
 
-private data class LiquidBackdropElement(val backdrop: LiquidBackdrop) : ModifierNodeElement<LiquidBackdropNode>() {
-    override fun create() = LiquidBackdropNode(backdrop)
+private data class LiquidBackdropElement(val backdrop: LiquidBackdrop, val wanted: (() -> Boolean)?) : ModifierNodeElement<LiquidBackdropNode>() {
+    override fun create() = LiquidBackdropNode(backdrop, wanted)
     override fun update(node: LiquidBackdropNode) {
         node.backdrop = backdrop
+        node.wanted = wanted
     }
 }
 
-private class LiquidBackdropNode(var backdrop: LiquidBackdrop) :
+private class LiquidBackdropNode(var backdrop: LiquidBackdrop, var wanted: (() -> Boolean)?) :
     Modifier.Node(), DrawModifierNode, GlobalPositionAwareModifierNode {
 
     override fun ContentDrawScope.draw() {
-        if (!drawContext.canvas.nativeCanvas.isHardwareAccelerated) {
+        if (!drawContext.canvas.nativeCanvas.isHardwareAccelerated || wanted?.invoke() == false) {
+            backdrop.ready = false
             drawContent()
             return
         }

@@ -22,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -31,6 +32,7 @@ import dev.chrisbanes.haze.HazeState
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
 
 /** How far a list's big title has gone up under the clock ([rememberTitleCollapse]). */
 @Composable
@@ -74,23 +76,31 @@ internal fun BoxScope.PageTop(
 }
 
 /**
- * A page's title, small, in a pill of its own: arrives once the big one is out
+ * A page's title, small, in a pill of its own: comes up once the big one is out
  * of the way. It's the same pill as the buttons beside it and as tall, so in
  * Material Glass it takes the page's own backdrop ([page]) and is real glass
  * too. It used to be bare text there, on a wash of the page's color over
  * whatever had scrolled up behind it.
+ *
+ * It's there or it isn't. (It came in with the scrolling itself, and a page
+ * left half way had half a pill over whatever was at its top.)
  */
 @Composable
 internal fun TitlePill(title: String, collapse: State<Float>, page: LiquidBackdrop?, modifier: Modifier = Modifier, seed: Int = 12) {
+    val wanted by remember(collapse) { derivedStateOf { collapse.value > 0.82f } }
+    val shown by animateFloatAsState(if (wanted) 1f else 0f, if (wanted) Motion.fine(Motion.pop()) else Motion.fine(Motion.fastSpatial()), label = "titlePill")
     // Not there at all until it starts to arrive: glass costs a little to draw.
-    val there by remember(collapse) { derivedStateOf { collapse.value > 0.55f } }
+    val there by remember { derivedStateOf { shown > 0.01f } }
     if (!there) return
     Box(
         modifier
             .graphicsLayer {
-                val shown = ((collapse.value - 0.55f) / 0.45f).coerceIn(0f, 1f)
-                alpha = shown
-                translationY = (1f - shown) * 8.dp.toPx()
+                alpha = (shown * 1.6f).coerceIn(0f, 1f)
+                val k = 0.72f + 0.28f * shown
+                scaleX = k
+                scaleY = k
+                // Out of the button beside it.
+                transformOrigin = TransformOrigin(0f, 0.5f)
             }
             .chromePill(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f), seed = seed, backdrop = page)
             .heightIn(min = 44.dp)

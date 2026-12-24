@@ -52,8 +52,9 @@ enum class Sky(
 
 /**
  * Where the weather is looked up: a town that was typed, or about where the
- * phone is. Never closer than a tenth of a degree, some ten kilometers, and
- * that's all that's ever kept or sent.
+ * phone is, or, on a TV, about where its internet address is. Never closer
+ * than a tenth of a degree, some ten kilometers, and that's all that's ever
+ * kept or sent.
  */
 data class WeatherPlace(
     val name: String,
@@ -62,7 +63,9 @@ data class WeatherPlace(
     val latitude: Double,
     val longitude: Double,
     /** Found by the phone, and looked for again when the weather is. */
-    val here: Boolean
+    val here: Boolean,
+    /** Found by the internet address, and looked for again once a day ([WeatherStore.around]). */
+    val byAddress: Boolean = false
 )
 
 /** What the sky was last said to be doing. */
@@ -133,11 +136,47 @@ class WeatherStore(private val context: Context, private val settings: Settings)
             runCatching {
                 // Moved since: the phone's own place is found again, if it still may be.
                 val from = _place.value ?: return@runCatching
-                val now = if (from.here) locate()?.also(::keep) ?: from else from
+                val now = when {
+                    from.byAddress -> if (System.currentTimeMillis() - prefs.getLong(KEY_AROUND, 0L) < 24 * HOUR) from else around()?.also(::keep) ?: from
+                    from.here -> locate()?.also(::keep) ?: from
+                    else -> from
+                }
                 fetch(now)
             }.also { _trouble.value = it.isFailure }
             asking = false
         }
+    }
+
+    /**
+     * The weather's been picked on a TV, which can't tell where it is and has
+     * no keyboard worth typing on: it starts with wherever its internet
+     * address is. A town can be typed instead (Settings > Background > Location).
+     */
+    fun start() {
+        if (_place.value != null) return look()
+        if (asking) return
+        asking = true
+        scope.launch {
+            val found = runCatching { around() }.getOrNull()
+            asking = false
+            if (found == null) _trouble.value = true else use(found)
+        }
+    }
+
+    /** About where this internet address is, by ipwho.is. Asked only from a TV, and only for the live weather. */
+    suspend fun around(): WeatherPlace? = withContext(Dispatchers.IO) {
+        val o = JSONObject(get("https://ipwho.is/?fields=success,latitude,longitude,city,region,country"))
+        if (!o.optBoolean("success")) return@withContext null
+        prefs.edit().putLong(KEY_AROUND, System.currentTimeMillis()).apply()
+        val town = o.optString("city")
+        WeatherPlace(
+            name = town,
+            region = listOf(o.optString("region"), o.optString("country")).filter { it.isNotBlank() && it != town }.distinct().joinToString(", "),
+            latitude = tenth(o.getDouble("latitude")),
+            longitude = tenth(o.getDouble("longitude")),
+            here = false,
+            byAddress = true
+        )
     }
 
     /** Uses [place] from now on, and asks about it right away. */
@@ -153,7 +192,7 @@ class WeatherStore(private val context: Context, private val settings: Settings)
             JSONObject()
                 .put("name", place.name).put("region", place.region)
                 .put("lat", place.latitude).put("lon", place.longitude)
-                .put("here", place.here).toString()
+                .put("here", place.here).put("net", place.byAddress).toString()
         ).apply()
     }
 
@@ -305,7 +344,7 @@ class WeatherStore(private val context: Context, private val settings: Settings)
 
     private fun readPlace(): WeatherPlace? = runCatching {
         prefs.getString(KEY_PLACE, null)?.let(::JSONObject)?.let {
-            WeatherPlace(it.getString("name"), it.optString("region"), it.getDouble("lat"), it.getDouble("lon"), it.optBoolean("here"))
+            WeatherPlace(it.getString("name"), it.optString("region"), it.getDouble("lat"), it.getDouble("lon"), it.optBoolean("here"), it.optBoolean("net"))
         }
     }.getOrNull()
 
@@ -318,6 +357,7 @@ class WeatherStore(private val context: Context, private val settings: Settings)
     private companion object {
         const val KEY_PLACE = "place"
         const val KEY_REPORT = "report"
+        const val KEY_AROUND = "around_at"
         const val HOUR = 3_600_000L
         const val MINUTE = 60_000L
 

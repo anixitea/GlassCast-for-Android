@@ -1,5 +1,8 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
 package com.glasscast.app.tv
 
+import com.glasscast.app.data.art
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.heightIn
@@ -195,8 +198,11 @@ fun TvLibraryScreen(
         return
     }
 
+    val grid = kept.grid(TvKept.LIBRARY)
+    val top = rememberTvTop { grid.animateScrollToItem(0) }
+    CompositionLocalProvider(LocalBringIntoViewSpec provides top.spec) {
     LazyVerticalGrid(
-        state = kept.grid(TvKept.LIBRARY),
+        state = grid,
         columns = GridCells.Fixed(TV_COLUMNS),
         contentPadding = PaddingValues(
             start = TvTileMargin,
@@ -212,14 +218,14 @@ fun TvLibraryScreen(
         // wide cards above the shows. Focus starts on the first of them.
         if (continueListening.isNotEmpty()) {
             item(key = "continue", span = { GridItemSpan(maxLineSpan) }, contentType = "continue") {
-                Column(Modifier.padding(bottom = 8.dp)) {
+                Column(Modifier.padding(bottom = 8.dp).then(top.first("continue"))) {
                     Text(
                         text = tr("Continue Listening"),
                         style = MaterialTheme.typography.headlineSmall,
                         color = colors.content,
                         modifier = Modifier.padding(start = TvSpacing.overscanH - TvTileMargin)
                     )
-                    LazyRow(
+                    TvUsualScroll { LazyRow(
                         state = kept.list(TvKept.LIBRARY + ":continue"),
                         // Out to the screen's edges, so the row scrolls under the
                         // margins and a focused card's grow isn't clipped.
@@ -243,7 +249,7 @@ fun TvLibraryScreen(
                                 onClick = { onPlay(episode) }
                             )
                         }
-                    }
+                    } }
                 }
             }
         }
@@ -261,6 +267,7 @@ fun TvLibraryScreen(
         ) { index, item ->
             val starts = if (home >= 0) index == home else index == 0 && continueListening.isEmpty()
             val first = (if (index % TV_COLUMNS == 0) Modifier.tvLeftIsRail() else Modifier)
+                .then(if (index < TV_COLUMNS && continueListening.isEmpty()) top.first(item.key) else Modifier)
                 .then(if (starts) Modifier.focusRequester(focusRequester) else Modifier)
             when (item) {
                 is com.glasscast.app.ui.LibraryItem.Show -> TvShowTile(
@@ -288,6 +295,7 @@ fun TvLibraryScreen(
             }
         }
     }
+    }
 }
 
 /**
@@ -305,7 +313,7 @@ internal fun TvContinueCard(
     onClick: () -> Unit
 ) {
     val ring = colors.chromeButton
-    val art = episode.imageUrl.ifBlank { feed?.imageUrl.orEmpty() }
+    val art = episode.art(feed)
     val rest = tvCard(colors, art)
     Row(
         modifier
@@ -542,8 +550,10 @@ fun TvDiscoverScreen(
             colors = colors,
             focusRequester = focusRequester
         )
-        else -> LazyColumn(
-            state = kept.list(TvKept.DISCOVER),
+        else -> { val list = kept.list(TvKept.DISCOVER)
+        val top = rememberTvTop { list.animateScrollToItem(0) }
+        CompositionLocalProvider(LocalBringIntoViewSpec provides top.spec) { LazyColumn(
+            state = list,
             contentPadding = PaddingValues(top = TvSpacing.overscanV, bottom = bottomRoom(hasNowPlaying)),
             verticalArrangement = Arrangement.spacedBy(30.dp),
             modifier = Modifier
@@ -574,14 +584,14 @@ fun TvDiscoverScreen(
 
             if (picks.isNotEmpty()) {
                 item(key = "picks", contentType = "picks") {
-                    Column {
+                    Column(top.first("picks")) {
                         Text(
                             text = tr("Top picks for you"),
                             style = MaterialTheme.typography.headlineSmall,
                             color = colors.content,
                             modifier = Modifier.padding(horizontal = TvSpacing.overscanH)
                         )
-                        LazyRow(
+                        TvUsualScroll { LazyRow(
                             state = kept.list(TvKept.DISCOVER + PICKS_ROW),
                             contentPadding = PaddingValues(horizontal = TvTileMargin, vertical = 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(TvTileGap)
@@ -601,13 +611,13 @@ fun TvDiscoverScreen(
                                     onSubscribed(result.feedUrl)
                                 }
                             }
-                        }
+                        } }
                     }
                 }
             }
 
             items(rows, key = { it.title }, contentType = { "shelf" }) { shelf ->
-                Column {
+                Column(if (picks.isEmpty() && shelf === rows.first()) top.first("shelf") else Modifier) {
                     Column(Modifier.padding(horizontal = TvSpacing.overscanH)) {
                         Text(
                             text = shelf.title,
@@ -620,7 +630,7 @@ fun TvDiscoverScreen(
                             color = colors.contentVariant
                         )
                     }
-                    LazyRow(
+                    TvUsualScroll { LazyRow(
                         state = kept.list(TvKept.DISCOVER + shelf.title),
                         // Vertical room so a focused card's scale-up isn't clipped.
                         contentPadding = PaddingValues(horizontal = TvTileMargin, vertical = 16.dp),
@@ -662,10 +672,10 @@ fun TvDiscoverScreen(
                                 }
                             }
                         }
-                    }
+                    } }
                 }
             }
-        }
+        } } }
     }
 }
 
@@ -756,8 +766,11 @@ fun TvLatestScreen(
             .take(120)
     }
 
+    val list = LocalTvKept.current.list(TvKept.LATEST)
+    val top = rememberTvTop { list.animateScrollToItem(0) }
+    CompositionLocalProvider(LocalBringIntoViewSpec provides top.spec) {
     LazyColumn(
-        state = LocalTvKept.current.list(TvKept.LATEST),
+        state = list,
         contentPadding = PaddingValues(
             start = TvSpacing.overscanH,
             end = TvSpacing.overscanH,
@@ -781,7 +794,7 @@ fun TvLatestScreen(
                     icon = Icons.Filled.Refresh,
                     colors = colors,
                     busy = refreshing,
-                    modifier = Modifier.tvLeftIsRail().then(if (latest.isEmpty()) Modifier.focusRequester(focusRequester) else Modifier),
+                    modifier = Modifier.tvLeftIsRail().then(top.first("refresh")).then(if (latest.isEmpty()) Modifier.focusRequester(focusRequester) else Modifier),
                     onClick = onRefresh
                 )
             }
@@ -796,12 +809,13 @@ fun TvLatestScreen(
                 first = index == 0,
                 last = index == latest.lastIndex,
                 // It opens on the newest one.
-                modifier = if (index == 0) Modifier.focusRequester(focusRequester) else Modifier,
+                modifier = if (index == 0) top.first("newest").focusRequester(focusRequester) else Modifier,
                 onClick = { onPlay(episode) },
                 onLongClick = { onEpisodeMenu(episode) },
                 isCurrent = episode.guid == playingGuid
             )
         }
+    }
     }
 }
 
@@ -844,7 +858,7 @@ fun TvShowScreen(
      */
     leadingInset: Dp = 0.dp
 ) {
-    val showColors = rememberTvColors(feed.imageUrl)
+    val showColors = rememberTvColors(feed.art)
     val seaOn = LocalSea.current != null
     val hero = showColors.tones != null
     val pc = remember(showColors, seaOn) {
@@ -880,12 +894,12 @@ fun TvShowScreen(
 
     TvCoverTones(pc) {
     Box(Modifier.fillMaxSize()) {
-        TvCoverBackdrop(url = feed.imageUrl, colors = showColors)
+        TvCoverBackdrop(url = feed.art, colors = showColors)
         if (!seaOn && !hero) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.28f)))
         // Material Glass: the cover fills the top right and melts into the
         // page, as it does on the phone, and goes up with the list.
         if (hero) Artwork(
-            url = feed.imageUrl,
+            url = feed.art,
             sizeDp = 430.dp,
             corner = 0.dp,
             modifier = Modifier
@@ -923,10 +937,10 @@ fun TvShowScreen(
                     ) {
                         if (!hero) {
                             Artwork(
-                                url = feed.imageUrl,
+                                url = feed.art,
                                 sizeDp = 260.dp,
                                 corner = 24.dp,
-                                modifier = Modifier.seaCoverPool(feed.imageUrl, 24.dp)
+                                modifier = Modifier.seaCoverPool(feed.art, 24.dp)
                             )
                             Spacer(Modifier.width(34.dp))
                         }
@@ -1138,8 +1152,11 @@ fun TvSearchScreen(
     val shown = if (!looksLikeUrl && query.trim().length >= 2) search.results else search.charts
     val home = remember(shown) { shown.indexOfFirst { it.feedUrl == cameFrom } }
 
+    val list = kept.list(TvKept.SEARCH)
+    val top = rememberTvTop { list.animateScrollToItem(0) }
+    CompositionLocalProvider(LocalBringIntoViewSpec provides top.spec) {
     LazyColumn(
-        state = kept.list(TvKept.SEARCH),
+        state = list,
         contentPadding = PaddingValues(
             start = TvSpacing.overscanH,
             end = TvSpacing.overscanH,
@@ -1179,7 +1196,7 @@ fun TvSearchScreen(
             val rest = tvPlainCard(colors)
             val ground by animateColorAsState(if (fieldFocused) lift else rest, tween(180), label = "searchField")
             Row(
-                Modifier
+                top.first("field")
                     .fillMaxWidth(0.62f)
                     .then(
                         if (tvLiquid()) Modifier.pagePiece(ground)
@@ -1346,6 +1363,7 @@ fun TvSearchScreen(
             }
         }
     }
+    }
 }
 
 // ------------------------------------------------------------------ parts
@@ -1385,7 +1403,7 @@ fun TvEpisodeRow(
         }
     }
 
-    val art = episode.imageUrl.ifBlank { feed?.imageUrl.orEmpty() }
+    val art = episode.art(feed)
     // In a list of several shows', each is in its show's color.
     val rest = tvCard(colors, art.takeIf { showArtwork }, isCurrent)
     Row(

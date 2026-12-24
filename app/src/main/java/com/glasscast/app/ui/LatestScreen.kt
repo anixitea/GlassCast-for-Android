@@ -1,5 +1,6 @@
 package com.glasscast.app.ui
 
+import com.glasscast.app.data.art
 import dev.chrisbanes.haze.hazeSource
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -105,13 +106,7 @@ fun LatestScreen(
             state = pullState,
             modifier = Modifier.fillMaxSize(),
             indicator = {
-                CookieRefreshIndicator(
-                    state = pullState,
-                    refreshing = refreshing,
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .statusBarsPadding()
-                )
+                RefreshDrop(pullState, refreshing, pageGlass)
             }
         ) {
             LazyColumn(
@@ -223,13 +218,13 @@ internal fun LatestRow(
     val row = rememberMenuAnchor()
     val hasMenu = episodeMenuAvailable()
     // A light wash of the show's own color, so shows tell apart at a glance.
-    val (showColors, _) = rememberArtworkColors(feed?.imageUrl.orEmpty().ifBlank { episode.imageUrl.orEmpty() })
+    val (showColors, _) = rememberArtworkColors(feed?.art.orEmpty().ifBlank { episode.imageUrl })
     // Sea Glass: a paper card, its show's glass color washed in from the
     // cover's side and fading across.
     val tokens = com.glasscast.app.ui.seaglass.LocalSea.current
     val wash by androidx.compose.animation.animateColorAsState(rowColor(showColors), androidx.compose.animation.core.tween(400), label = "rowWash")
     val played = episode.effectivelyPlayed
-    val art = episode.imageUrl.ifBlank { feed?.imageUrl.orEmpty() }
+    val art = episode.art(feed)
     val started = episode.positionMs > 1_000 && !played && episode.durationMs > 0
 
     // Opaque card, fade on contents only — the swipe reveal behind must stay
@@ -249,7 +244,7 @@ internal fun LatestRow(
     Row(
         Modifier
             .weight(1f)
-            .alpha(if (played && !playing && heard == null) 0.55f else 1f),
+            .playedFade(played && !playing && heard == null),
         horizontalArrangement = Arrangement.spacedBy(13.dp)
     ) {
         // Cover on every row, unlike the show page — here the list spans shows,

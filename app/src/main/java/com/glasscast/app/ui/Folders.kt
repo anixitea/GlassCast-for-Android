@@ -1,5 +1,6 @@
 package com.glasscast.app.ui
 
+import com.glasscast.app.data.art
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
@@ -332,18 +333,18 @@ internal fun LibraryShowTile(
             // and the show's name in the serif. 18dp in every look: about a
             // ninth of the cover, the same share as Discover's covers.
             Artwork(
-                url = feed.imageUrl,
+                url = feed.art,
                 sizeDp = if (small) 110.dp else 180.dp,
                 corner = corner,
                 fill = true,
                 modifier = Modifier
-                    .seaCoverPool(feed.imageUrl, corner, strength = 0.9f)
+                    .seaCoverPool(feed.art, corner, strength = 0.9f)
                     .flightSource(flight, RoundedCornerShape(corner))
             )
             UnplayedBadge(
                 count = unplayed,
                 small = small,
-                art = feed.imageUrl,
+                art = feed.art,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(if (small) 5.dp else 7.dp)
@@ -490,7 +491,7 @@ internal fun FolderCovers(
                             for (col in 0 until 2) {
                                 val feed = covers.getOrNull(row * 2 + col)
                                 if (feed != null) {
-                                    Artwork(url = feed.imageUrl, sizeDp = cell, corner = cell * 0.2f)
+                                    Artwork(url = feed.art, sizeDp = cell, corner = cell * 0.2f)
                                 } else {
                                     Spacer(Modifier.size(cell))
                                 }
@@ -583,7 +584,7 @@ private fun BadgeBody(count: Int, small: Boolean, art: String) {
 
 /** What a folder's count takes its color from: its own cover, or the one the badge sits on (top right). */
 internal fun folderBadgeArt(feeds: List<Feed>, coverUrl: String): String =
-    coverUrl.ifBlank { (feeds.getOrNull(1) ?: feeds.firstOrNull())?.imageUrl.orEmpty() }
+    coverUrl.ifBlank { (feeds.getOrNull(1) ?: feeds.firstOrNull())?.art.orEmpty() }
 
 // ------------------------------------------------------------- the folder's page
 
@@ -774,7 +775,7 @@ internal fun LibraryMenuSheet(
         }
         toast.show(
             text = if (folder.isBlank()) tr("Removed from {0}", from) else tr("Moved to {0}", folder),
-            artUrl = feed.imageUrl,
+            artUrl = feed.art,
             icon = if (folder.isBlank()) Icons.Outlined.GridView else Icons.Outlined.Folder
         )
     }
@@ -794,7 +795,7 @@ internal fun LibraryMenuSheet(
             anchor = PressedAnchor,
             content = when (t) {
                 is LibraryMenu.ShowActions -> MenuContent(
-                    header = MenuHeader(t.feed.title, t.feed.folder.ifBlank { t.feed.author }, t.feed.imageUrl),
+                    header = MenuHeader(t.feed.title, t.feed.folder.ifBlank { t.feed.author }, t.feed.art),
                     groups = listOf(
                         listOf(
                             MenuItem(tr("Move to folder"), Icons.Outlined.Folder, page = {
@@ -860,7 +861,7 @@ internal fun LibraryMenuSheet(
                         toast.show(text = tr("Ungrouped {0}", t.name), icon = Icons.Outlined.GridView)
                     }
                     MenuContent(
-                        header = MenuHeader(t.name, showCount(members.size), coverUrl.ifBlank { members.firstOrNull()?.imageUrl.orEmpty() }),
+                        header = MenuHeader(t.name, showCount(members.size), coverUrl.ifBlank { members.firstOrNull()?.art.orEmpty() }),
                         groups = listOf(listOfNotNull(rename, choose, bare, ungroup)),
                         glass = listOf(listOf(rename), listOfNotNull(choose, bare), listOf(ungroup))
                     )
@@ -888,7 +889,7 @@ internal fun LibraryMenuSheet(
                 is LibraryMenu.Rename -> page.name
                 else -> ""
             },
-            artUrl = (page as? LibraryMenu.NewFolder)?.feed?.imageUrl.orEmpty(),
+            artUrl = (page as? LibraryMenu.NewFolder)?.feed?.art.orEmpty(),
             typing = true
         ) { c, _ ->
             when (page) {

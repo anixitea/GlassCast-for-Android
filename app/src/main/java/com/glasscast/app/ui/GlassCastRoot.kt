@@ -1,5 +1,6 @@
 package com.glasscast.app.ui
 
+import com.glasscast.app.data.art
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.graphics.graphicsLayer
 import com.glasscast.app.data.aToZ
@@ -357,7 +358,7 @@ fun GlassCastRoot(
 
     // The chrome takes the playing cover's hue. Animated, so moving to an
     // episode with different art re-tints the bar rather than snapping it.
-    val nowArt = currentEpisode?.imageUrl?.ifBlank { currentFeed?.imageUrl.orEmpty() }.orEmpty()
+    val nowArt = currentEpisode?.art(currentFeed).orEmpty()
     val (nowColors, _) = rememberArtworkColors(nowArt)
     // States, read only where they're drawn: a cover change or a page change
     // fades the bar without recomposing the whole app every frame.
@@ -376,11 +377,11 @@ fun GlassCastRoot(
                 if (job != com.glasscast.app.data.TranscriptJob.Working) continue
                 when (val after = now[key]) {
                     null -> if (glassCastApp.transcripts.hasKey(key)) {
-                        toast.show(text = tr("Transcript ready"), icon = Icons.Outlined.Subtitles)
+                        toast.show(text = tr("Transcript ready"), icon = OwnGlyphs.Transcript)
                     }
                     is com.glasscast.app.data.TranscriptJob.Failed -> toast.show(
                         text = failureText(after.reason, settings.transcriptService.value?.label.orEmpty()),
-                        icon = Icons.Outlined.Subtitles
+                        icon = OwnGlyphs.Transcript
                     )
                     else -> Unit
                 }
@@ -395,7 +396,7 @@ fun GlassCastRoot(
         adLifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
             com.glasscast.app.player.AdSkipper.skipped.collect { skip ->
                 val ep = feedStore.episodeByGuid(skip.guid)
-                val art = ep?.let { it.imageUrl.ifBlank { feedStore.feedFor(it)?.imageUrl.orEmpty() } }.orEmpty()
+                val art = ep?.let { it.art(feedStore.feedFor(it)) }.orEmpty()
                 // Undo plays the break after all (and leaves it be after that).
                 toast.show(
                     text = when (skip.kind) {
@@ -420,8 +421,22 @@ fun GlassCastRoot(
         feedStore.setPlayed(episode, nowPlayed)
         toast.show(
             text = if (nowPlayed) tr("Marked as played") else tr("Marked as unplayed"),
-            artUrl = episode.imageUrl.ifBlank { feedStore.feedFor(episode)?.imageUrl.orEmpty() },
+            artUrl = episode.art(feedStore.feedFor(episode)),
             icon = if (nowPlayed) Icons.Filled.Done else Icons.Filled.RemoveDone
+        )
+    }
+
+    // On a show's page the same swipe takes the earlier ones with it, and can be taken back.
+    fun markThisAndEarlier(episode: com.glasscast.app.data.Episode) {
+        val before = feedStore.markThisAndOlderPlayed(episode)
+        if (before.isEmpty()) return
+        val art = episode.art(feedStore.feedFor(episode))
+        toast.show(
+            text = if (before.size == 1) tr("Marked as played") else tr("Marked {0} as played", before.size),
+            artUrl = art,
+            icon = if (before.size == 1) Icons.Filled.Done else Icons.Filled.DoneAll,
+            action = tr("Undo"),
+            onAction = { feedStore.putBack(before) }
         )
     }
 
@@ -430,7 +445,7 @@ fun GlassCastRoot(
         if (next) player.playNext(episode, feed) else player.addToQueue(episode, feed)
         toast.show(
             text = if (next) tr("Playing next") else tr("Added to Up Next"),
-            artUrl = episode.imageUrl.ifBlank { feed?.imageUrl.orEmpty() },
+            artUrl = episode.art(feed),
             icon = if (next) PlayNextIcon else PlayLaterIcon
         )
     }
@@ -536,12 +551,12 @@ fun GlassCastRoot(
                 tr("Downloading")
             }
         }
-        toast.show(text = said, artUrl = ep.imageUrl.ifBlank { feed?.imageUrl.orEmpty() }, icon = com.glasscast.app.ui.liquid.LiquidIcons.Downloads)
+        toast.show(text = said, artUrl = ep.art(feed), icon = com.glasscast.app.ui.liquid.LiquidIcons.Downloads)
     }
     val episodeMenu = remember {
         EpisodeMenuSource { ep, place ->
             val feed = feedStore.feedFor(ep)
-            val art = ep.imageUrl.ifBlank { feed?.imageUrl.orEmpty() }
+            val art = ep.art(feed)
             val current = ep.guid == playingNow.value
             val played = ep.effectivelyPlayed
             val queued = player.isQueued(ep.guid)
@@ -578,23 +593,17 @@ fun GlassCastRoot(
                 selectedFeedUrl = feed.url
                 playerOpen = false
             }
-            // Where a swipe does it, the menu doesn't say it again.
-            val swiped = place == MenuPlace.SHOW || place == MenuPlace.LIST
-            val mark = if (swiped) null else MenuItem(
+            val mark = MenuItem(
                 if (played) tr("Mark as unplayed") else tr("Mark as played"),
                 if (played) Icons.Filled.RemoveDone else Icons.Filled.Done
             ) { togglePlayed(ep) }
-            // Only when it does more than marking this one would, and only on
-            // the show's page, among its episodes.
-            val older = if (place == MenuPlace.SHOW) feedStore.olderUnplayedCount(ep) else 0
-            val markOlder = if (older >= 2 || (played && older >= 1)) {
-                MenuItem(tr("Mark this and older as played"), Icons.Filled.DoneAll, detail = tr("{0} episodes", older)) {
-                    val n = feedStore.markThisAndOlderPlayed(ep)
-                    if (n > 0) toast.show(text = tr("Marked {0} as played", n), artUrl = art, icon = Icons.Filled.Done)
-                }
-            } else null
-            // The player has nothing to swipe, and Downloads is where one is taken off the phone.
-            val download = if (place != MenuPlace.PLAYER && place != MenuPlace.DOWNLOADS) null else when (downloadsNow.value[ep.guid]?.state) {
+            // On a show's own page, and only with something for it to do: the
+            // swipe there does the same. In a short menu it was a line about
+            // other episodes, one tap away from the one about this one.
+            val earlier = if (place != MenuPlace.SHOW || played || feedStore.olderUnplayedCount(ep) < 2) null
+            else MenuItem(tr("Mark this and earlier as played"), Icons.Filled.DoneAll) { markThisAndEarlier(ep) }
+            // In every one of them (2.7.5). It was only a swipe, and nobody found it.
+            val download = when (downloadsNow.value[ep.guid]?.state) {
                 com.glasscast.app.data.DownloadState.DONE ->
                     MenuItem(tr("Remove download"), Icons.Outlined.DeleteOutline, destructive = true) { toggleDownload(ep) }
                 com.glasscast.app.data.DownloadState.QUEUED, com.glasscast.app.data.DownloadState.RUNNING ->
@@ -608,34 +617,41 @@ fun GlassCastRoot(
             val transcribe = if (service != null && transcripts.canTranscribe() && !transcripts.has(ep) &&
                 transcripts.jobs.value[transcripts.keyFor(ep)] != com.glasscast.app.data.TranscriptJob.Working
             ) {
-                MenuItem(tr("Transcribe"), Icons.Outlined.Subtitles, detail = service.label) {
+                MenuItem(tr("Transcribe"), OwnGlyphs.Transcribe, detail = service.label) {
                     transcripts.transcribe(ep)
-                    toast.show(text = tr("Transcribing…"), artUrl = art, icon = Icons.Outlined.Subtitles)
+                    toast.show(text = tr("Transcribing…"), artUrl = art, icon = OwnGlyphs.Transcribe)
                 }
             } else null
+
+            // Material Glass: the same choices, two to a line. What makes a file or a
+            // transcript of it stands together at the foot.
+            val kept = listOfNotNull(download, transcribe)
+            val glass = if (earlier != null) {
+                // The two about played one over the other, each a line of its own.
+                (if (queued) listOf(listOfNotNull(next, notes), listOfNotNull(later)) else listOf(listOfNotNull(next, later))) +
+                    (if (kept.size == 2) listOf(kept, if (queued) emptyList() else listOfNotNull(notes)) else listOf((if (queued) emptyList() else listOfNotNull(notes)) + kept)) +
+                    listOf(listOf(mark), listOf(earlier))
+            } else if (place == MenuPlace.PLAYER) {
+                // The panel under the player has its notes and Up Next.
+                if (kept.size == 2) listOf(listOfNotNull(toShow, mark), kept) else listOf(listOfNotNull(toShow), listOf(mark) + kept)
+            } else {
+                val rest = listOfNotNull(if (queued) next else null, notes, toShow, mark) + if (kept.size == 2) emptyList() else kept
+                val pairs = rest.chunked(2)
+                // Taking it out of Up Next is a line to itself: the words are long.
+                (if (queued) listOfNotNull(pairs.firstOrNull(), listOfNotNull(later)) + pairs.drop(1) else listOf(listOfNotNull(next, later)) + pairs) +
+                    if (kept.size == 2) listOf(kept) else emptyList()
+            }
 
             MenuContent(
                 // The trays name the episode, with its notes behind the (i) beside it.
                 header = MenuHeader(title = ep.title, subtitle = feed?.title.orEmpty(), artUrl = art, actions = listOfNotNull(notes)),
                 quick = listOf(listOfNotNull(next, later)).filter { it.isNotEmpty() },
                 wide = toShow,
-                groups = listOf(listOfNotNull(mark, markOlder, download, transcribe)),
-                // Material Glass: the same choices, two to a line where they're short.
-                glass = if (place == MenuPlace.PLAYER) listOf(
-                    // The panel under the player has its notes and Up Next.
-                    listOfNotNull(toShow),
-                    listOfNotNull(download, mark),
-                    listOfNotNull(transcribe)
-                ) else listOf(
-                    if (queued) listOfNotNull(next) else listOfNotNull(next, later),
-                    if (queued) listOfNotNull(later) else emptyList(),
-                    listOfNotNull(notes, toShow ?: transcribe),
-                    listOfNotNull(mark ?: markOlder, if (toShow != null) transcribe else null),
-                    listOfNotNull(if (place == MenuPlace.DOWNLOADS) download else null)
-                ),
+                groups = listOf(listOfNotNull(mark, earlier, download, transcribe)),
+                glass = glass.filter { it.isNotEmpty() },
                 // Simple Menu: the same again as symbols, the likeliest first.
-                fan = (if (place == MenuPlace.PLAYER) listOfNotNull(toShow, download, mark, transcribe)
-                else listOfNotNull(next, later, notes, toShow, mark ?: markOlder, if (place == MenuPlace.DOWNLOADS) download else null, transcribe)).take(6)
+                fan = if (place == MenuPlace.PLAYER) listOfNotNull(toShow, mark, download, transcribe)
+                else listOfNotNull(next, later, notes, toShow, mark, download, transcribe)
             )
         }
     }
@@ -686,6 +702,22 @@ fun GlassCastRoot(
         if (!settings.onboarded.value) {
             if (feedStore.feeds.value.isEmpty()) onboarding = true else settings.setOnboarded(true)
         }
+    }
+
+    // Something new to tell, once after updating (2.7.5): GlassTV is out.
+    var news by remember { mutableStateOf(false) }
+    LaunchedEffect(opened) {
+        if (!opened || settings.newsTold >= GLASSTV_NEWS) return@LaunchedEffect
+        // Someone who installs GlassCast now has nothing to be told.
+        if (!app.updated) {
+            settings.markNewsTold(GLASSTV_NEWS)
+            return@LaunchedEffect
+        }
+        kotlinx.coroutines.delay(1_100)
+        // They're already into something: the next time they open it, then.
+        if (playerOpen || onboarding || opmlOpen || updateSheetOpen || pendingOpenFeed != null || pendingOpml != null) return@LaunchedEffect
+        settings.markNewsTold(GLASSTV_NEWS)
+        news = true
     }
 
     // An episode found in Search being fetched to play ("feedUrl|guid", 2.3).
@@ -786,8 +818,8 @@ fun GlassCastRoot(
      * (Settings > Appearance); then it moves with the card.
      */
     val pageArt = when {
-        preview != null && tab == previewTab -> preview?.feed?.imageUrl
-        tab == Tab.LIBRARY && selectedFeed != null -> selectedFeed.imageUrl
+        preview != null && tab == previewTab -> preview?.feed?.art
+        tab == Tab.LIBRARY && selectedFeed != null -> selectedFeed.art
         else -> null
     }
     val (pageColors, _) = rememberArtworkColors(pageArt.orEmpty())
@@ -930,6 +962,7 @@ fun GlassCastRoot(
         LocalHeardBefore provides heardTags,
         LocalEpisodeMenu provides episodeMenu,
         LocalPageItself provides hazeState,
+        com.glasscast.app.ui.scenery.LocalClearCards provides true,
         LocalTabAgain provides tabAgain
     ) {
         Box(Modifier.fillMaxSize().noteTouches()) {
@@ -1098,7 +1131,7 @@ fun GlassCastRoot(
                         com.glasscast.app.ui.scenery.PictureInk {
                         pageState.SaveableStateProvider(d.key) {
                         when (d) {
-                            is Dest.Show -> feeds.firstOrNull { it.url == d.url }?.let { shown -> ShowGlass(shown.imageUrl) { FeedScreen(
+                            is Dest.Show -> feeds.firstOrNull { it.url == d.url }?.let { shown -> ShowGlass(shown.art) { FeedScreen(
                                 feed = shown,
                                 episodes = episodeMap[shown.url].orEmpty(),
                                 sort = orderFor(shown.url),
@@ -1116,6 +1149,7 @@ fun GlassCastRoot(
                                 },
                                 onDownload = { toggleDownload(it) },
                                 onTogglePlayed = { togglePlayed(it) },
+                                onMarkEarlier = { markThisAndEarlier(it) },
                                 playingGuid = currentEpisode?.guid,
                                 isPlaying = isPlaying,
                                 downloads = downloads,
@@ -1130,7 +1164,7 @@ fun GlassCastRoot(
                                     scope.launch {
                                         kotlinx.coroutines.delay(450)
                                         feedStore.unsubscribe(shown)
-                                        toast.show(tr("Removed from library"), shown.imageUrl, Icons.Outlined.DeleteOutline)
+                                        toast.show(tr("Removed from library"), shown.art, Icons.Outlined.DeleteOutline)
                                     }
                                 },
                                 onAutoDownloadChange = { on ->
@@ -1246,7 +1280,7 @@ fun GlassCastRoot(
                             is Dest.Preview -> {
                                 val previewed = d.fetch
                                 val alreadyIn = feeds.any { it.url.equals(previewed.feed.url, true) }
-                                ShowGlass(previewed.feed.imageUrl) { FeedScreen(
+                                ShowGlass(previewed.feed.art) { FeedScreen(
                                     feed = previewed.feed,
                                     episodes = previewed.episodes,
                                     sort = orderFor(previewed.feed.url),
@@ -1261,14 +1295,14 @@ fun GlassCastRoot(
                                         scope.launch {
                                             val reason = feedStore.subscribe(previewed.feed.url)
                                             addingUrl = null
-                                            if (reason == null) toast.show(tr("Added to library"), previewed.feed.imageUrl, Icons.Outlined.LibraryAddCheck)
+                                            if (reason == null) toast.show(tr("Added to library"), previewed.feed.art, Icons.Outlined.LibraryAddCheck)
                                         }
                                     },
                                     onUnsubscribe = {
                                         feeds.firstOrNull { it.url.equals(previewed.feed.url, true) }?.let { had ->
                                             scope.launch {
                                                 feedStore.unsubscribe(had)
-                                                toast.show(tr("Removed from library"), had.imageUrl, Icons.Outlined.DeleteOutline)
+                                                toast.show(tr("Removed from library"), had.art, Icons.Outlined.DeleteOutline)
                                             }
                                         }
                                     },
@@ -1282,7 +1316,7 @@ fun GlassCastRoot(
                                         haptics.play(Haptic.Resume)
                                         scope.launch {
                                             if (!alreadyIn && feedStore.subscribe(previewed.feed.url) == null) {
-                                                toast.show(tr("Added to library"), previewed.feed.imageUrl, Icons.Outlined.LibraryAddCheck)
+                                                toast.show(tr("Added to library"), previewed.feed.art, Icons.Outlined.LibraryAddCheck)
                                             }
                                             val stored = feedStore.episodeByGuid(episode.guid) ?: episode
                                             player.play(stored, feedStore.feedFor(stored))
@@ -1699,7 +1733,7 @@ fun GlassCastRoot(
                         CompositionLocalProvider(LocalPlayerScope provides this) {
                         currentEpisode?.let { episode ->
                             WithPosition(player) { positionMs ->
-                            PlayerGlass(episode.imageUrl.ifBlank { currentFeed?.imageUrl.orEmpty() }) {
+                            PlayerGlass(episode.art(currentFeed)) {
                             PlayerScreen(
                                 artKey = MiniArtKey,
                                 episode = episode,
@@ -1768,7 +1802,7 @@ fun GlassCastRoot(
                                     downloadStore.start(ep, show)
                                     toast.show(
                                         text = tr("Downloading"),
-                                        artUrl = ep.imageUrl.ifBlank { show?.imageUrl.orEmpty() },
+                                        artUrl = ep.art(show),
                                         icon = com.glasscast.app.ui.liquid.LiquidIcons.Downloads
                                     )
                                 },
@@ -1797,10 +1831,7 @@ fun GlassCastRoot(
                 state = toast,
                 // The page's glass only where the page is what's behind it.
                 backdrop = if (liquidLook != null && !playerOpen) liquidBackdrop else null,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .statusBarsPadding()
-                    .padding(top = 10.dp)
+                modifier = Modifier.align(Alignment.TopCenter)
             )
 
             // The welcome tour, over the app and under the splash, so the splash
@@ -1848,6 +1879,8 @@ fun GlassCastRoot(
             onDismiss = { updateSheetOpen = false }
         )
 
+        if (news) GlassTvNews(onDismiss = { news = false })
+
         // A shared OPML opens this by itself — arriving from another app's share
         // sheet should land on the import, not on the library.
         if (opmlOpen || (pendingOpml != null && opened)) {
@@ -1875,14 +1908,14 @@ fun GlassCastRoot(
             val feed = feedStore.feedFor(episode)
             HeardBeforeSheet(
                 episode = episode,
-                artUrl = episode.imageUrl.ifBlank { feed?.imageUrl.orEmpty() },
+                artUrl = episode.art(feed),
                 showTitle = feed?.title.orEmpty(),
                 heardAt = heardBefore[episode.guid] ?: 0L,
                 onMarkPlayed = {
                     feedStore.setPlayed(episode, true)
                     toast.show(
                         text = tr("Marked as played"),
-                        artUrl = episode.imageUrl.ifBlank { feed?.imageUrl.orEmpty() },
+                        artUrl = episode.art(feed),
                         icon = Icons.Filled.Done
                     )
                 },

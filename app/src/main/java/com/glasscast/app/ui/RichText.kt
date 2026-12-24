@@ -8,10 +8,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -24,6 +26,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorProducer
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
@@ -58,6 +61,10 @@ fun ScrollOnceTitle(
     style: TextStyle,
     color: Color,
     modifier: Modifier = Modifier,
+    /** What it's in instead, read while drawing: the player's name turns to the mini player's color on its way there. */
+    ink: (() -> Color)? = null,
+    /** How much of its run is taken back: it lands on the mini player from its start. Read while drawing. */
+    back: () -> Float = { 0f },
     initialDelayMillis: Long = 1_500
 ) {
     val density = LocalDensity.current
@@ -68,7 +75,8 @@ fun ScrollOnceTitle(
     var width by remember { mutableIntStateOf(0) }
     val offset = remember(text) { Animatable(0f) }
     val leftFade = remember(text) { Animatable(0f) }
-    val runs = textWidth > width && width > 0
+    val runs by remember(text) { derivedStateOf { textWidth > width && width > 0 } }
+    val shade = ink?.let { ColorProducer { it() } }
 
     LaunchedEffect(text, runs) {
         offset.snapTo(0f)
@@ -104,28 +112,28 @@ fun ScrollOnceTitle(
                 )
             }
     ) {
-        Text(
+        BasicText(
             text = text,
             style = style,
-            color = color,
+            color = shade ?: ColorProducer { color },
             maxLines = 1,
             softWrap = false,
             modifier = Modifier
                 .wrapContentWidth(Alignment.Start, unbounded = true)
                 .onSizeChanged { textWidth = it.width }
-                .graphicsLayer { translationX = offset.value }
+                .graphicsLayer { translationX = offset.value * (1f - back()) }
         )
         if (showSecond.value) {
-            Text(
+            BasicText(
                 text = text,
                 style = style,
-                color = color,
+                color = shade ?: ColorProducer { color },
                 maxLines = 1,
                 softWrap = false,
                 modifier = Modifier
                     .wrapContentWidth(Alignment.Start, unbounded = true)
                     .clearAndSetSemantics { }
-                    .graphicsLayer { translationX = offset.value + textWidth + gap }
+                    .graphicsLayer { translationX = offset.value * (1f - back()) + textWidth + gap }
             )
         }
     }

@@ -1,5 +1,6 @@
 package com.glasscast.app.tv
 
+import com.glasscast.app.data.art
 import androidx.compose.ui.focus.onFocusChanged
 import com.glasscast.app.ui.liquid.quiet
 import com.glasscast.app.ui.liquid.drawTonePiece
@@ -217,7 +218,7 @@ fun TvPlayerScreen(
     /** Moves an Up Next entry up (-1) or down (1), by guid; false if it couldn't. */
     onMoveInUpNext: (String, Int) -> Boolean = { _, _ -> false }
 ) {
-    val art = episode.imageUrl.ifBlank { feed?.imageUrl.orEmpty() }
+    val art = episode.art(feed)
     val accent = colors.chromeButton
     val glyph = if (accent.luminance() > 0.5f) Color(0xFF15121A) else Color.White
     val playFocus = remember { FocusRequester() }
@@ -1127,7 +1128,7 @@ private fun TvUpNextList(
                         .padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Artwork(url = e.imageUrl.ifBlank { f?.imageUrl.orEmpty() }, sizeDp = 60.dp, corner = 12.dp)
+                    Artwork(url = e.art(f), sizeDp = 60.dp, corner = 12.dp)
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
                         Text(e.title, style = MaterialTheme.typography.titleSmall, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)

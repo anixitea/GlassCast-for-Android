@@ -1,5 +1,6 @@
 package com.glasscast.app.widget
 
+import com.glasscast.app.data.art
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -113,7 +114,7 @@ class NowPlayingWidget : AppWidgetProvider() {
 
             val density = app.resources.displayMetrics.density
             val coverPx = (52 * density).toInt().coerceIn(64, 256)
-            val art = episode.imageUrl.ifBlank { feed?.imageUrl.orEmpty() }
+            val art = episode.art(feed)
             val cover = runCatching { app.imageStore.load(art, coverPx) }.getOrNull()
             if (cover != null) {
                 views.setImageViewBitmap(R.id.widget_cover, rounded(cover, coverPx, 12 * density))

@@ -7,14 +7,14 @@ moving over from an iPhone, because I couldn't find an Android podcast app I
 actually liked using.
 
 You can download the latest APK from the
-[releases page](https://github.com/anixitea/GlassCast-for-Android/releases/latest).
+[releases page](https://github.com/theglassmaker/GlassCast-for-Android/releases/latest).
 The app checks that page for updates itself, so you only need to install it once.
 If you use Obtainium, you can add it there instead.
 
-[<img src="docs/images/obtainium.png" alt="Get it on Obtainium" height="48">](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22com.glasscast.app%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fanixitea%2FGlassCast-for-Android%22%2C%22author%22%3A%22anixitea%22%2C%22name%22%3A%22GlassCast%22%7D)
+[<img src="docs/images/obtainium.png" alt="Get it on Obtainium" height="48">](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22com.glasscast.app%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Ftheglassmaker%2FGlassCast-for-Android%22%2C%22author%22%3A%22theglassmaker%22%2C%22name%22%3A%22GlassCast%22%7D)
 
 There's more about it, in English and Korean, at
-[anixitea.github.io/glasscast](https://anixitea.github.io/glasscast/).
+[theglassmaker.github.io/glasscast](https://theglassmaker.github.io/glasscast/).
 
 <p align="center">
   <img src="docs/images/player.webp" width="24%" alt="The player, in the colors of the episode's cover">
@@ -55,6 +55,12 @@ and you can type a city instead of sharing your location.
 You can also pick your own app icon in Settings. There are nineteen, in three
 sets that match the looks.
 
+Any show can have a cover of your own, in Settings under Appearance. If you'd
+like one that's drawn, GlassCast sends the show's cover to whichever AI app you
+use, with a prompt that asks for a flat illustration of it, and you choose the
+picture that comes back. Or pick any square picture from your phone that's at
+least 600 pixels a side. The whole app takes its colors from it.
+
 Your library opens with Continue Listening, the episodes you're part way
 through with the time you have left. You can group shows into folders, the way
 you would apps on a home screen, and give a folder a cover from your photos.
@@ -80,10 +86,13 @@ and a rail down the side of the transcript lets you drag from one chapter to
 the next. The theme a show plays at the start and end of its episodes can skip
 itself in downloaded episodes, the same way ads do.
 
-Swipe an episode left to download it, or right to mark it played. You can read
-an episode's notes, change the speed, skip silences, boost quiet voices, and
-set a sleep timer. Shaking the phone restarts the timer. You can bookmark a
-moment in an episode and write a note on it.
+Swipe an episode left to download it, or right to mark it played. On a show's
+page that takes the ones before it along, and Undo brings them back. In the
+player, slide along the bar at the bottom to get to Up Next, the transcript,
+bookmarks, speed or the timer. You can read an episode's notes, change the
+speed, skip silences, boost quiet voices, and set a sleep timer. Shaking the
+phone restarts the timer. You can bookmark a moment in an episode and write a
+note on it.
 
 If you'd rather have less on the screen, Simple Player leaves three big buttons
 under the cover, and Simple Menu puts an episode's choices in round buttons
@@ -92,7 +101,7 @@ around your finger.
 Discover suggests shows based on the ones you already follow, with charts from
 the country you're in or any country you pick. That's worked out on your phone.
 You don't need an account, and nothing about what you listen to is sent to me.
-The [privacy policy](https://anixitea.github.io/glasscast/privacy/) has the
+The [privacy policy](https://theglassmaker.github.io/glasscast/privacy/) has the
 details.
 
 It can also tell you when new episodes come out, download episodes for offline
@@ -100,14 +109,15 @@ listening (or download a show's new episodes by itself on Wi-Fi), cast to a
 Chromecast or Google TV, sync with a gPodder or Nextcloud server, and import or
 export OPML if you're bringing your shows from another app. You can sign in
 with Google so your shows, progress, bookmarks and history follow you to
-every phone (they're kept in one file in your own Google Drive, not on a server
-of mine, and GlassCast can't open anything else there), or save them to a
+every phone (they're kept in one file in your own Google Drive, and the covers
+you changed in a folder next to it, not on a server of mine, and GlassCast
+can't open anything else there), or save them to a
 backup file instead. There's a home screen widget, and
 long-pressing the icon gets you straight to Resume, Latest, Search or Downloads.
 
 The same APK installs on Google TV, where it has its own interface made for the
-remote, in all three looks. The backgrounds and the weather are there as well,
-holding still so they don't slow the TV down. You can sign in with Google by
+remote, in all three looks. The backgrounds are there as well, and the
+weather, which moves there too. You can sign in with Google by
 scanning a QR code with your phone, and the TV picks up where your phone left
 off.
 
@@ -146,7 +156,7 @@ launch.
 
 The next time you open GlassCast, Settings has a Crash report row under About.
 Tapping Send lets you share the report however you like, by email or in a
-[GitHub issue](https://github.com/anixitea/GlassCast-for-Android/issues/new?template=crash-report.yml).
+[GitHub issue](https://github.com/theglassmaker/GlassCast-for-Android/issues/new?template=crash-report.yml).
 It stays on your device unless you send it, and it's deleted once you do.
 
 ## Building it
@@ -165,14 +175,14 @@ license with its source available. The full text is in [LICENSE](LICENSE).
 
 The typeface is [Google Sans Flex](https://github.com/googlefonts/googlesans-flex)
 by Google, used under the SIL Open Font License (see GOOGLE-SANS-FLEX-OFL.txt).
+The Original look has it bold and crisp, and the Material Glass look has it
+lighter, with the ends of its letters rounded.
 Google Sans is a trademark of Google; GlassCast isn't affiliated with Google.
 
 The Sea Glass look sets its text in [Figtree](https://github.com/erikdkennedy/figtree)
 by Erik Kennedy, also under the SIL Open Font License (see FIGTREE-OFL.txt).
 
-The Material Glass look is set in
-[Google Sans](https://github.com/googlefonts/googlesans) by Google, also under
-the SIL Open Font License (see GOOGLE-SANS-OFL.txt), and most of its symbols
+Most of the Material Glass look's symbols
 are [Material Symbols](https://github.com/google/material-design-icons) by
 Google, used under the Apache License 2.0 (see MATERIAL-SYMBOLS-LICENSE.txt).
 The way its glass bends what's behind it is adapted from

@@ -1,5 +1,6 @@
 package com.glasscast.app.ui
 
+import com.glasscast.app.data.art
 import com.glasscast.app.ui.liquid.liquidBackdrop
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -200,13 +201,7 @@ fun SubscriptionsScreen(
                 search.page = it
             },
         indicator = {
-            CookieRefreshIndicator(
-                state = pullState,
-                refreshing = refreshing,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .statusBarsPadding()
-            )
+            RefreshDrop(pullState, refreshing, pageGlass)
         }
     ) {
 
@@ -501,7 +496,7 @@ private fun ContinueListeningRow(
                         val anchors = List(columns[c].size) { rememberMenuAnchor() }
                         columns[c].forEachIndexed { i, episode ->
                             val feed = feedFor(episode)
-                            val art = episode.imageUrl.ifBlank { feed?.imageUrl.orEmpty() }
+                            val art = episode.art(feed)
                             val left = (episode.durationMs - episode.positionMs).coerceAtLeast(0L)
                             // Its menu, from its ⋯ or by holding the row (2.4),
                             // the row swelling and lifting as it opens.
@@ -657,7 +652,7 @@ private fun EmptyLibrary(onAdd: () -> Unit) {
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            text = tr("Paste an RSS feed URL to add your first show. Directory search arrives in the next build."),
+            text = tr("Find a show in Discover or Search, or paste the address of its RSS feed."),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,

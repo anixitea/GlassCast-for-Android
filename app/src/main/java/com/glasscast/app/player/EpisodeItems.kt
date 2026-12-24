@@ -1,11 +1,15 @@
 package com.glasscast.app.player
 
+import com.glasscast.app.data.art
 import android.net.Uri
+import androidx.media3.cast.DefaultMediaItemConverter
+import androidx.media3.cast.MediaItemConverter
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import com.glasscast.app.data.Downloads
 import com.glasscast.app.data.Episode
 import com.glasscast.app.data.Feed
+import com.google.android.gms.cast.MediaQueueItem
 
 /**
  * An episode as something the player can play. Shared by the app's player
@@ -15,7 +19,7 @@ import com.glasscast.app.data.Feed
 internal object EpisodeItems {
 
     fun playable(episode: Episode, feed: Feed?, downloads: Downloads?): MediaItem {
-        val art = episode.imageUrl.ifBlank { feed?.imageUrl.orEmpty() }
+        val art = episode.art(feed)
         val metadata = MediaMetadata.Builder()
             .setTitle(episode.title)
             .setArtist(feed?.title ?: feed?.author.orEmpty())
@@ -26,7 +30,11 @@ internal object EpisodeItems {
             .apply { if (art.isNotBlank()) setArtworkUri(Uri.parse(art)) }
             // The online address travels with every item, so a Cast hand-off
             // can swap a downloaded file back to something the TV can reach.
-            .setExtras(android.os.Bundle().apply { putString(PlayerConnection.REMOTE_URL, episode.audioUrl) })
+            // And the show's own cover's, for one that was changed on this phone.
+            .setExtras(android.os.Bundle().apply {
+                putString(PlayerConnection.REMOTE_URL, episode.audioUrl)
+                putString(PlayerConnection.REMOTE_ART, episode.imageUrl.ifBlank { feed?.imageUrl.orEmpty() })
+            })
             .build()
 
         // Downloaded: play the file. Otherwise, stream.
@@ -42,6 +50,18 @@ internal object EpisodeItems {
             .build()
     }
 
+    /** As something another device can play: this phone's own files, the audio and a cover chosen here, as their online addresses. */
+    fun MediaItem.online(): MediaItem {
+        val audio = mediaMetadata.extras?.getString(PlayerConnection.REMOTE_URL)
+        val art = mediaMetadata.extras?.getString(PlayerConnection.REMOTE_ART)
+        return buildUpon().apply {
+            if (localConfiguration?.uri?.scheme == "file" && audio != null) setUri(audio)
+            if (mediaMetadata.artworkUri?.scheme == "file" && !art.isNullOrBlank()) {
+                setMediaMetadata(mediaMetadata.buildUpon().setArtworkUri(Uri.parse(art)).build())
+            }
+        }.build()
+    }
+
     fun mimeTypeFor(url: String): String {
         val path = url.substringBefore('?').lowercase()
         return when {
@@ -54,4 +74,11 @@ internal object EpisodeItems {
             else -> "audio/mpeg"
         }
     }
+}
+
+/** What a Cast device is handed: nothing it would have to come to this phone for. */
+internal class OnlineItems : MediaItemConverter {
+    private val usual = DefaultMediaItemConverter()
+    override fun toMediaQueueItem(mediaItem: MediaItem): MediaQueueItem = usual.toMediaQueueItem(with(EpisodeItems) { mediaItem.online() })
+    override fun toMediaItem(mediaQueueItem: MediaQueueItem): MediaItem = usual.toMediaItem(mediaQueueItem)
 }

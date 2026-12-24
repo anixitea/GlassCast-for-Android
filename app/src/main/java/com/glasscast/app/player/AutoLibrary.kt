@@ -1,5 +1,6 @@
 package com.glasscast.app.player
 
+import com.glasscast.app.data.art
 import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
@@ -664,7 +665,7 @@ internal class AutoLibrary(
                     .setIsBrowsable(true)
                     .setIsPlayable(false)
                     .setMediaType(MediaMetadata.MEDIA_TYPE_PODCAST)
-                    .setArtworkUri(ArtworkProvider.uriFor(context, feed.imageUrl))
+                    .setArtworkUri(ArtworkProvider.uriFor(context, feed.art))
                     .apply {
                         if (group != null) {
                             setExtras(Bundle().apply { putString(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_GROUP_TITLE, group) })
@@ -686,7 +687,7 @@ internal class AutoLibrary(
         group: String? = null,
         inShow: Boolean = false
     ): MediaItem {
-        val art = episode.imageUrl.ifBlank { feed?.imageUrl.orEmpty() }
+        val art = episode.art(feed)
         val partial = !episode.effectivelyPlayed && episode.positionMs > 1_000 && episode.durationMs > 0
         val status = when {
             episode.effectivelyPlayed -> MediaConstants.EXTRAS_VALUE_COMPLETION_STATUS_FULLY_PLAYED

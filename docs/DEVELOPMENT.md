@@ -1,5 +1,85 @@
 # GlassCast — developer notes
 
+## 2.7.5
+
+Version 2.7.5 (versionCode 32). How things move, a cover of your own for any
+show, and GlassTV's news.
+
+- *Melting, everywhere it means something.* What the skip buttons do in the
+  player (Melt.kt, in glass) is done in flat color by `MeltPath.kt`: how far a
+  point is from each shape, a smooth minimum of those, and the outline of
+  that filled as a path. No shader, so it's the same on Android 8 as on 16.
+  - `MeltSwipe.kt`: a row swiped aside pulls a drop out of its own edge. While
+    it's joined, letting go does nothing. Once the neck has parted, it will
+    happen. Right is played, and on a show's page the ones before it too, with
+    Undo in the message; left is Download.
+  - `TopDrop.kt`: pulling to refresh and the messages are drops from the top
+    edge of the screen, under the camera.
+  - The switches (`LiquidControls.kt`) and the choice in a `Segmented` row
+    stretch on their way across and come together again.
+- *The player's bar is a rail* (`RailDrop.kt`): a drop under the finger goes
+  along the five symbols, with a tick at each, and the one it's let go on
+  opens. A tap is still a tap.
+- *Opening and closing the player is one move* (`PlayerFlight.kt`). The title,
+  the show, the line and play are drawn once, by the player, and each has two
+  places: its own, and the one the mini player tells `MiniHome` about. The
+  skip buttons are inside play until it lands. The mini player's glass grows
+  over the player's picture while the cover's colors run out from under the
+  cover, so there's never one picture fading over another. The words keep
+  under the cover's foot on the way, and play inside the card. A finger's
+  speed carries on into the spring. Everything the layers need is known when
+  they're measured: a layer block runs as things are placed, before what's in
+  it has been.
+- *Frosted and Liquid* were the same nearly everywhere but in the bars. Now
+  `GlassFinish.liquid` decides more: how a button is filled, what's behind a
+  menu, and the player's page, which in Liquid is the cover in water
+  (`StillWater.kt`) and in Frosted its colors.
+- *Type* (`Type.kt`): the two looks have cuts of their own from Google Sans
+  Flex. Material Glass has rounded ends (ROND 100) at 485 for titles and 580
+  for what's bold; Original has none, at 540 and 630.
+- *History* (`HistoryPage.kt`, `ListeningTubes.kt`, `Listening.kt`,
+  `RollingTime.kt`): the chart is one body of liquid that never goes away.
+  Another week runs the tubes up or down to what it was; a month parts them
+  into days; a year runs those together. The time over it rolls from one
+  figure to the next.
+- *Covers* (Settings, Appearance, under Player).
+  - `ShowArt.kt` keeps them: square JPEGs of at most 1200 in `files/show-art/`
+    and an index with whose each is and when it was chosen. Not square (give
+    or take 1%) or under 600 is turned down, with the picture's size.
+  - `ShowCovers`, `Feed.art` and `Episode.art(feed)` are what every place that
+    shows a cover asks now. `Feed.imageUrl` is still the show's own, and only
+    `CoverPrompt` and Cast use it: a Chromecast can't open a file on the phone.
+  - `CoverPrompt.kt` is the one prompt, in English whatever the app is in, and
+    the share sheet. GlassCast talks to no AI service itself.
+  - The account (`GoogleAccount.syncCovers`): each picture is a file in a
+    folder called GlassCast covers, in My Drive, and the library only names
+    them. Pictures go up before the library that names them. The newer choice
+    for a show wins, and going back to its own cover is a choice too. A picture
+    nothing names any more is deleted once it's three days old. A backup file
+    has the pictures in it.
+- *News* (`NewsPanel.kt`, `Settings.newsTold`): GlassTV is out. Once, the first
+  time the app opens after being put over an older version (`GlassCastApp.updated`),
+  and marked as told, on disk, before it's shown. Not on a first install, not
+  on a TV, and not over something the app was opened for: then it waits for
+  the next time.
+- *TV.*
+  - `TvRail.kt`: nothing is composed while the menu bar opens. Its width used
+    to be read where the whole shell is composed, so every page was gone
+    through again for each step, and every word was measured again at each
+    width. What's behind its glass is blurred once, at a quarter of the size.
+  - `TvTop` (`TvFocus.kt`): going up from the first thing on a page takes the
+    page all the way back to its title. Focus alone only scrolls until what
+    has it is on the screen.
+  - Live weather moves there too, at a rate the TV can keep. A TV has no
+    location, so its place comes from its internet address (ipwho.is, asked
+    only for this) or is typed in.
+- *The menus* have Download next to Transcribe, simple or full, and This and
+  Earlier only in the full one on a show's page.
+- *The address.* The GitHub account is theglassmaker now (it was anixitea), so
+  the update source, the website and the links in Settings are too. GitHub
+  sends the old repository's address on to the new one, which is how 2.7 and
+  older find this.
+
 ## 2.7
 
 Version 2.7 (versionCode 31). Glass is now Material Glass, and there can be a
@@ -1949,14 +2029,14 @@ publishing needed was a home page and a privacy policy on a domain
 registered in Branding.
 
 **The site.** `site/` in this project, published by GitHub Pages from the
-public repo `anixitea/anixitea.github.io` (main, root): `/` lists the apps,
+public repo `theglassmaker/theglassmaker.github.io` (main, root): `/` lists the apps,
 `/glasscast/` is the home page, `/glasscast/privacy/` the privacy policy,
 plus `style.css`, `favicon.png`, `glasscast/icon.webp` (the launcher art,
 WebP, 3 KB) and `google1dad3bd2eb45c4c8.html`, Search Console's ownership
 file (keep it, or the verification lapses). It had to be a user site (a repo
-named exactly `anixitea.github.io`): Google wants the top private domain
+named exactly `theglassmaker.github.io`): Google wants the top private domain
 verified, and `github.io` is a public suffix, so the domain is
-`anixitea.github.io`, and only a user site serves files at its root. The
+`theglassmaker.github.io`, and only a user site serves files at its root. The
 privacy policy lists exactly what the app contacts (podcast hosts, Apple's
 iTunes Search API for search and charts, GitHub for updates, gPodder or
 Nextcloud if set up, cast devices, Google if signed in), the scope, what the
@@ -1966,9 +2046,9 @@ Uploaded through GitHub's web upload, folder by folder (this session can't
 push to his GitHub); to change the site later, upload the changed files the
 same way or push from his Mac.
 
-**Google's side.** Search Console: URL-prefix property `https://anixitea.github.io/`,
+**Google's side.** Search Console: URL-prefix property `https://theglassmaker.github.io/`,
 verified by the HTML file. Branding: home page and privacy policy links,
-authorized domain `anixitea.github.io`, no logo (a logo would need a review).
+authorized domain `theglassmaker.github.io`, no logo (a logo would need a review).
 Audience: published, In production. Brand verification (so the consent
 screen shows GlassCast's name) was refused on the first try with "not
 registered to you": Google asks for 24 hours between verifying ownership and
@@ -3099,7 +3179,7 @@ during it — back in 1.1, forward in a new recording. The player flight stays.
 
 ## In-app updates (1.1)
 
-`update/AppUpdater.kt` checks `anixitea/GlassCast-for-Android`'s latest
+`update/AppUpdater.kt` checks `theglassmaker/GlassCast-for-Android`'s latest
 release (GitHub excludes drafts and pre-releases), compares the tag to the
 installed `versionName` numerically (1.10 > 1.9; "v" prefix ignored), and
 announces a newer one with a banner — dismissing it retires that version,

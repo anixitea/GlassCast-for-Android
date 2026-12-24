@@ -469,13 +469,13 @@ class FeedStore(context: Context) {
     /**
      * [episode] and every older episode of its show, played. For catching up
      * on a show you've followed late, or coming over from another app. Returns
-     * how many changed.
+     * the ones that changed, as they were, for [putBack].
      */
-    fun markThisAndOlderPlayed(episode: Episode): Int {
-        val list = _episodes.value[episode.feedUrl] ?: return 0
+    fun markThisAndOlderPlayed(episode: Episode): List<Episode> {
+        val list = _episodes.value[episode.feedUrl] ?: return emptyList()
         val cutoff = episode.pubDate
         val changed = list.filter { (it.guid == episode.guid || it.pubDate <= cutoff) && !it.played }
-        if (changed.isEmpty()) return 0
+        if (changed.isEmpty()) return emptyList()
         val guids = changed.mapTo(HashSet()) { it.guid }
         _episodes.update { all ->
             val current = all[episode.feedUrl] ?: return@update all
@@ -483,7 +483,19 @@ class FeedStore(context: Context) {
         }
         markEpisodesDirty(episode.feedUrl)
         changed.forEach { onMarkedPlayed?.invoke(it, true) }
-        return changed.size
+        return changed
+    }
+
+    /** Undoes a [markThisAndOlderPlayed]: each of [before] unplayed again, and where it was in it. */
+    fun putBack(before: List<Episode>) {
+        val feedUrl = before.firstOrNull()?.feedUrl ?: return
+        val was = before.associateBy { it.guid }
+        _episodes.update { all ->
+            val current = all[feedUrl] ?: return@update all
+            all + (feedUrl to current.map { ep -> was[ep.guid]?.let { ep.copy(played = it.played, positionMs = it.positionMs) } ?: ep })
+        }
+        markEpisodesDirty(feedUrl)
+        before.forEach { onMarkedPlayed?.invoke(it, false) }
     }
 
     /** How many episodes [markThisAndOlderPlayed] would mark: this one and the older unplayed. */

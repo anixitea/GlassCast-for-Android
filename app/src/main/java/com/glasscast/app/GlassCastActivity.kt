@@ -1,5 +1,6 @@
 package com.glasscast.app
 
+import com.glasscast.app.data.art
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -67,8 +68,7 @@ class GlassCastActivity : ComponentActivity() {
             // The store has to be available above the theme, because in show
             // colors mode the theme's primary is extracted from the artwork.
             CompositionLocalProvider(LocalImageStore provides app.imageStore) {
-                val artUrl = nowPlaying?.imageUrl
-                    ?.ifBlank { nowPlayingFeed?.imageUrl.orEmpty() }
+                val artUrl = nowPlaying?.art(nowPlayingFeed)
                     .orEmpty()
                 // Called unconditionally and gated afterwards: a composable
                 // inside an if resets its remembered state every time the

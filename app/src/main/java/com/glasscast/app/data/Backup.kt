@@ -57,8 +57,12 @@ class BackupManager(private val app: GlassCastApp) {
 
     // ------------------------------------------------------------- writing
 
-    /** The backup document. Waits for the library to load; JSON is built off the main thread. */
-    suspend fun build(): String {
+    /**
+     * The backup document. Waits for the library to load; JSON is built off
+     * the main thread. [pictures] puts the covers chosen for shows inside it;
+     * in the account each is a file of its own, and it only names them.
+     */
+    suspend fun build(pictures: Boolean = true): String {
         val store = app.feedStore
         store.awaitLoaded()
         val settings = app.settings
@@ -69,6 +73,7 @@ class BackupManager(private val app: GlassCastApp) {
         // 2.1: folders' own covers (read from disk, so before the JSON), and
         // the episodes someone said weren't heard before.
         val folderCovers = app.folderArt.toJson()
+        val showCovers = if (pictures) app.showArt.toJson() else app.showArt.refs()
         val notHeard = settings.notHeardBefore.value
         return withContext(Dispatchers.Default) {
             val root = JSONObject()
@@ -145,6 +150,8 @@ class BackupManager(private val app: GlassCastApp) {
                 put("waveLine", settings.waveLine.value)
                 put("simplePlayer", settings.simplePlayer.value)
                 put("simpleMenu", settings.simpleMenu.value)
+                put("coverTitles", settings.coverTitles.value)
+                put("newsTold", settings.newsTold)
                 put("keepPlaying", settings.keepPlaying.value)
                 put("shuffleShow", settings.shuffleShow.value)
                 put("fullCover", settings.fullCover.value)
@@ -166,6 +173,7 @@ class BackupManager(private val app: GlassCastApp) {
                 })
             })
             root.put("folderCovers", folderCovers)
+            root.put("showCovers", showCovers)
             root.put("notHeardBefore", JSONArray(notHeard.toList()))
             root.toString()
         }
@@ -333,6 +341,9 @@ class BackupManager(private val app: GlassCastApp) {
         if (o.has("waveLine")) s.setWaveLine(o.optBoolean("waveLine"))
         if (o.has("simplePlayer")) s.setSimplePlayer(o.optBoolean("simplePlayer"))
         if (o.has("simpleMenu")) s.setSimpleMenu(o.optBoolean("simpleMenu"))
+        if (o.has("coverTitles")) s.setCoverTitles(o.optBoolean("coverTitles"))
+        // Told on one device is told on the others.
+        s.markNewsTold(o.optInt("newsTold"))
         if (o.has("keepPlaying")) s.setKeepPlaying(o.optBoolean("keepPlaying"))
         if (o.has("shuffleShow")) s.setShuffleShow(o.optBoolean("shuffleShow"))
         if (o.has("fullCover")) s.setFullCover(o.optBoolean("fullCover"))
@@ -360,10 +371,13 @@ class BackupManager(private val app: GlassCastApp) {
     /**
      * What 2.1 added to the document besides folders themselves: folders'
      * covers (the newer of each wins) and Heard before dismissals (added
-     * together). Older documents have neither, and nothing changes.
+     * together). Older documents have neither, and nothing changes. And from
+     * 2.7.5 the covers chosen for shows, with their pictures inside; the
+     * account's only name them, and GoogleAccount.syncCovers brings those in.
      */
-    internal suspend fun restoreFolderExtras(root: JSONObject) {
+    internal suspend fun restoreFolderExtras(root: JSONObject, pictures: Boolean = true) {
         app.folderArt.merge(root.optJSONArray("folderCovers"))
+        if (pictures) app.showArt.merge(root.optJSONArray("showCovers"))
         root.optJSONArray("notHeardBefore")?.let { arr ->
             app.settings.addNotHeardBefore((0 until arr.length()).map { arr.optString(it) })
         }

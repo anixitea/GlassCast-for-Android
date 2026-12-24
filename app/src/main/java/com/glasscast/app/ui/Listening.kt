@@ -1,30 +1,33 @@
 package com.glasscast.app.ui
 
+import com.glasscast.app.data.art
+import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -33,9 +36,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
@@ -44,8 +45,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -54,48 +53,47 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.glasscast.app.data.Feed
 import com.glasscast.app.data.StatsPeriod
 import com.glasscast.app.data.StatsSpan
-import com.glasscast.app.ui.liquid.LiquidBackdrop
+import com.glasscast.app.ui.liquid.GlassFinish
 import com.glasscast.app.ui.liquid.LocalLiquid
 import com.glasscast.app.ui.liquid.fillOf
-import com.glasscast.app.ui.liquid.liquidBackdrop
-import com.glasscast.app.ui.liquid.meltGlass
-import com.glasscast.app.ui.liquid.rememberPageBackdrop
-import com.glasscast.app.ui.scenery.cardOnPicture
+import com.glasscast.app.ui.liquid.filled
+import com.glasscast.app.ui.liquid.smooth
 import com.glasscast.app.ui.scenery.hasPicture
 import com.glasscast.app.ui.scenery.rememberCalm
 import com.glasscast.app.ui.seaglass.GlassContour
 import com.glasscast.app.ui.seaglass.LocalSea
 import com.glasscast.app.ui.seaglass.quietFill
 import com.glasscast.app.ui.seaglass.rememberPigment
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -103,85 +101,33 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /*
- * What you've listened to, as History shows it (2.7): a week, a month or a
- * year of tubes standing side by side, each filled as high as that day was
- * long, in the colors of the shows that filled it, with the cover of the one
- * you heard most floating on top. Today's is still filling, and moves while
- * something plays.
+ * What you've listened to, as History shows it (2.7, and made over in 2.7.5):
+ * how long at the top, rolling over as it changes, and under it a row of tubes
+ * filled as high as each day was long, in the colors of the shows that filled
+ * it, with the cover of the one you heard most floating on top. Today's is
+ * still filling, and laps higher while something plays.
  *
- * Tap one, or slide along them, and the page is about that day: its time at
- * the top, its shows, its episodes. In Material Glass what marks it is a
- * piece of clear glass over the tube, the way the tab bar marks a tab.
+ * Tap one, or slide along them, and the page is about that day: a drop under
+ * its name goes along with your finger, the same one the player's bar has
+ * (RailDrop), and the others stand back. How the row goes from a week to a
+ * month and a year is in ListeningTubes.kt.
  *
  * Everything that moves goes by a few animated numbers read only while
- * placing and drawing. Sliding along them recomposes nothing but the words.
+ * placing and drawing. Sliding along recomposes nothing but the words.
  */
-
-/** Where the tubes are: the one that's picked is wider, and the rest make room for it. */
-@Stable
-internal class TubeRow(val count: Int, private val swell: Float) {
-    /** Which one is picked, and it can be between two on its way. */
-    val at = Animatable(0f)
-
-    /** How much it's picked. */
-    val on = Animatable(0f)
-
-    fun near(i: Int): Float = on.value * (1f - abs(at.value - i)).coerceIn(0f, 1f)
-
-    /** Each one's left edge and width, into [out], which is twice as long as there are tubes. */
-    fun lay(width: Float, gap: Float, out: FloatArray) {
-        var sum = 0f
-        for (i in 0 until count) {
-            val share = 1f + swell * near(i)
-            out[i * 2 + 1] = share
-            sum += share
-        }
-        val room = width - gap * (count - 1)
-        var x = 0f
-        for (i in 0 until count) {
-            val w = room * out[i * 2 + 1] / sum
-            out[i * 2] = x
-            out[i * 2 + 1] = w
-            x += w + gap
-        }
-    }
-
-    /** The one at [x], or the nearest to it. */
-    fun hit(x: Float, width: Float, gap: Float): Int {
-        val out = FloatArray(count * 2)
-        lay(width, gap, out)
-        for (i in 0 until count) if (x < out[i * 2] + out[i * 2 + 1] + gap / 2f) return i
-        return count - 1
-    }
-}
-
-/** All of the tubes' outlines at once, so there's one card cut into tubes and not a card for each. */
-private class TubesShape(private val row: TubeRow, private val gap: Dp) : Shape {
-    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
-        val lay = FloatArray(row.count * 2)
-        row.lay(size.width, with(density) { gap.toPx() }, lay)
-        return Outline.Generic(Path().apply {
-            for (i in 0 until row.count) {
-                val x = lay[i * 2]
-                val w = lay[i * 2 + 1]
-                addRoundRect(RoundRect(x, 0f, x + w, size.height, CornerRadius(w / 2f)))
-            }
-        })
-    }
-}
 
 /** What a show looks like as liquid in a tube: its color, and in Sea Glass its glass's lit edge. */
 private class Liquid(val body: Color, val edge: Color)
 
 private val TubeHeight = 196.dp
-
-/** How far the piece that marks the picked one stands out round it. */
-private val MarkOut = 7.dp
+private val NamesHeight = 30.dp
+private val NamesGap = 9.dp
 
 /** The time at the top, the tubes and what's under them, for one period. [picked] is -1 with none. */
 @Composable
 internal fun Listening(
     period: StatsPeriod,
+    chart: Chart,
     onSpan: (StatsSpan) -> Unit,
     onPage: (Int) -> Unit,
     picked: Int,
@@ -193,8 +139,6 @@ internal fun Listening(
     awake: Boolean,
     /** How many days in a row, today or yesterday the last of them. */
     streak: Int,
-    /** What's behind all of it on the page, where that's no picture. */
-    light: LiquidBackdrop?,
     modifier: Modifier = Modifier
 ) {
     val haptics = rememberHaptics()
@@ -244,61 +188,63 @@ internal fun Listening(
                 }
                 else -> period.title
             }
-            AnimatedContent(
-                targetState = title,
-                transitionSpec = { fadeIn(Motion.effects()) togetherWith fadeOut(Motion.fastEffects()) using SizeTransform(clip = false) },
-                label = "listeningTitle"
-            ) { Text(it, style = MaterialTheme.typography.titleMedium, color = if (hasPicture()) ink else MaterialTheme.colorScheme.primary, maxLines = 1) }
+            Changing(title) { Text(it, style = MaterialTheme.typography.titleMedium, color = if (hasPicture()) ink else MaterialTheme.colorScheme.primary, maxLines = 1) }
             // The serif's own line is tight above its figures.
             if (sea) Spacer(Modifier.height(6.dp))
-            Rolling(
-                text = formatCompact(pick?.listenedMs ?: period.totalMs).ifBlank { "0m" },
-                amount = pick?.listenedMs ?: period.totalMs,
-                style = MaterialTheme.typography.displayLarge.copy(fontWeight = if (sea) FontWeight.Normal else FontWeight.Bold),
+            RollingTime(
+                ms = pick?.listenedMs ?: period.totalMs,
+                style = MaterialTheme.typography.displayLarge.copy(fontWeight = if (sea || LocalLiquid.current != null) FontWeight.Normal else FontWeight.Bold),
                 color = ink
             )
-            Text(
-                text = when {
-                    pick != null -> if (pick.savedMs >= 60_000L) tr("{0} saved", formatCompact(pick.savedMs)) else " "
-                    else -> tr("{0} a day, on average", formatCompact(period.dailyAverageMs).ifBlank { "0m" })
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = muted,
-                maxLines = 1
-            )
+            // There's always something on this line, so what's under it stays put.
+            val best = pick?.byShow?.maxByOrNull { it.value }
+            val name = best?.let { feedsByUrl[it.key]?.title }
+            val line = when {
+                pick == null -> tr("{0} a day, on average", formatCompact(period.dailyAverageMs).ifBlank { "0m" })
+                pick.listenedMs < 1_000L -> tr("Nothing played")
+                name == null -> tr("{0} saved", formatCompact(pick.savedMs).ifBlank { "0m" })
+                best.value >= pick.listenedMs * 0.9f -> name
+                else -> tr("Mostly {0}", name)
+            }
+            Changing(line) { Text(it, style = MaterialTheme.typography.bodyMedium, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
-        Spacer(Modifier.height(14.dp))
-        AnimatedContent(
-            targetState = period,
-            contentKey = { it.span to it.shift },
-            transitionSpec = {
-                if (initialState.span != targetState.span) {
-                    fadeIn(Motion.effects()) togetherWith fadeOut(Motion.fastEffects()) using SizeTransform(clip = false)
-                } else {
-                    val back = targetState.shift < initialState.shift
-                    (slideInHorizontally(Motion.spatial()) { w -> if (back) -w / 3 else w / 3 } + fadeIn(Motion.effects())) togetherWith
-                        (slideOutHorizontally(Motion.spatial()) { w -> if (back) w / 3 else -w / 3 } + fadeOut(Motion.fastEffects())) using
-                        SizeTransform(clip = false)
-                }
-            },
-            label = "listeningPeriod"
-        ) { shown ->
-            val current = shown.span == period.span && shown.shift == period.shift
-            Tubes(shown, if (current) picked else -1, onPick, feedsByUrl, live && shown.shift == 0, awake, light)
-        }
-        // A word more about it, when there's one worth saying.
+        Spacer(Modifier.height(16.dp))
+        Tubes(chart, picked, onPick, feedsByUrl, live && period.shift == 0, awake)
+        /*
+         * A word more about the period, when there's one worth saying. It
+         * stays while a day of it is picked: it went, and everything below
+         * jumped up under your finger.
+         */
         val saved = period.savedMs
+        val facts = buildList {
+            if (streak >= 2 && period.shift == 0) add(tr("{0} days in a row", streak))
+            if (saved >= 60_000L) add(tr("{0} saved", formatCompact(saved)))
+        }
+        val last = remember { arrayOf(facts) }
+        if (facts.isNotEmpty()) last[0] = facts
         AnimatedVisibility(
-            visible = pick == null && (saved >= 60_000L || (streak >= 2 && period.shift == 0)),
+            visible = facts.isNotEmpty(),
             enter = expandVertically(spring(dampingRatio = 0.9f, stiffness = 420f)) + fadeIn(Motion.effects()),
             exit = shrinkVertically(spring(dampingRatio = 0.9f, stiffness = 420f)) + fadeOut(Motion.fastEffects())
         ) {
-            Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (streak >= 2 && period.shift == 0) Pill(tr("{0} days in a row", streak))
-                if (saved >= 60_000L) Pill(tr("{0} saved", formatCompact(saved)))
-            }
+            Row(
+                Modifier
+                    .padding(top = 14.dp)
+                    .graphicsLayer { alpha = 1f - 0.55f * chart.drop.there.value.coerceIn(0f, 1f) },
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) { facts.ifEmpty { last[0] }.forEach { Pill(it) } }
         }
     }
+}
+
+/** A line of words that changes in place: the old one goes, and the new one comes up into the same line. */
+@Composable
+private fun Changing(text: String, content: @Composable (String) -> Unit) {
+    AnimatedContent(
+        targetState = text,
+        transitionSpec = { fadeIn(tween(170, delayMillis = 50)) togetherWith fadeOut(tween(90)) using SizeTransform(clip = false) },
+        label = "changing"
+    ) { content(it) }
 }
 
 @Composable
@@ -313,266 +259,226 @@ private fun PageArrow(icon: androidx.compose.ui.graphics.vector.ImageVector, des
     ) { Icon(icon, contentDescription = description, tint = buttonInk(MaterialTheme.colorScheme.onSurface), modifier = Modifier.size(24.dp)) }
 }
 
-/** Words whose letters roll over one by one as they change, up for more and down for less. */
-@Composable
-internal fun Rolling(text: String, amount: Long, style: TextStyle, color: Color, modifier: Modifier = Modifier) {
-    val before = remember { longArrayOf(amount) }
-    val up = remember(amount) { (amount >= before[0]).also { before[0] = amount } }
-    Row(modifier.clearAndSetSemantics { contentDescription = text }) {
-        text.forEachIndexed { i, c ->
-            // Lined up from the end, as numbers are.
-            key(text.length - i) {
-                AnimatedContent(
-                    targetState = c,
-                    transitionSpec = {
-                        val late = (i * 22).coerceAtMost(110)
-                        (slideInVertically(androidx.compose.animation.core.tween(280, late, androidx.compose.animation.core.FastOutSlowInEasing)) { h -> if (up) h * 2 / 3 else -h * 2 / 3 } +
-                            fadeIn(androidx.compose.animation.core.tween(180, late))) togetherWith
-                            (slideOutVertically(androidx.compose.animation.core.tween(220, late)) { h -> if (up) -h / 2 else h / 2 } + fadeOut(androidx.compose.animation.core.tween(120, late))) using
-                            SizeTransform(clip = false)
-                    },
-                    label = "rolling"
-                ) { Text(it.toString(), style = style, color = color, maxLines = 1, softWrap = false) }
-            }
-        }
-    }
-}
-
 // ---- The tubes ----
 
 @Composable
-private fun Tubes(period: StatsPeriod, picked: Int, onPick: (Int) -> Unit, feedsByUrl: Map<String, Feed>, live: Boolean, awake: Boolean, light: LiquidBackdrop?) {
-    val n = period.bars.size
-    val thin = n > 12
-    val gap = if (thin) 3.5.dp else if (n > 7) 6.dp else 8.dp
-    val row = remember(period.span, period.shift) { TubeRow(n, swell = if (thin) 2.4f else if (n > 7) 0.75f else 0.42f) }
+private fun Tubes(chart: Chart, picked: Int, onPick: (Int) -> Unit, feedsByUrl: Map<String, Feed>, live: Boolean, awake: Boolean) {
+    val to = chart.to
+    if (to == null) {
+        Spacer(Modifier.height(TubeHeight + NamesGap + NamesHeight))
+        return
+    }
+    val from = chart.from
+    val drop = chart.drop
     val haptics = rememberHaptics()
+    LaunchedEffect(drop, picked, drop.held, to.count) { drop.rest(picked) }
 
-    LaunchedEffect(picked) {
-        if (picked < 0) {
-            row.on.animateTo(0f, Motion.fine(Motion.release()))
-            return@LaunchedEffect
-        }
-        // The first one picked, it comes up where it is. From one to another, it goes.
-        if (row.on.value < 0.02f) row.at.snapTo(picked.toFloat())
-        launch { row.on.animateTo(1f, Motion.fine(Motion.release())) }
-        row.at.animateTo(picked.toFloat(), Motion.fine(spring(dampingRatio = 0.68f, stiffness = 420f)))
-    }
-
-    // ---- how high each is, and what's in it
-    val top = remember(period) { period.bars.maxOf { it.listenedMs }.coerceAtLeast(1L) }
-    val levels = remember(period.span, period.shift) { List(n) { Animatable(0f) } }
-    val arrived = remember(period.span, period.shift) { booleanArrayOf(false) }
-    LaunchedEffect(period) {
-        val first = !arrived[0]
-        arrived[0] = true
-        period.bars.forEachIndexed { i, bar ->
-            // A few minutes are still something: there's a little in it.
-            val to = if (bar.listenedMs <= 0L) 0f else 0.05f + 0.95f * (bar.listenedMs.toFloat() / top)
-            if (to != levels[i].targetValue || first) launch {
-                if (first) delay(60L + i * if (thin) 11L else 38L)
-                levels[i].animateTo(to, spring(dampingRatio = 0.56f, stiffness = 105f, visibilityThreshold = 0.0006f))
-            }
-        }
-    }
-
-    val shows = remember(period) { period.topShows(8).map { it.first } }
-    val liquids = HashMap<String, Liquid>()
-    for (url in shows) key(url) { liquids[url] = liquidOf(feedsByUrl[url]?.imageUrl.orEmpty()) }
+    // The colors of everything in the row it was and the row it is.
+    val shows = remember(from, to) { (to.shows + from?.shows.orEmpty()).distinct() }
+    val paint = HashMap<String, Liquid>()
+    for (url in shows) key(url) { paint[url] = liquidOf(feedsByUrl[url]?.art.orEmpty()) }
     val other = liquidOf("")
-    // From the top down, the most first: it's that one's cover that floats there.
-    val parts = remember(period) {
-        period.bars.map { bar ->
-            val all = bar.byShow.values.sum().coerceAtLeast(1L)
-            bar.byShow.entries.sortedByDescending { it.value }.map { it.key to it.value.toFloat() / all }
-        }
-    }
 
     val calm = rememberCalm()
     val clock by rememberFrameClock(running = awake && !calm, fps = 30)
     val liquid = LocalLiquid.current
     val sea = LocalSea.current
+    val pictured = hasPicture()
     val ink = MaterialTheme.colorScheme.onSurface
-    val accent = MaterialTheme.colorScheme.primary
-    // Material Glass: what the glass over the picked one looks through to.
-    val behind = rememberPageBackdrop(MaterialTheme.colorScheme.background)
-    if (behind != null && behind.under == null) behind.under = light
+    /*
+     * The tubes: a veil over whatever is behind the page and nothing more.
+     * (They were ground glass over a sky, and every empty one had its own
+     * patch of cloud in it.)
+     */
+    val glass = when {
+        liquid != null && pictured -> liquid.tones.surface.copy(alpha = if (GlassFinish.liquid) 0.26f else 0.44f)
+        liquid != null -> liquid.tones.onContainer.copy(alpha = (if (liquid.dark) 0.115f else 0.085f) * if (GlassFinish.liquid) 0.8f else 1f)
+        sea != null -> if (pictured) sea.card.copy(alpha = 0.72f) else quietFill(sea)
+        else -> if (pictured) MaterialTheme.colorScheme.surfaceContainerHigh else ink.copy(alpha = 0.075f)
+    }
+    val line = sea?.hairline ?: Color.Transparent
+    // Liquid's can be seen into, a little. It moves more, too.
+    val clear = if (liquid != null && GlassFinish.liquid) 0.90f else 1f
+    val laps = when {
+        calm -> 0f
+        liquid != null && GlassFinish.liquid -> 1.9f
+        sea != null -> 1.0f
+        else -> 1.3f
+    }
+    val swings = if (liquid != null && GlassFinish.liquid) 6.5f else 4.6f
+    fun amp() = laps + swings * chart.stir.value
+    fun phase() = clock * 2.7f
+
     val latestPicked by rememberUpdatedState(picked)
     val latestPick by rememberUpdatedState(onPick)
-
-    Column(Modifier.fillMaxWidth()) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(TubeHeight + MarkOut * 2)
-                .pointerInput(row, period.elapsed) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        fun at(x: Float) = row.hit(x, size.width.toFloat(), gap.toPx()).coerceAtMost(period.elapsed - 1)
-                        var sliding = false
-                        var last = latestPicked
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .pointerInput(to.count, to.period.elapsed) {
+                // Where along the row that is, up to the last day there's been.
+                val last = (to.period.elapsed - 1).coerceAtLeast(0).toFloat()
+                fun along(x: Float): Float {
+                    val across = size.width / density
+                    val i = (x / density - to.wide(across) / 2f) / (to.wide(across) + to.gap)
+                    fun give(by: Float) = 0.30f * by / (by + 0.6f)
+                    return if (i < 0f) -give(-i) else if (i > last) last + give(i - last) else i
+                }
+                fun near(x: Float) = along(x).roundToInt().coerceIn(0, last.toInt())
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    var sliding = false
+                    var was = latestPicked
+                    try {
                         while (true) {
                             val event = awaitPointerEvent()
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
                             if (change.isConsumed) break
                             if (!change.pressed) {
                                 if (!sliding) {
-                                    val i = at(change.position.x)
+                                    val i = near(change.position.x)
                                     haptics.play(if (i == latestPicked) Haptic.Tap else Haptic.Select)
                                     latestPick(if (i == latestPicked) -1 else i)
                                 }
                                 change.consume()
                                 break
                             }
-                            val dx = change.position.x - down.position.x
-                            val dy = change.position.y - down.position.y
+                            val gone = change.position - down.position
                             if (!sliding) {
-                                if (abs(dy) > viewConfiguration.touchSlop && abs(dy) > abs(dx)) break
-                                if (abs(dx) > viewConfiguration.touchSlop) sliding = true
+                                if (abs(gone.y) > viewConfiguration.touchSlop && abs(gone.y) > abs(gone.x)) break
+                                if (abs(gone.x) > viewConfiguration.touchSlop) sliding = true
                             }
                             if (sliding) {
                                 change.consume()
-                                val i = at(change.position.x)
-                                if (i != last) {
-                                    last = i
+                                drop.slide(along(change.position.x))
+                                val i = near(change.position.x)
+                                if (i != was) {
+                                    was = i
                                     haptics.play(Haptic.Tick)
                                     latestPick(i)
                                 }
                             }
                         }
+                    } finally {
+                        if (sliding) drop.release()
                     }
                 }
-        ) {
-            // Flat, and behind: Original's mark. Sea Glass's is a paler one with an edge.
-            if (liquid == null) Canvas(Modifier.fillMaxSize()) {
-                val on = row.on.value.coerceIn(0f, 1f)
-                if (on < 0.01f) return@Canvas
-                val (x, w) = row.place(size.width, gap.toPx())
-                val out = MarkOut.toPx() * on
-                val at = Offset(x - out, MarkOut.toPx() - out)
-                val box = Size(w + out * 2f, size.height - (MarkOut.toPx() - out) * 2f)
-                val round = CornerRadius(box.width / 2f)
-                drawRoundRect(if (sea != null) sea.raised.copy(alpha = on) else accent.copy(alpha = 0.22f * on), at, box, round)
-                if (sea != null) drawRoundRect(sea.brand.ink.copy(alpha = 0.40f * on), at, box, round, style = Stroke(1.dp.toPx()))
             }
-            Box(
+    ) {
+        Box(Modifier.fillMaxWidth().height(TubeHeight)) {
+            val shaded = TubesShader.there && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+            val path = remember { Path() }
+            val a = remember { FloatArray(TubesShader.MOST) }
+            val b = remember { FloatArray(TubesShader.MOST) }
+            Canvas(
                 Modifier
                     .fillMaxSize()
-                    .liquidBackdrop(behind)
-                    .padding(vertical = MarkOut)
-            ) {
-                val empty = when {
-                    liquid != null -> if (hasPicture()) liquid.tones.cardHigh else liquid.tones.onContainer.copy(alpha = if (liquid.dark) 0.11f else 0.075f)
-                    sea != null -> if (hasPicture()) sea.card else quietFill(sea)
-                    else -> if (hasPicture()) MaterialTheme.colorScheme.surfaceContainerHigh else ink.copy(alpha = 0.075f)
-                }
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            shape = TubesShape(row, gap)
-                            clip = true
-                        }
-                        .cardOnPicture(empty)
-                )
-                val tube = remember { Path() }
-                val wave = remember { Path() }
-                val lay = remember(n) { FloatArray(n * 2) }
-                Canvas(Modifier.fillMaxSize()) {
-                    row.lay(size.width, gap.toPx(), lay)
-                    val on = row.on.value.coerceIn(0f, 1f)
-                    for (i in 0 until n) {
-                        val x = lay[i * 2]
-                        val w = lay[i * 2 + 1]
-                        val level = levels[i].value
-                        val quiet = 1f - 0.52f * (on - row.near(i)).coerceIn(0f, 1f)
-                        tube.reset()
-                        tube.addRoundRect(RoundRect(x, 0f, x + w, size.height, CornerRadius(w / 2f)))
-                        if (level > 0.002f) {
-                            // It laps a little, rocks as it comes to rest, and today's laps higher while something plays.
-                            val rocking = (abs(levels[i].velocity) * 3.4f).coerceAtMost(5f)
-                            val lapping = if (live && i == period.elapsed - 1) 2.6f else 1.5f
-                            val swing = if (thin) 0f else (rocking + lapping).dp.toPx() * (w / 46.dp.toPx()).coerceAtMost(1.2f)
-                            clipPath(tube) {
-                                pour(wave, x, w, size.height * (1f - level.coerceAtMost(1.02f)), swing, clock * 1.9f + level * 26f + i * 1.7f, parts[i], quiet) { liquids[it] ?: other }
-                                if (sea != null) drawRect(
-                                    Brush.horizontalGradient(0f to Color.White.copy(alpha = 0.42f * quiet), 0.42f to Color.White.copy(alpha = 0f), 1f to Color.White.copy(alpha = 0.10f * quiet), startX = x, endX = x + w),
-                                    Offset(x, size.height * (1f - level)), Size(w, size.height * level)
-                                )
-                            }
-                        }
-                        // Sea Glass: the tube is glass as well, and has an edge.
-                        if (sea != null && !thin) drawPath(tube, sea.hairline, style = Stroke(0.75.dp.toPx()))
-                    }
-                }
-                // The cover that floats in each: whose day it was.
-                if (!thin) FloatingCovers(
-                    art = period.bars.map { bar -> bar.byShow.maxByOrNull { it.value }?.key?.let { feedsByUrl[it]?.imageUrl }.orEmpty() },
-                    row = row, gap = gap, levels = levels,
-                    bob = { sin(clock * 1.9f + it * 1.7f) * (if (live && it == period.elapsed - 1) 1.6f else 0.9f) }
-                )
-            }
-            // Clear glass over the one that's picked.
-            if (liquid != null) Box(
-                Modifier
-                    .fillMaxSize()
-                    .graphicsLayer { alpha = (row.on.value * 2.2f).coerceIn(0f, 1f) }
-                    .meltGlass(behind, liquid.dark, blur = 0.dp, bend = if (thin) 7.dp else 11.dp) { d ->
-                        val on = row.on.value.coerceIn(0f, 1.15f)
-                        if (on > 0.01f) {
-                            val (x, w) = row.place(d.size.width, gap.value * d.density)
-                            val out = MarkOut.value * d.density
-                            val k = 0.82f + 0.18f * on
-                            val wide = (w + out * 2f) * k
-                            val tall = d.size.height * (0.93f + 0.07f * on)
-                            piece(
-                                (x + w / 2f - wide / 2f) / d.density, (d.size.height - tall) / 2f / d.density, wide / d.density, tall / d.density,
-                                liquid.tones.surface, if (liquid.dark) 0.06f else 0.10f, ink, plain = true
+                    .then(
+                        if (!shaded) Modifier else Modifier.graphicsLayer {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) renderEffect = TubesShader.effect(
+                                chart, size.width / density, size.height / density, density,
+                                amp = amp(), phase = phase(), lively = if (live && !calm) 1.5f else 0f,
+                                glass = glass, line = line, clear = clear
                             )
                         }
+                    )
+            ) {
+                val across = size.width / density
+                val tall = size.height / density
+                chart.heights(across, tall, a, b)
+                val t = chart.flow.value
+                fun fill(stand: Stand, high: FloatArray, shown: (Int) -> Float) {
+                    for (i in 0 until stand.count) {
+                        val strength = shown(i)
+                        if (high[i] < 0.3f || strength <= 0.004f) continue
+                        pour(path, stand, i, across, high[i], amp(), phase(), strength, sea != null) { paint[it] ?: other }
                     }
-            )
-        }
-        Names(period, picked, row, gap, thin)
-    }
-}
-
-/** The picked tube's place, between two of them on its way from one to the other. */
-private fun TubeRow.place(width: Float, gap: Float): Pair<Float, Float> {
-    val lay = FloatArray(count * 2)
-    lay(width, gap, lay)
-    val at = at.value.coerceIn(0f, count - 1f)
-    val i = at.toInt()
-    val next = (i + 1).coerceAtMost(count - 1)
-    val k = at - i
-    return (lay[i * 2] + (lay[next * 2] - lay[i * 2]) * k) to (lay[i * 2 + 1] + (lay[next * 2 + 1] - lay[i * 2 + 1]) * k)
-}
-
-/** Fills a tube from [top] down with its [parts], each lying on the next with a wave between them. */
-private fun DrawScope.pour(
-    wave: Path, x: Float, w: Float, top: Float, swing: Float, phase: Float,
-    parts: List<Pair<String, Float>>, strength: Float, of: (String) -> Liquid
-) {
-    val deep = size.height - top
-    var y = top
-    parts.forEachIndexed { n, (show, share) ->
-        val look = of(show)
-        wave.reset()
-        if (swing < 0.3f) wave.addRect(androidx.compose.ui.geometry.Rect(x, y, x + w, size.height)) else {
-            wave.moveTo(x, size.height)
-            for (s in 0..WAVE_STEPS) {
-                val f = s / WAVE_STEPS.toFloat()
-                wave.lineTo(x + w * f, y + swing * (if (n == 0) 1f else 0.55f) * sin(f * 2f * PI.toFloat() * 0.92f + phase + n * 1.9f))
+                }
+                if (!shaded) {
+                    // Without the shader: one row after the other, cut to its tubes.
+                    val old = from?.takeIf { it.count != to.count && t < 0.4f }
+                    val stand = old ?: to
+                    val high = if (old != null) a else b
+                    val here = if (from == null || from.count == to.count) 1f else if (old != null) 1f - t / 0.4f else (t - 0.4f) / 0.6f
+                    for (i in 0 until stand.count) {
+                        val w = stand.wide(across)
+                        val x = stand.middle(i.toFloat(), across) - w / 2f
+                        val top = if (stand.tubes) 0f else tall - w
+                        val later = if (i < stand.period.elapsed) 1f else 0.5f
+                        drawRoundRect(glass.copy(alpha = glass.alpha * here * later), Offset(x, top) * density, Size(w, tall - top) * density, CornerRadius(w / 2f * density))
+                        path.rewind()
+                        val from0 = if (stand.tubes) 0f else tall - high[i]
+                        path.addRoundRect(RoundRect(Rect(x * density, from0 * density, (x + w) * density, size.height), CornerRadius(w / 2f * density)))
+                        val tube = path
+                        if (high[i] >= 0.3f) clipPath(tube) {
+                            pour(Path(), stand, i, across, high[i], amp(), phase(), here * chart.quiet(i), sea != null) { paint[it] ?: other }
+                        }
+                    }
+                    return@Canvas
+                }
+                when {
+                    from == null || t >= 1f -> fill(to, b) { 1f }
+                    from.count == to.count -> {
+                        // The same tubes: what's in them turns from the one to the other as it moves.
+                        fill(from, b) { if (from.parts[it] == to.parts[it]) 0f else 1f }
+                        fill(to, b) { if (from.parts[it] == to.parts[it]) 1f else smooth(0.10f, 0.75f, chart.along((it + 0.5f) / to.count, t)) }
+                    }
+                    else -> {
+                        fill(from, a) { 1f }
+                        fill(to, b) { smooth(0.15f, 0.80f, chart.along((it + 0.5f) / to.count, t)) }
+                    }
+                }
             }
-            wave.lineTo(x + w, size.height)
-            wave.close()
+            // The cover that floats in each: whose day it was.
+            val moving = chart.flow.isRunning
+            if (from != null && moving && from.tubes) Covers(chart, from, old = true, ::amp, ::phase)
+            if (to.tubes) Covers(chart, to, old = false, ::amp, ::phase)
         }
-        drawPath(wave, look.body.copy(alpha = strength))
-        y += deep * share
+        Spacer(Modifier.height(NamesGap))
+        Names(chart, picked)
     }
 }
 
-private const val WAVE_STEPS = 14
+/** What's in the tube at [i], [high] dp up from its foot: a color for each show, one lying on the next with the same swell on each. */
+private fun DrawScope.pour(
+    path: Path, stand: Stand, i: Int, across: Float, high: Float, amp: Float, phase: Float, strength: Float, sheen: Boolean, of: (String) -> Liquid
+) {
+    val w = stand.wide(across)
+    val left = (stand.middle(i.toFloat(), across) - w / 2f - stand.gap / 2f) * density
+    val right = left + (w + stand.gap) * density
+    val foot = size.height
+    val top = foot - high * density
+    val fading = strength < 0.996f
+    val room = 14f * density
+    if (fading) drawIntoCanvas { it.saveLayer(Rect(left, top - room, right, foot), Paint().apply { alpha = strength }) }
+    var y = top
+    stand.parts[i].forEachIndexed { n, (show, share) ->
+        val look = of(show)
+        if (n == 0) drawRect(look.body, Offset(left, top - room), Size(right - left, foot - top + room))
+        else if (!stand.tubes) drawRect(look.body, Offset(left, y.roundToInt().toFloat()), Size(right - left, foot - y.roundToInt()))
+        else {
+            path.rewind()
+            path.moveTo(left, foot)
+            for (s in 0..STEPS) {
+                val x = left + (right - left) * s / STEPS
+                path.lineTo(x, y + 0.7f * amp * density * swell(x / density, phase))
+            }
+            path.lineTo(right, foot)
+            path.close()
+            drawPath(path, look.body)
+        }
+        y += high * density * share
+    }
+    // Sea Glass: it's glass as well, and lit from the one side.
+    if (sheen) drawRect(
+        Brush.horizontalGradient(
+            0f to Color.White.copy(alpha = 0.42f), 0.42f to Color.White.copy(alpha = 0f), 1f to Color.White.copy(alpha = 0.10f), startX = left, endX = right
+        ),
+        Offset(left, top - room), Size(right - left, foot - top + room)
+    )
+    if (fading) drawIntoCanvas { it.restore() }
+}
+
+private const val STEPS = 14
 
 /** A show's color as the look has it, to fill a tube with. No cover: whatever isn't in the library any more. */
 @Composable
@@ -595,75 +501,127 @@ private fun liquidOf(art: String): Liquid {
 }
 
 /**
- * The covers floating in the tubes, [art] by tube (blank: none). One isn't
- * there in a tube too shallow to float it.
+ * The covers floating in [stand]'s tubes, on the swell that goes through them
+ * all. One that's in the same place before and after stays; the [old] ones
+ * that aren't go under, and the new ones come up.
  */
 @Composable
-private fun FloatingCovers(art: List<String>, row: TubeRow, gap: Dp, levels: List<Animatable<Float, *>>, bob: (Int) -> Float) {
+private fun Covers(chart: Chart, stand: Stand, old: Boolean, amp: () -> Float, phase: () -> Float) {
     val wide = 44.dp
-    val there = art.indices.filter { art[it].isNotBlank() }
+    val before = chart.from
+    val after = chart.to ?: return
+    val same = before != null && before.count == after.count
+    fun stays(i: Int) = same && before!!.covers[i] == after.covers[i] && before.levels[i] > 0f && after.levels[i] > 0f
+    val there = stand.covers.indices.filter { stand.covers[it].isNotBlank() && stand.levels[it] > 0f && !(old && stays(it)) }
+    val high = remember { FloatArray(TubesShader.MOST) }
+    val spare = remember { FloatArray(TubesShader.MOST) }
     Layout(
-        content = { there.forEach { i -> key(i, art[i]) { Artwork(url = art[i], sizeDp = wide, corner = wide / 2) } } },
+        content = { there.forEach { i -> key(i, stand.covers[i]) { Artwork(url = stand.covers[i], sizeDp = wide, corner = wide / 2) } } },
         modifier = Modifier.fillMaxSize()
     ) { measurables, constraints ->
         val covers = measurables.map { it.measure(Constraints()) }
-        val width = constraints.maxWidth.toFloat()
-        val height = constraints.maxHeight.toFloat()
         layout(constraints.maxWidth, constraints.maxHeight) {
             covers.forEachIndexed { n, cover ->
                 val i = there[n]
                 cover.placeWithLayer(0, 0) {
-                    val lay = FloatArray(row.count * 2)
-                    row.lay(width, gap.toPx(), lay)
-                    val w = lay[i * 2 + 1]
-                    val h = height * levels[i].value
-                    // Just under the surface, as far in from the sides.
-                    val rim = 4.5.dp.toPx() * (w / 46.dp.toPx()).coerceAtMost(1f)
-                    val k = (w - rim * 2f) / cover.width
-                    scaleX = k
-                    scaleY = k
-                    translationX = lay[i * 2] + w / 2f - cover.width / 2f
-                    translationY = height - h + w / 2f - cover.height / 2f + bob(i).dp.toPx()
-                    val fits = ((h - w * 0.96f) / (w * 0.22f)).coerceIn(0f, 1f)
-                    alpha = fits * (1f - 0.5f * (row.on.value - row.near(i)).coerceIn(0f, 1f))
+                    val across = constraints.maxWidth / density
+                    val tall = constraints.maxHeight / density
+                    if (old && !same) chart.heights(across, tall, high, spare) else chart.heights(across, tall, spare, high)
+                    val w = stand.wide(across)
+                    val x = stand.middle(i.toFloat(), across)
+                    val k = chart.along((i + 0.5f) / stand.count)
+                    val shown = when {
+                        old -> 1f - smooth(0f, 0.30f, k)
+                        chart.flow.value >= 1f || stays(i) -> 1f
+                        else -> popped((k - 0.42f) / 0.52f)
+                    }
+                    // Just under the surface, as far in from the sides, and never past the foot.
+                    val rim = 4.5f * (w / 46f).coerceAtMost(1f)
+                    val size = (w - rim * 2f) * density / cover.width
+                    val y = tall - high[i].coerceAtLeast(w) + w / 2f + amp() * swell(x, phase())
+                    scaleX = size * shown.coerceAtLeast(0f)
+                    scaleY = scaleX
+                    translationX = x * density - cover.width / 2f
+                    translationY = y.coerceAtMost(tall - w / 2f + 1.5f) * density - cover.height / 2f
+                    // It tips a little with the slope it's on.
+                    rotationZ = amp() * (swell(x + 6f, phase()) - swell(x - 6f, phase())) * 3f
+                    alpha = shown.coerceIn(0f, 1f) * chart.quiet(i)
                 }
             }
         }
     }
 }
 
-/** The tubes' names under them: today's in the accent, the picked one's strong. */
+/**
+ * The tubes' names under them, today's in the accent. The one that's picked
+ * has the drop under it, and is in the drop's ink wherever the drop is: it's
+ * cut at the drop's edge as it goes by. A month's names are every seventh date,
+ * and the drop says which it's on.
+ */
 @Composable
-private fun Names(period: StatsPeriod, picked: Int, row: TubeRow, gap: Dp, thin: Boolean) {
-    val accent = MaterialTheme.colorScheme.primary
-    val ink = MaterialTheme.colorScheme.onBackground
+private fun Names(chart: Chart, picked: Int) {
+    val to = chart.to ?: return
+    val from = chart.from
+    val drop = chart.drop
+    val liquid = LocalLiquid.current
+    val sea = LocalSea.current
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val today = if (period.shift == 0) period.elapsed - 1 else -1
-    val pictured = hasPicture()
-    val names = period.axis.mapIndexed { i, name -> if (thin && i == picked) (i + 1).toString() else if (thin && picked >= 0 && abs(i - picked) < 3) "" else name }
-    Layout(
-        content = {
-            names.forEachIndexed { i, name ->
-                Text(
-                    text = name,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = if (i == picked) ink else if (i == today && !pictured) accent else muted,
-                    fontWeight = if (i == picked || i == today) FontWeight.Bold else FontWeight.Medium,
-                    maxLines = 1,
-                    softWrap = false
-                )
+    val ink = MaterialTheme.colorScheme.onBackground
+    val accent = if (hasPicture()) ink else MaterialTheme.colorScheme.primary
+    val fill = liquid?.tones?.filled() ?: sea?.brand?.body ?: MaterialTheme.colorScheme.primary
+    val onFill = liquid?.tones?.onPrimary ?: sea?.brand?.ink ?: MaterialTheme.colorScheme.onPrimary
+    val style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+    val measurer = rememberTextMeasurer(cacheSize = 80)
+    val density = LocalDensity.current
+    fun set(words: List<String>) = words.map { if (it.isBlank()) null else measurer.measure(it, style, softWrap = false, maxLines = 1) }
+    val now = remember(to.period.axis, style, density) { set(to.period.axis) }
+    val then = remember(from?.period?.axis, style, density) { from?.let { set(it.period.axis) } }
+    val dates = remember(to.count, style, density) { if (to.tubes) null else set(List(to.count) { (it + 1).toString() }) }
+    val shape = remember { RailShape() }
+    val path = remember { Path() }
+    Canvas(Modifier.fillMaxWidth().height(NamesHeight)) {
+        val across = size.width / this.density
+        val t = chart.flow.value
+        // Under a week the names stay as they are, and only which is today's changes.
+        val same = from == null || from.period.axis == to.period.axis
+        fun word(it: TextLayoutResult, middle: Float, color: Color, alpha: Float = 1f) {
+            val x = (middle * this.density - it.size.width / 2f).coerceIn(0f, (size.width - it.size.width).coerceAtLeast(0f))
+            drawText(it, color = color, topLeft = Offset(x, (size.height - it.size.height) / 2f), alpha = alpha)
+        }
+        fun row(stand: Stand, words: List<TextLayoutResult?>, alpha: Float, on: Boolean) {
+            if (alpha <= 0.004f) return
+            words.forEachIndexed { i, it ->
+                if (it == null) return@forEachIndexed
+                val today = if (!same || from == null) (if (i == stand.now) 1f else 0f)
+                else (if (i == to.now) t else 0f) + (if (i == from.now) 1f - t else 0f)
+                val at = stand.middle(i.toFloat(), across)
+                // A date gets out of the way of the drop, which has one of its own on it.
+                val clear = if (stand.tubes || drop.there.value <= 0.01f) 1f else 1f - drop.there.value.coerceIn(0f, 1f) * (1f - smooth(23f, 34f, abs(at - shape.x)))
+                word(it, at, if (on) onFill else lerp(muted, accent, today.coerceIn(0f, 1f)), alpha * clear)
             }
-        },
-        modifier = Modifier.fillMaxWidth().padding(top = 5.dp)
-    ) { measurables, constraints ->
-        val labels = measurables.map { it.measure(Constraints()) }
-        val width = constraints.maxWidth
-        layout(width, labels.maxOfOrNull { it.height } ?: 0) {
-            val lay = FloatArray(row.count * 2)
-            row.lay(width.toFloat(), gap.toPx(), lay)
-            labels.forEachIndexed { i, label ->
-                val x = (lay[i * 2] + lay[i * 2 + 1] / 2f - label.width / 2f).roundToInt()
-                label.place(x.coerceIn(0, (width - label.width).coerceAtLeast(0)), 0)
+        }
+        val there = drop.there.value > 0.01f
+        if (there) {
+            val widest = now.maxOfOrNull { it?.size?.width ?: 0 } ?: 0
+            val wide = if (to.tubes) (widest / this.density + 17f).coerceIn(28f, (to.wide(across) + to.gap - 1f).coerceAtLeast(28f)) else 34f
+            shape.pose(drop, wide = wide, high = 28f, grown = 1.5f) { to.middle(it, across) }
+            shape.trace(path, size.height / 2f, this.density)
+            drawPath(path, fill)
+        }
+        val out = if (same) 0f else 1f - smooth(0f, 0.30f, t)
+        val into = if (same) 1f else smooth(0.38f, 0.80f, t)
+        fun words(on: Boolean) {
+            if (from != null && then != null) row(from, then, out, on)
+            row(to, now, into, on)
+        }
+        if (!there) words(on = false) else {
+            clipPath(path, ClipOp.Difference) { words(on = false) }
+            clipPath(path) {
+                val date = dates?.getOrNull(drop.at.value.roundToInt().coerceIn(0, to.count - 1))
+                if (date != null) {
+                    val x = shape.x * this.density - date.size.width / 2f
+                    drawText(date, color = onFill, topLeft = Offset(x, (size.height - date.size.height) / 2f))
+                } else words(on = true)
             }
         }
     }
@@ -711,54 +669,80 @@ private val MedalTurns = floatArrayOf(0f, (PI / 4).toFloat(), 0f, (PI / 6).toFlo
 
 private val MedalSizes = listOf(138.dp, 116.dp, 102.dp, 92.dp, 84.dp)
 
+/** Off quickly, a little too far, and back. */
+private val Settling = CubicBezierEasing(0.30f, 1.35f, 0.50f, 1f)
+
 /**
  * The shows behind it, the most played first and largest, each cut to a shape
  * of its own. Tap one for its page.
+ *
+ * The five places stay where they are, and it's what's in them that changes:
+ * the one that was there shrinks away and the next comes up in its shape. (The
+ * covers used to go to their new places, over each other.)
  */
 @Composable
 internal fun MostPlayed(shows: List<Pair<Feed, Long>>, onOpen: (Feed) -> Unit, awake: Boolean, modifier: Modifier = Modifier) {
     val calm = rememberCalm()
-    val sea = LocalSea.current != null
     // The first one's edge turns, slowly.
-    val clock by rememberFrameClock(running = awake && !calm, fps = 20)
-    val state = rememberLazyListState()
-    // Another order starts at its first; the list would follow whichever was at the edge.
-    val order = shows.map { it.first.url }
-    val last = remember { arrayOf(order) }
-    SideEffect {
-        if (last[0] != order) state.requestScrollToItem(0)
-        last[0] = order
-    }
-    LazyRow(
-        modifier.followTheme().fillMaxWidth(),
-        state = state,
-        contentPadding = PaddingValues(horizontal = 20.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    val clock = rememberFrameClock(running = awake && !calm, fps = 20)
+    Row(
+        modifier
+            .followTheme()
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(start = 20.dp, end = 4.dp),
         verticalAlignment = Alignment.Bottom
     ) {
-        itemsIndexed(shows, key = { _, it -> it.first.url }) { i, (feed, ms) ->
-            val place = i.coerceAtMost(MedalSizes.lastIndex)
-            val wide by animateDpAsState(MedalSizes[place], Motion.spatial(), label = "medal")
-            val press = remember { MutableInteractionSource() }
-            Column(
-                Modifier
-                    .animateItem()
-                    .width(wide)
-                    .pressGive(press)
-                    .clickable(interactionSource = press, indication = null) { onOpen(feed) }
-            ) {
-                Box(
-                    Modifier
-                        .size(wide)
-                        .graphicsLayer {
-                            shape = if (sea) PebbleShape(place, clock * 0.07f) else RoundShape(if (place == 0) clock * 0.10f else MedalTurns[place], Medals[place])
-                            clip = true
-                        }
-                ) { Artwork(url = feed.imageUrl, sizeDp = 138.dp, corner = 0.dp, fill = true) }
-                Spacer(Modifier.height(9.dp))
-                Text(formatCompact(ms), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onBackground, maxLines = 1)
-                Text(feed.title, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+        MedalSizes.indices.forEach { place ->
+            val here = shows.getOrNull(place)
+            // What was there, for the way out.
+            val last = remember { arrayOf(here) }
+            if (here != null) last[0] = here
+            AnimatedVisibility(
+                visible = here != null,
+                enter = expandHorizontally(spring(dampingRatio = 0.9f, stiffness = 420f), clip = false) + fadeIn(tween(160, 60)),
+                exit = shrinkHorizontally(spring(dampingRatio = 0.9f, stiffness = 420f), clip = false) + fadeOut(tween(110))
+            ) { last[0]?.let { (feed, ms) -> Medal(place, feed, ms, onOpen, clock::value) } }
         }
+    }
+}
+
+@Composable
+private fun Medal(place: Int, feed: Feed, ms: Long, onOpen: (Feed) -> Unit, clock: () -> Float) {
+    val wide = MedalSizes[place]
+    val sea = LocalSea.current != null
+    val press = remember { MutableInteractionSource() }
+    val late = place * 45
+    Column(
+        Modifier
+            .padding(end = 16.dp)
+            .width(wide)
+            .pressGive(press)
+            .clickable(interactionSource = press, indication = null) { onOpen(feed) }
+    ) {
+        AnimatedContent(
+            targetState = feed,
+            contentKey = { it.url },
+            transitionSpec = {
+                ContentTransform(
+                    targetContentEnter = scaleIn(tween(460, late + 70, Settling), 0.35f) + fadeIn(tween(130, late + 70)),
+                    initialContentExit = scaleOut(tween(190, late), 0.35f) + fadeOut(tween(120, late + 60)),
+                    sizeTransform = SizeTransform(clip = false)
+                )
+            },
+            label = "medal"
+        ) { shown ->
+            Box(
+                Modifier
+                    .size(wide)
+                    .graphicsLayer {
+                        shape = if (sea) PebbleShape(place, clock() * 0.07f) else RoundShape(if (place == 0) clock() * 0.10f else MedalTurns[place], Medals[place])
+                        clip = true
+                    }
+            ) { Artwork(url = shown.art, sizeDp = 138.dp, corner = 0.dp, fill = true) }
+        }
+        Spacer(Modifier.height(9.dp))
+        RollingTime(ms, MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), MaterialTheme.colorScheme.onBackground)
+        Changing(feed.title) { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
     }
 }

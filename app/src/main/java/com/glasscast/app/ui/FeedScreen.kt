@@ -1,5 +1,6 @@
 package com.glasscast.app.ui
 
+import com.glasscast.app.data.art
 import androidx.compose.material3.pulltorefresh.pullToRefresh
 import com.glasscast.app.ui.liquid.liquidBackdrop
 import com.glasscast.app.ui.seaglass.drawSeaWash
@@ -122,6 +123,8 @@ fun FeedScreen(
     /** An episode swiped left: downloads it, or cancels or removes its download. */
     onDownload: (Episode) -> Unit = {},
     onTogglePlayed: (Episode) -> Unit = {},
+    /** An episode swiped right: it and every earlier one of the show, played. */
+    onMarkEarlier: (Episode) -> Unit = {},
     playingGuid: String? = null,
     isPlaying: Boolean = false,
     downloads: Map<String, com.glasscast.app.data.DownloadEntry> = emptyMap(),
@@ -173,7 +176,7 @@ fun FeedScreen(
             .let { list -> if (downloadedOnly) list.filter { downloads[it.guid]?.state == com.glasscast.app.data.DownloadState.DONE } else list }
     }
 
-    val (coverColors, _) = rememberArtworkColors(feed.imageUrl)
+    val (coverColors, _) = rememberArtworkColors(feed.art)
     /*
      * Sea Glass: the show's page is paper (or the tide), not its blurred
      * cover. The cover's color stays, as glass: a wash of it at the top of
@@ -237,7 +240,7 @@ fun FeedScreen(
                 ) {
                     Spacer(Modifier.statusBarsPadding().height(60.dp))
                     Artwork(
-                        url = feed.imageUrl,
+                        url = feed.art,
                         sizeDp = if (compact) 220.dp else 268.dp,
                         corner = 22.dp,
                         onBitmap = { coverBitmap = it },
@@ -336,7 +339,7 @@ fun FeedScreen(
                             MenuItem(tr("Unsubscribe"), Icons.Outlined.DeleteOutline, destructive = true) { onUnsubscribe?.invoke() },
                             MenuItem(tr("Cancel"), Icons.Filled.Close)
                         ).let { answers ->
-                            val ask = MenuHeader(tr("Unsubscribe?"), feed.title, feed.imageUrl)
+                            val ask = MenuHeader(tr("Unsubscribe?"), feed.title, feed.art)
                             MenuContent(header = ask, groups = listOf(answers), glassHeader = ask, glass = listOf(answers))
                         }
                     )
@@ -397,9 +400,9 @@ fun FeedScreen(
                     GlassMenu(
                         expanded = showMenu,
                         onDismiss = { showMenu = false },
-                        artUrl = feed.imageUrl,
+                        artUrl = feed.art,
                         content = MenuContent(
-                            header = MenuHeader(feed.title, feed.author, feed.imageUrl),
+                            header = MenuHeader(feed.title, feed.author, feed.art),
                             quick = listOf(order),
                             groups = listOf(listOfNotNull(hide, onlyHere, auto)),
                             glass = listOf(order, listOfNotNull(hide, onlyHere), listOfNotNull(auto))
@@ -447,6 +450,7 @@ fun FeedScreen(
                 onDownload = { onDownload(episode) },
                 played = episode.effectivelyPlayed,
                 onTogglePlayed = { onTogglePlayed(episode) },
+                onMarkEarlier = { onMarkEarlier(episode) },
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = rowGap()),
                 enabled = subscribed
             ) {
@@ -532,7 +536,7 @@ fun FeedScreen(
                     }
                 )
         ) {
-            if (twoPane && tokens == null) ArtworkBackdrop(url = feed.imageUrl, colors = washColors, modifier = Modifier.fillMaxSize())
+            if (twoPane && tokens == null) ArtworkBackdrop(url = feed.art, colors = washColors, modifier = Modifier.fillMaxSize())
         }
 
         if (twoPane) {
@@ -605,7 +609,7 @@ fun FeedScreen(
                     )
                 } else Box(Modifier.fillMaxWidth()) {
                     if (tokens == null) ArtworkBackdrop(
-                        url = feed.imageUrl,
+                        url = feed.art,
                         colors = washColors,
                         modifier = Modifier
                             .matchParentSize()
@@ -752,13 +756,7 @@ fun FeedScreen(
                 )
             }
         }
-        CookieRefreshIndicator(
-            state = pull,
-            refreshing = refreshing,
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .statusBarsPadding()
-        )
+        RefreshDrop(pull, refreshing, pageGlass)
         ShowInfoPanel(
             expanded = showInfo,
             feed = feed,
@@ -809,7 +807,7 @@ private fun ShowInfoPanel(
     GlassPanel(
         expanded = expanded,
         onDismiss = onDismiss,
-        header = MenuHeader(feed.title, feed.author, feed.imageUrl, actions = if (subscribed) listOf(bell) else emptyList()),
+        header = MenuHeader(feed.title, feed.author, feed.art, actions = if (subscribed) listOf(bell) else emptyList()),
         anchor = anchor
     ) { c ->
         val description = remember(feed.description) { stripHtml(feed.description) }
@@ -868,39 +866,35 @@ private fun EpisodeRow(
     val row = rememberMenuAnchor()
     val hasMenu = menu && episodeMenuAvailable()
 
-    /*
-     * A card, and an opaque one. It has to be: the swipe reveal sits behind
-     * it and must stay hidden until the card actually moves. The played fade
-     * is applied to the contents only for the same reason — fading the card
-     * itself would let the reveal show through every played row.
-     */
+    // A played one fades, but only what's on the card.
     val tokens = com.glasscast.app.ui.seaglass.LocalSea.current
     // One group of flat cards in the cover's tones, its ends round and its
     // middles nearly square. The one playing stands out of it, round on every
     // corner and in the deeper tone. Sea Glass's are cards of paper.
     val liquid = com.glasscast.app.ui.liquid.LocalLiquid.current
     val (top, foot) = if (tokens != null) 20.dp to 20.dp else groupedCorners(playing, first, last)
-    val shape = RoundedCornerShape(topStart = top, topEnd = top, bottomEnd = foot, bottomStart = foot)
     Column(
         Modifier
             .fillMaxWidth()
             // Held, it lifts out of the group, cut to its own corners.
             .menuAnchor(row, maxOf(20.dp, top), maxOf(20.dp, foot))
-            .clip(shape)
-            .background(
-                if (liquid != null && playing) liquid.tones.lit
-                else colors.card.takeOrElse { colors.elevated }.let {
-                    if (playing && tokens == null) livelier(it, colors.accent, com.glasscast.app.ui.theme.LocalIsDark.current) else it
-                }
+            .rowLook(
+                RowLook(
+                    fill = if (liquid != null && playing) liquid.tones.lit
+                    else colors.card.takeOrElse { colors.elevated }.let {
+                        if (playing && tokens == null) livelier(it, colors.accent, com.glasscast.app.ui.theme.LocalIsDark.current) else it
+                    },
+                    top = top, foot = foot,
+                    hairline = tokens?.hairline ?: Color.Unspecified
+                )
             )
-            .then(if (tokens != null) Modifier.border(0.75.dp, tokens.hairline, RoundedCornerShape(20.dp)) else Modifier)
             .holdForMenu(row, onClick = onClick, onHold = if (hasMenu) ({
                 held = true
                 menuOpen = true
             }) else null)
             .padding(start = 18.dp, end = 12.dp, top = 14.dp, bottom = 10.dp)
     ) {
-    Column(Modifier.alpha(if (played && !playing) 0.55f else 1f)) {
+    Column(Modifier.playedFade(played && !playing)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (playing) {
                 Equalizer(color = colors.accent, playing = isPlaying, size = 13.dp)
@@ -1008,7 +1002,7 @@ private fun GlassShowHeader(
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.followTheme().fillMaxWidth()) {
         val side = maxWidth
         Artwork(
-            url = feed.imageUrl,
+            url = feed.art,
             sizeDp = side,
             corner = 0.dp,
             onBitmap = onBitmap,
@@ -1071,7 +1065,7 @@ private fun GlassShowHeader(
                     fontWeight = FontWeight.Bold,
                     fontSize = if (long) 30.sp else 40.sp,
                     lineHeight = if (long) 34.sp else 44.sp,
-                    letterSpacing = (-0.6).sp
+                    letterSpacing = 0.sp
                 ),
                 color = tones.onSurface,
                 maxLines = 3,

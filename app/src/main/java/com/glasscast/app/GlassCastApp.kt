@@ -62,6 +62,9 @@ class GlassCastApp : Application() {
     /** Folders' own covers (2.1), kept by folder name and carried in the library document. */
     val folderArt by lazy { com.glasscast.app.data.FolderArt(this) }
 
+    /** Covers chosen for shows in place of their own (2.7.5). They follow the Google account: a change here is sent along soon. */
+    val showArt by lazy { com.glasscast.app.data.ShowArt(this).also { it.onChanged = { account.syncChanged() } } }
+
     /** Skip ads (2.2): downloaded episodes' fingerprints and the ads found in them. */
     val adPrints by lazy { com.glasscast.app.data.AdPrints(this) }
 
@@ -97,6 +100,11 @@ class GlassCastApp : Application() {
      */
     var splashPlayed = false
 
+    /** Put over an older GlassCast, rather than installed for the first time. */
+    val updated: Boolean by lazy {
+        runCatching { packageManager.getPackageInfo(packageName, 0).let { it.lastUpdateTime > it.firstInstallTime } }.getOrDefault(false)
+    }
+
     private val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /*
@@ -128,6 +136,7 @@ class GlassCastApp : Application() {
         stats = com.glasscast.app.data.ListenStats(this)
         // Its index is read off the main thread now, before Library asks for it.
         folderArt.covers
+        showArt.covers
         // The first run with history starts it from what's part way through.
         background.launch {
             feedStore.awaitLoaded()

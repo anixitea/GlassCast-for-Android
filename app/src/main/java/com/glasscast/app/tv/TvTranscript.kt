@@ -1,5 +1,6 @@
 package com.glasscast.app.tv
 
+import com.glasscast.app.data.art
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.focusTarget
 import android.os.SystemClock
@@ -108,7 +109,7 @@ internal fun TvTranscriptScreen(
     // No key here yet: one pasted on another device may be in the account (2.6.5).
     LaunchedEffect(ready) { if (!ready) app.account.syncForKeys(changed = false) }
     val job = jobs[key]
-    val art = episode.imageUrl.ifBlank { feed?.imageUrl.orEmpty() }
+    val art = episode.art(feed)
 
     val shown = transcript
     val lines = remember(shown) { shown?.let { TranscriptFlow.lines(it.cues) }.orEmpty() }

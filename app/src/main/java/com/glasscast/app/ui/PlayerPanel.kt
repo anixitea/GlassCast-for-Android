@@ -1,5 +1,6 @@
 package com.glasscast.app.ui
 
+import com.glasscast.app.data.art
 import androidx.compose.material.icons.filled.History
 import androidx.compose.animation.core.spring
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -30,7 +31,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -62,15 +62,11 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.AllInclusive
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material3.ExperimentalMaterial3Api
 import com.glasscast.app.ui.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SwitchDefaults
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.animation.core.animateFloatAsState
@@ -102,6 +98,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.geometry.RoundRect
+import com.glasscast.app.ui.liquid.meltGlass
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
@@ -173,6 +175,8 @@ fun PlayerPanel(
     /** Material Glass: the strip's own colors at rest, the opposite of the page's, as the tab bar's are. */
     barTones: com.glasscast.app.ui.liquid.GlassTones? = null,
     onTab: (PanelTab) -> Unit,
+    /** It's being pulled up from this one: that's the page to come up. */
+    onPick: (PanelTab) -> Unit,
     onDrag: (Float) -> Unit,
     onDragEnd: (Float) -> Unit,
     modifier: Modifier = Modifier,
@@ -180,9 +184,9 @@ fun PlayerPanel(
 ) {
     androidx.compose.runtime.CompositionLocalProvider(LocalPanelInk provides (glassBackdrop?.tones?.onContainer ?: ink)) {
         if (glassBackdrop != null) {
-            LiquidPanelContent(expand, tab, upNextCount, bookmarkCount, speed, timerArmed, accent, glassBackdrop, barTones ?: glassBackdrop.tones, onTab, onDrag, onDragEnd, modifier, body)
+            LiquidPanelContent(expand, tab, upNextCount, bookmarkCount, speed, timerArmed, accent, glassBackdrop, barTones ?: glassBackdrop.tones, onTab, onPick, onDrag, onDragEnd, modifier, body)
         } else {
-            PanelContent(expand, tab, art, upNextCount, bookmarkCount, speed, timerArmed, surface, accent, glass, onTab, onDrag, onDragEnd, modifier, body)
+            PanelContent(expand, tab, art, upNextCount, bookmarkCount, speed, timerArmed, surface, accent, glass, onTab, onPick, onDrag, onDragEnd, modifier, body)
         }
     }
 }
@@ -265,6 +269,7 @@ private fun LiquidPanelContent(
     backdrop: com.glasscast.app.ui.liquid.LiquidBackdrop,
     barTones: com.glasscast.app.ui.liquid.GlassTones,
     onTab: (PanelTab) -> Unit,
+    onPick: (PanelTab) -> Unit,
     onDrag: (Float) -> Unit,
     onDragEnd: (Float) -> Unit,
     modifier: Modifier,
@@ -283,6 +288,8 @@ private fun LiquidPanelContent(
     // The capsule: in from the sides and off the top edge at rest, the
     // height of the header strip less its margins.
     val capsule = PanelHeaderHeight - 14.dp
+    val drop = rememberRailDrop(PanelTabs.size, if (e > 0.02f) tab.ordinal else -1)
+    val density = androidx.compose.ui.platform.LocalDensity.current
     androidx.compose.foundation.layout.BoxWithConstraints(modifier) {
         val inset = 12.dp * (1f - e)
         val top = 6.dp * (1f - e)
@@ -305,7 +312,7 @@ private fun LiquidPanelContent(
                     // A bar of the usual glass at rest; pulled up it's a page of
                     // text, so it gathers body and blur on the way.
                     remember(e, glassTones, com.glasscast.app.ui.liquid.GlassFinish.liquid) {
-                        val rest = com.glasscast.app.ui.liquid.LiquidMaterial.regular(glassTones)
+                        val rest = com.glasscast.app.ui.liquid.LiquidMaterial.bar(glassTones)
                         val slab = com.glasscast.app.ui.liquid.LiquidMaterial.slab(glassTones)
                         rest.copy(
                             ink = barTones.onContainer, inkTo = backdrop.tones.onContainer, turned = turned,
@@ -315,6 +322,7 @@ private fun LiquidPanelContent(
                             // A page of it bends at the top edge only a little.
                             bend = com.glasscast.app.ui.liquid.GlassFinish.Bend * (1f - 0.75f * e),
                             blur = com.glasscast.app.ui.liquid.GlassFinish.barBlur.let { it + ((slab.blur ?: it) - it) * e },
+                            finish = e,
                             shadow = false
                         )
                     },
@@ -335,19 +343,12 @@ private fun LiquidPanelContent(
                 Modifier
                     .fillMaxWidth()
                     .height(capsule)
-                    .pointerInput(Unit) {
-                        var velocity = 0f
-                        detectVerticalDragGestures(
-                            onDragStart = { velocity = 0f },
-                            onVerticalDrag = { change, amount ->
-                                change.consume()
-                                velocity = amount
-                                onDrag(amount)
-                            },
-                            onDragEnd = { onDragEnd(velocity * 60f) },
-                            onDragCancel = { onDragEnd(0f) }
-                        )
-                    },
+                    .railTouch(
+                        drop, with(density) { PanelEdge.toPx() }, with(density) { PanelSlot.toPx() },
+                        open = if (open) tab.ordinal else -1,
+                        onPick = { onPick(PanelTabs[it]) }, onChoose = { onTab(PanelTabs[it]) },
+                        onDrag = onDrag, onDragEnd = onDragEnd
+                    ),
                 // Just the row, in the middle of the capsule. There was a
                 // handle over it, which said what the glass already does and
                 // pushed the symbols 5dp below the middle.
@@ -386,12 +387,12 @@ private fun LiquidPanelContent(
                         }
                     }
                     // Gathered, the buttons sit in a pill of glass set into
-                    // the panel; each open tab (or a press) is a lighter
-                    // drop of glass under its button.
+                    // the panel. The one that's open has the drop under it.
                     Box(
                         Modifier
                             .align(Alignment.CenterEnd)
                             .width(rowW)
+                            .railRow(drop)
                     ) {
                         if (e > 0.01f) {
                             Box(
@@ -401,38 +402,7 @@ private fun LiquidPanelContent(
                                     .tonePiece(glassTones.tray(), 24.dp)
                             )
                         }
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(4.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            PanelTabButton(open && tab == PanelTab.UP_NEXT, { onTab(PanelTab.UP_NEXT) }, glassTones) {
-                                Icon(OwnGlyphs.UpNext, tr("Up Next"), Modifier.size(22.dp), tint = Ink)
-                            }
-                            PanelTabButton(open && tab == PanelTab.INFO, { onTab(PanelTab.INFO) }, glassTones) {
-                                TranscriptGlyph(tint = Ink, size = 23.dp, contentDescription = tr("Transcript"))
-                            }
-                            PanelTabButton(open && tab == PanelTab.BOOKMARKS, { onTab(PanelTab.BOOKMARKS) }, glassTones) {
-                                Icon(
-                                    if (bookmarkCount > 0) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-                                    tr("Bookmarks"),
-                                    Modifier.size(23.dp),
-                                    tint = Ink
-                                )
-                            }
-                            PanelTabButton(open && tab == PanelTab.SPEED, { onTab(PanelTab.SPEED) }, glassTones) {
-                                Icon(OwnGlyphs.Pulse, tr("Speed & sound"), Modifier.size(21.5.dp), tint = Ink)
-                            }
-                            PanelTabButton((open && tab == PanelTab.TIMER) || timerArmed, { onTab(PanelTab.TIMER) }, glassTones) {
-                                Icon(
-                                    Icons.Filled.Bedtime,
-                                    tr("Sleep timer"),
-                                    Modifier.size(20.dp),
-                                    tint = Ink
-                                )
-                            }
-                        }
+                        RailSymbols(drop, glassTones, backdrop, bookmarkCount, timerArmed, onTab)
                     }
                 }
                 }
@@ -467,6 +437,7 @@ private fun PanelContent(
     accent: Color,
     glass: com.glasscast.app.ui.seaglass.Pigment?,
     onTab: (PanelTab) -> Unit,
+    onPick: (PanelTab) -> Unit,
     onDrag: (Float) -> Unit,
     onDragEnd: (Float) -> Unit,
     modifier: Modifier,
@@ -475,6 +446,8 @@ private fun PanelContent(
     val shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)
     val open = expand > 0.5f
     val tokens = com.glasscast.app.ui.seaglass.LocalSea.current
+    val drop = rememberRailDrop(PanelTabs.size, if (expand > 0.02f) tab.ordinal else -1)
+    val density = androidx.compose.ui.platform.LocalDensity.current
 
     Column(
         modifier
@@ -513,19 +486,12 @@ private fun PanelContent(
             Modifier
                 .fillMaxWidth()
                 .height(PanelHeaderHeight)
-                .pointerInput(Unit) {
-                    var velocity = 0f
-                    detectVerticalDragGestures(
-                        onDragStart = { velocity = 0f },
-                        onVerticalDrag = { change, amount ->
-                            change.consume()
-                            velocity = amount
-                            onDrag(amount)
-                        },
-                        onDragEnd = { onDragEnd(velocity * 60f) },
-                        onDragCancel = { onDragEnd(0f) }
-                    )
-                }
+                .railTouch(
+                    drop, with(density) { PanelEdge.toPx() }, with(density) { PanelSlot.toPx() },
+                    open = if (open) tab.ordinal else -1,
+                    onPick = { onPick(PanelTabs[it]) }, onChoose = { onTab(PanelTabs[it]) },
+                    onDrag = onDrag, onDragEnd = onDragEnd
+                )
                 .padding(top = 8.dp)
         ) {
             Box(
@@ -573,9 +539,11 @@ private fun PanelContent(
                     }
                 }
 
+                // On glass, the icons take the glass's ink.
+                val onCapsule = if (tokens != null && glass != null) glass.ink else Ink
                 // The button pill, with speed and timer joining Up Next and
-                // info. Each opens the panel on its own tab; the lit one is the
-                // tab showing, and only while the panel is actually open.
+                // info. Each opens the panel on its own tab, and the one that's
+                // open has the drop under it (RailDrop).
                 Row(
                     Modifier
                         .align(Alignment.CenterEnd)
@@ -585,6 +553,7 @@ private fun PanelContent(
                             val p = measurable.measure(constraints.copy(minWidth = w, maxWidth = w))
                             layout(w, p.height) { p.place(0, 0) }
                         }
+                        .railRow(drop)
                         .then(
                             if (tokens != null && glass != null) {
                                 Modifier.seaGlass(
@@ -599,22 +568,21 @@ private fun PanelContent(
                                     .background(Ink.copy(alpha = 0.10f))
                             }
                         )
-                        .padding(4.dp),
+                        .then(railMark(drop, glass, onCapsule))
+                        .padding(PanelEdge),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    // On glass, the icons take the glass's ink.
-                    val onCapsule = if (tokens != null && glass != null) glass.ink else Ink
                     androidx.compose.runtime.CompositionLocalProvider(
                         LocalPanelInk provides onCapsule,
                         com.glasscast.app.ui.seaglass.LocalSeaTint provides glass
                     ) {
-                    PanelTabButton(open && tab == PanelTab.UP_NEXT, { onTab(PanelTab.UP_NEXT) }) {
+                    PanelTabButton(drop, PanelTab.UP_NEXT, { onTab(PanelTab.UP_NEXT) }) {
                         Icon(OwnGlyphs.UpNext, tr("Up Next"), Modifier.size(20.dp), tint = Ink)
                     }
-                    PanelTabButton(open && tab == PanelTab.INFO, { onTab(PanelTab.INFO) }) {
+                    PanelTabButton(drop, PanelTab.INFO, { onTab(PanelTab.INFO) }) {
                         TranscriptGlyph(tint = Ink, size = 21.dp, contentDescription = tr("Transcript"))
                     }
-                    PanelTabButton(open && tab == PanelTab.BOOKMARKS, { onTab(PanelTab.BOOKMARKS) }) {
+                    PanelTabButton(drop, PanelTab.BOOKMARKS, { onTab(PanelTab.BOOKMARKS) }) {
                         Icon(
                             if (bookmarkCount > 0) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
                             tr("Bookmarks"),
@@ -622,12 +590,12 @@ private fun PanelContent(
                             tint = Ink
                         )
                     }
-                    PanelTabButton(open && tab == PanelTab.SPEED, { onTab(PanelTab.SPEED) }) {
+                    PanelTabButton(drop, PanelTab.SPEED, { onTab(PanelTab.SPEED) }) {
                         Icon(OwnGlyphs.Pulse, tr("Speed & sound"), Modifier.size(19.5.dp), tint = Ink)
                     }
                     // Lit while a timer runs, not only while its tab is open —
                     // with the accent moon, the timer's only status in the player.
-                    PanelTabButton((open && tab == PanelTab.TIMER) || timerArmed, { onTab(PanelTab.TIMER) }) {
+                    PanelTabButton(drop, PanelTab.TIMER, { onTab(PanelTab.TIMER) }, lit = timerArmed) {
                         Icon(
                             Icons.Filled.Bedtime,
                             tr("Sleep timer"),
@@ -654,53 +622,141 @@ private fun PanelContent(
     }
 }
 
+/** The five, in their order along the bar. */
+private val PanelTabs = PanelTab.entries
+
+/** Each of the five's own width, and what there is at the ends of the row they're in. */
+private val PanelSlot = 46.dp
+private val PanelEdge = 4.dp
+
+/**
+ * Material Glass's five, with the drop under them: the play button's own
+ * glass, milky or clear as the finish has it. What's over the drop is in its
+ * ink and what isn't in the bar's, cut at the drop's edge as it goes by, so
+ * the symbols themselves never bend. (It was a lens over them in Liquid, for
+ * an afternoon. It looked like a soap bubble.)
+ */
 @Composable
-private fun PanelTabButton(
-    active: Boolean,
-    onClick: () -> Unit,
-    glass: com.glasscast.app.ui.liquid.GlassTones? = null,
+private fun androidx.compose.foundation.layout.BoxScope.RailSymbols(
+    drop: RailDrop,
+    tones: com.glasscast.app.ui.liquid.GlassTones,
+    /** The player's picture, which the drop is glass over. */
+    page: com.glasscast.app.ui.liquid.LiquidBackdrop,
+    bookmarkCount: Int,
+    timerArmed: Boolean,
+    onTab: (PanelTab) -> Unit
+) {
+    val shape = remember { RailShape() }
+    val path = remember { androidx.compose.ui.graphics.Path() }
+    fun androidx.compose.ui.graphics.drawscope.DrawScope.traced(): Boolean {
+        if (drop.there.value <= 0.01f) return false
+        shape.pose(drop, wide = 44f, high = 36f, grown = 6f) { railSpot(it, drop.count, size.width / density, PanelEdge.value, PanelSlot.value) }
+        shape.trace(path, size.height / 2f, density)
+        return true
+    }
+    @Composable
+    fun Symbols(asButtons: Boolean) {
+        PanelTabs.forEach { tab ->
+            RailButton(drop, tab, tones, if (asButtons) ({ onTab(tab) }) else null, lit = tab == PanelTab.TIMER && timerArmed) {
+                // The second time round it's only paint.
+                fun said(name: String) = name.takeIf { asButtons }
+                when (tab) {
+                    PanelTab.UP_NEXT -> Icon(OwnGlyphs.UpNext, said(tr("Up Next")), Modifier.size(22.dp), tint = Ink)
+                    PanelTab.INFO -> TranscriptGlyph(tint = Ink, size = 23.dp, contentDescription = said(tr("Transcript")))
+                    PanelTab.BOOKMARKS -> Icon(
+                        if (bookmarkCount > 0) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                        said(tr("Bookmarks")), Modifier.size(23.dp), tint = Ink
+                    )
+                    PanelTab.SPEED -> Icon(OwnGlyphs.Pulse, said(tr("Speed & sound")), Modifier.size(21.5.dp), tint = Ink)
+                    PanelTab.TIMER -> Icon(Icons.Filled.Bedtime, said(tr("Sleep timer")), Modifier.size(20.dp), tint = Ink)
+                }
+            }
+        }
+    }
+    Box(
+        Modifier
+            .matchParentSize()
+            .meltGlass(page, tones.dark, blur = com.glasscast.app.ui.liquid.GlassFinish.buttonBlur, shadow = false) {
+                if (!it.traced()) return@meltGlass
+                calm = 2f
+                finish = 1f
+                shape.glass(this, 0f, it.size.height / 2f / it.density, tones.filled(), com.glasscast.app.ui.liquid.GlassFinish.Filled, tones.onPrimary)
+            }
+    )
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .drawWithContent {
+                if (!traced()) drawContent()
+                else clipPath(path, androidx.compose.ui.graphics.ClipOp.Difference) { this@drawWithContent.drawContent() }
+            }
+            .padding(PanelEdge),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) { Symbols(asButtons = true) }
+    Row(
+        Modifier
+            .matchParentSize()
+            .drawWithContent { if (traced()) clipPath(path) { this@drawWithContent.drawContent() } }
+            .padding(PanelEdge)
+            .clearAndSetSemantics { },
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        androidx.compose.runtime.CompositionLocalProvider(LocalPanelInk provides tones.onPrimary) { Symbols(asButtons = false) }
+    }
+}
+
+/** One of the five: its symbol, bigger while the drop is held over it. */
+@Composable
+private fun RailButton(
+    drop: RailDrop,
+    tab: PanelTab,
+    glass: com.glasscast.app.ui.liquid.GlassTones,
+    onClick: (() -> Unit)?,
+    /** It has a mark of its own, whatever's open: the timer, while one's running. */
+    lit: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    // Material Glass: a drop of clear glass under the open tab, which also
-    // comes up under a finger and swells a little while it's held, as the
-    // switches' knobs do.
-    if (glass != null) {
-        val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-        val pressed by interaction.collectIsPressedAsState()
-        FeltTaps(interaction)
-        val lit by androidx.compose.animation.core.animateFloatAsState(
-            targetValue = if (active || pressed) 1f else 0f,
-            animationSpec = androidx.compose.animation.core.tween(if (pressed) 110 else 260),
-            label = "panelDrop"
-        )
-        val swell by androidx.compose.animation.core.animateFloatAsState(
-            targetValue = if (pressed) 1.1f else 1f,
-            animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.62f, stiffness = 700f),
-            label = "panelDropSwell"
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    if (onClick != null) FeltTaps(interaction)
+    val i = tab.ordinal
+    Box(
+        Modifier
+            .size(width = PanelSlot, height = 40.dp)
+            .then(if (onClick != null) Modifier.clickable(interactionSource = interaction, indication = null, onClick = onClick) else Modifier),
+        contentAlignment = Alignment.Center
+    ) {
+        if (lit && onClick != null) Box(
+            Modifier
+                .size(width = 44.dp, height = 36.dp)
+                .tonePiece(glass.filled(), 18.dp)
         )
         Box(
-            Modifier
-                .size(width = 46.dp, height = 40.dp)
-                .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+            Modifier.graphicsLayer {
+                val k = 1f + 0.24f * drop.under(i) * drop.lift.value
+                scaleX = k
+                scaleY = k
+            },
             contentAlignment = Alignment.Center
         ) {
-            if (lit > 0.01f) {
-                Box(
-                    Modifier
-                        .size(width = 44.dp, height = 36.dp)
-                        .graphicsLayer {
-                            alpha = lit
-                            val k = (0.84f + 0.16f * lit) * swell
-                            scaleX = k
-                            scaleY = k
-                        }
-                        .tonePiece(if (active) glass.filled() else glass.clear(), 18.dp)
-                )
-            }
-            // On the filled drop, the ink that reads on it.
-            androidx.compose.runtime.CompositionLocalProvider(LocalPanelInk provides if (active) glass.onPrimary else Ink) { content() }
+            if (lit) androidx.compose.runtime.CompositionLocalProvider(LocalPanelInk provides glass.onPrimary) { content() } else content()
         }
-        return
+    }
+}
+
+@Composable
+private fun PanelTabButton(
+    drop: RailDrop,
+    tab: PanelTab,
+    onClick: () -> Unit,
+    /** It has a mark of its own, whatever's open: the timer, while one's running. */
+    lit: Boolean = false,
+    content: @Composable () -> Unit
+) {
+    val i = tab.ordinal
+    val lifted = Modifier.graphicsLayer {
+        val k = 1f + 0.16f * drop.under(i) * drop.lift.value
+        scaleX = k
+        scaleY = k
     }
     // Sea Glass: no rectangle of ripple on a pebble. The button gives a
     // little under the finger, and the open tab is a small, clearer pebble
@@ -715,13 +771,7 @@ private fun PanelTabButton(
             animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 700f),
             label = "panelTabPress"
         )
-        val lit = remember(tint, tokens.dark) {
-            com.glasscast.app.ui.seaglass.Pigment(
-                body = androidx.compose.ui.graphics.lerp(tint.edge, Color.White, if (tokens.dark) 0.1f else 0.45f),
-                edge = Color.White,
-                ink = tint.ink
-            )
-        }
+        val pebble = railPebble(tint, tokens.dark)
         Box(
             Modifier
                 .size(width = 46.dp, height = 40.dp)
@@ -732,12 +782,13 @@ private fun PanelTabButton(
                 .clickable(interactionSource = interaction, indication = null, onClick = onClick),
             contentAlignment = Alignment.Center
         ) {
-            if (active) {
+            if (lit) {
                 Box(
                     Modifier
                         .size(width = 42.dp, height = 34.dp)
+                        .graphicsLayer { alpha = 1f - drop.under(i) }
                         .seaGlass(
-                            pigment = lit,
+                            pigment = pebble,
                             recipe = com.glasscast.app.ui.seaglass.GlassRecipe.Pebble,
                             seed = 23,
                             dark = tokens.dark,
@@ -745,20 +796,55 @@ private fun PanelTabButton(
                         )
                 )
             }
-            content()
+            Box(lifted) { content() }
         }
         return
     }
     // Original: the pill's own curve, a step in from it. Squarer corners ran
-    // into the pill's round end at the first button and the last.
+    // into the pill's round end at the first button and the last. The drop is
+    // what answers a press here. (There was a ripple as well: slide away, and
+    // it was a second circle, staying behind.)
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    FeltTaps(interaction)
     Box(
         Modifier
             .size(width = 46.dp, height = 40.dp)
             .clip(RoundedCornerShape(percent = 50))
-            .background(if (active) Ink.copy(alpha = 0.18f) else Color.Transparent)
-            .clickable(onClick = onClick),
+            .background(if (lit) Ink.copy(alpha = 0.18f) else Color.Transparent)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center
-    ) { content() }
+    ) { Box(lifted) { content() } }
+}
+
+/** Sea Glass's pebble for the one that's open: clearer than the capsule it's in. */
+@Composable
+private fun railPebble(tint: com.glasscast.app.ui.seaglass.Pigment, dark: Boolean) = remember(tint, dark) {
+    com.glasscast.app.ui.seaglass.Pigment(
+        body = androidx.compose.ui.graphics.lerp(tint.edge, Color.White, if (dark) 0.1f else 0.45f),
+        edge = Color.White,
+        ink = tint.ink
+    )
+}
+
+/** The drop in the other two looks: a pebble in Sea Glass, which moves as one, and in Original a flat one that melts along. */
+@Composable
+private fun railMark(drop: RailDrop, glass: com.glasscast.app.ui.seaglass.Pigment?, ink: Color): Modifier {
+    val shape = remember { RailShape() }
+    val path = remember { androidx.compose.ui.graphics.Path() }
+    val tokens = com.glasscast.app.ui.seaglass.LocalSea.current
+    val pebble = if (tokens != null && glass != null) railPebble(glass, tokens.dark) else null
+    val painter = remember { com.glasscast.app.ui.seaglass.GlassPainter(com.glasscast.app.ui.seaglass.GlassRecipe.Pebble, seed = 23) }
+    return Modifier.drawBehind {
+        if (drop.there.value <= 0.01f) return@drawBehind
+        shape.pose(drop, wide = 42f, high = 34f, grown = 4f) { railSpot(it, drop.count, size.width / density, PanelEdge.value, PanelSlot.value) }
+        val y = size.height / 2f
+        if (pebble != null) {
+            translate((shape.x - shape.hx) * density, y - shape.hy * density) { painter.draw(this, shape.hx * 2f * density, shape.hy * 2f * density, pebble) }
+        } else {
+            shape.trace(path, y, density)
+            drawPath(path, ink.copy(alpha = 0.18f + 0.10f * drop.lift.value.coerceIn(0f, 1f)))
+        }
+    }
 }
 
 /**
@@ -863,14 +949,13 @@ private object LineHead : NextRow { override val key: String = "then-head" }
  * was the one moving).
  *
  * Swipe a row left to take it out, queued or not: out of keep playing's
- * line, it stays out (the show goes on without it). The tile that shows
- * under a swipe is the show page's, in red. Swipe it right to download it
+ * line, it stays out (the show goes on without it). Swipe it right to download it
  * (2.6): the stream-ahead cache only holds the start of the next episode,
  * and a listener asked for whole ones to take offline. Once it's
  * downloading or downloaded, the row's badge says so and the right swipe
  * rests.
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PanelQueue(
     upNext: List<Episode>,
@@ -950,8 +1035,8 @@ fun PanelQueue(
         scaleY = s
     }
 
-    // The tiles: the panel's ink, faint, made solid against the panel so
-    // the tile under a swipe doesn't show through (on glass, faint glass).
+    // The tiles: the panel's ink, faint, made solid against the panel (on
+    // glass, faint glass).
     val solid = surface.alpha >= 0.99f
     // Material Glass: a step lighter than the panel by day and by night, in
     // the cover's accent. Faint ink over the panel's own glass all but
@@ -1177,7 +1262,7 @@ fun PanelQueue(
                         episode = episode,
                         feed = feedFor(episode),
                         tile = quietTile,
-                        shape = tileShape(index, heard.size + (if (playing != null) 1 else 0), false),
+                        corners = tileCorners(index, heard.size + (if (playing != null) 1 else 0), false),
                         quiet = true,
                         showShow = true,
                         download = downloads[episode.guid]
@@ -1190,7 +1275,7 @@ fun PanelQueue(
                         episode = playing,
                         feed = feedFor(playing),
                         tile = playingTile,
-                        shape = tileShape(heard.size, heard.size + 1, false),
+                        corners = tileCorners(heard.size, heard.size + 1, false),
                         quiet = false,
                         showShow = true,
                         download = downloads[playing.guid],
@@ -1254,7 +1339,7 @@ fun PanelQueue(
                         val inQueue = index < headAt
                         val held = lifted == row.key
                         val landingHere = dropped == row.key
-                        val shape = if (inQueue) tileShape(index, headAt, held) else tileShape(index - headAt - 1, rows.size - headAt - 1, held)
+                        val corners = if (inQueue) tileCorners(index, headAt, held) else tileCorners(index - headAt - 1, rows.size - headAt - 1, held)
                         val handle = Modifier.pointerInput(row.key) {
                             detectDragGestures(
                                 onDragStart = {
@@ -1306,7 +1391,7 @@ fun PanelQueue(
                                     inQueue -> tile
                                     else -> quietTile
                                 },
-                                shape = shape,
+                                corners = corners,
                                 quiet = !inQueue,
                                 handle = handle,
                                 download = download
@@ -1327,13 +1412,11 @@ fun PanelQueue(
  * group's top and foot, close between; held, round all the way, lifted off
  * the rest.
  */
-private fun tileShape(index: Int, count: Int, held: Boolean): RoundedCornerShape {
+private fun tileCorners(index: Int, count: Int, held: Boolean): Pair<Dp, Dp> {
     val outer = 22.dp
     val inner = 6.dp
-    if (held || count <= 1) return RoundedCornerShape(outer)
-    val top = if (index == 0) outer else inner
-    val bottom = if (index == count - 1) outer else inner
-    return RoundedCornerShape(topStart = top, topEnd = top, bottomEnd = bottom, bottomStart = bottom)
+    if (held || count <= 1) return outer to outer
+    return (if (index == 0) outer else inner) to (if (index == count - 1) outer else inner)
 }
 
 /**
@@ -1343,18 +1426,14 @@ private fun tileShape(index: Int, count: Int, held: Boolean): RoundedCornerShape
  * panel's own glass.
  */
 @Composable
-private fun queueColor(art: String, strength: Float): Modifier {
-    if (com.glasscast.app.ui.liquid.LocalLiquid.current != null) return Modifier
+private fun queueLook(tile: Color, corners: Pair<Dp, Dp>, art: String, strength: Float): RowLook {
+    val plain = RowLook(tile, corners.first, corners.second)
+    if (com.glasscast.app.ui.liquid.LocalLiquid.current != null) return plain
     val (own, _) = rememberArtworkColors(art)
     val sea = com.glasscast.app.ui.seaglass.LocalSea.current
-        ?: return Modifier.background(own.chromeSurface.copy(alpha = 0.72f * strength))
+        ?: return plain.copy(coat = own.chromeSurface.copy(alpha = 0.72f * strength))
     val glass = com.glasscast.app.ui.seaglass.rememberPigment(own.meshAccent, sea.dark).body
-    return Modifier.background(
-        androidx.compose.ui.graphics.Brush.horizontalGradient(
-            0f to glass.copy(alpha = (if (sea.dark) 0.40f else 0.62f) * strength),
-            0.62f to glass.copy(alpha = 0f)
-        )
-    )
+    return plain.copy(wash = glass.copy(alpha = (if (sea.dark) 0.40f else 0.62f) * strength), washTo = 0.62f)
 }
 
 /**
@@ -1368,7 +1447,7 @@ private fun QueueRow(
     episode: Episode,
     feed: Feed?,
     tile: Color,
-    shape: androidx.compose.ui.graphics.Shape,
+    corners: Pair<Dp, Dp>,
     quiet: Boolean,
     /** The handle's drag, or null for no handle. */
     handle: Modifier? = null,
@@ -1382,16 +1461,14 @@ private fun QueueRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(tile)
-            .then(queueColor(episode.imageUrl.ifBlank { feed?.imageUrl.orEmpty() }, if (quiet) 0.62f else 1f))
+            .rowLook(queueLook(tile, corners, episode.art(feed), if (quiet) 0.62f else 1f))
             .clickable(onClick = onClick)
             .padding(start = 9.dp, end = if (handle != null || trailing != null) 2.dp else 16.dp, top = 9.dp, bottom = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(Modifier.graphicsLayer { alpha = if (quiet) 0.78f else 1f }) {
             Artwork(
-                url = episode.imageUrl.ifBlank { feed?.imageUrl.orEmpty() },
+                url = episode.art(feed),
                 sizeDp = 48.dp,
                 corner = 9.dp
             )
@@ -1532,35 +1609,11 @@ fun PanelBookmarks(
                 .imePadding()
         ) {
             items(bookmarks, key = { it.id }) { bookmark ->
-                val latestRemove by rememberUpdatedState { onRemove(bookmark.id) }
-                val state = rememberSwipeToDismissBoxState(
-                    confirmValueChange = { value ->
-                        if (value == SwipeToDismissBoxValue.EndToStart) {
-                            latestRemove()
-                            true
-                        } else {
-                            false
-                        }
-                    },
-                    positionalThreshold = { it * 0.35f }
-                )
-                SwipeToDismissBox(
-                    state = state,
-                    enableDismissFromStartToEnd = false,
-                    modifier = Modifier.animateItem(),
-                    backgroundContent = {
-                        if (state.dismissDirection == SwipeToDismissBoxValue.EndToStart) {
-                            Box(
-                                Modifier
-                                    .fillMaxSize()
-                                    .background(Color(0xFFB3261E).copy(alpha = 0.55f))
-                                    .padding(end = 28.dp),
-                                contentAlignment = Alignment.CenterEnd
-                            ) {
-                                Icon(Icons.Filled.DeleteOutline, tr("Remove"), tint = Ink)
-                            }
-                        }
-                    }
+                SwipeToDelete(
+                    onDelete = { onRemove(bookmark.id) },
+                    description = tr("Remove"),
+                    enabled = editing != bookmark.id,
+                    modifier = Modifier.animateItem()
                 ) {
                     BookmarkRow(
                         bookmark = bookmark,
@@ -1596,7 +1649,7 @@ private fun BookmarkRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .background(surface)
+            .rowLook(RowLook(surface, 0.dp))
             .clickable(enabled = !editing, onClick = onClick)
             .padding(horizontal = 22.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically

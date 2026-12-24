@@ -1,5 +1,6 @@
 package com.glasscast.app.ui
 
+import com.glasscast.app.data.art
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -141,7 +142,7 @@ internal fun LittlePhone(
     val black by settings.amoledBlack.collectAsStateWithLifecycle()
     val playing by app.player.currentEpisode.collectAsStateWithLifecycle()
     val playingFeed by app.player.currentFeed.collectAsStateWithLifecycle()
-    val art = playing?.imageUrl?.ifBlank { playingFeed?.imageUrl.orEmpty() }.orEmpty()
+    val art = playing?.art(playingFeed).orEmpty()
     // As GlassCastActivity settles it: the sky's color, the cover's, or the one picked.
     val cover = rememberArtworkColors(art, dark, AccentPurple).first
     val accent = wish?.sky?.takeIf { weatherColoring }?.let { Color(it.tint) }
@@ -298,7 +299,7 @@ private fun LittleBars(library: LittleLibrary, modifier: Modifier) {
     val episode = library.episode
     val title = episode?.title ?: made.episode
     val show = if (episode != null) library.feed?.title.orEmpty() else made.name
-    val art = episode?.imageUrl?.ifBlank { library.feed?.imageUrl.orEmpty() }.orEmpty()
+    val art = episode?.art(library.feed).orEmpty()
     if (glass != null) {
         LiquidChrome(
             tabs = tabs,

@@ -43,12 +43,12 @@ private val Sans = FontFamily(
     Font(R.font.google_sans_700, FontWeight.Bold)
 )
 
-/** The display cut for the heavier weights; lighter ones use the text cut. */
+/** The display cut for the heavier weights, a tenth lighter than they say: at a title's size bold was a shout. Lighter ones use the text cut. */
 private val SansDisplay = FontFamily(
     Font(R.font.google_sans_400, FontWeight.Normal),
     Font(R.font.google_sans_500, FontWeight.Medium),
-    Font(R.font.google_sans_display_600, FontWeight.SemiBold),
-    Font(R.font.google_sans_display_700, FontWeight.Bold)
+    Font(R.font.google_sans_display_540, FontWeight.SemiBold),
+    Font(R.font.google_sans_display_630, FontWeight.Bold)
 )
 
 /** Figtree (OFL; see FIGTREE-OFL.txt): Sea Glass's text face, under its Newsreader titles. */
@@ -98,7 +98,28 @@ private val TunedType = Typography(
  * to keep Material's font too — the system sans — so anything set in, say,
  * titleLarge or bodyLarge (the show info sheet) came out in the wrong face.
  */
-val GlassType: Typography = TunedType.inFamily(Sans, SansDisplay)
+val GlassType: Typography = TunedType.inFamily(Sans, SansDisplay).untracked()
+
+/**
+ * No tracking on names and titles. Any at all, and Android sets a word without
+ * its ligatures, and Google Sans has one that everybody knows it by: the
+ * joined tt of "Settings".
+ */
+private fun Typography.untracked(): Typography = copy(
+    displayLarge = displayLarge.copy(letterSpacing = 0.sp),
+    displayMedium = displayMedium.copy(letterSpacing = 0.sp),
+    displaySmall = displaySmall.copy(letterSpacing = 0.sp),
+    headlineLarge = headlineLarge.copy(letterSpacing = 0.sp),
+    headlineMedium = headlineMedium.copy(letterSpacing = 0.sp),
+    headlineSmall = headlineSmall.copy(letterSpacing = 0.sp),
+    titleLarge = titleLarge.copy(letterSpacing = 0.sp),
+    titleMedium = titleMedium.copy(letterSpacing = 0.sp),
+    titleSmall = titleSmall.copy(letterSpacing = 0.sp),
+    bodyLarge = bodyLarge.copy(letterSpacing = 0.sp),
+    bodyMedium = bodyMedium.copy(letterSpacing = 0.sp),
+    bodySmall = bodySmall.copy(letterSpacing = 0.sp),
+    labelLarge = labelLarge.copy(letterSpacing = 0.sp)
+)
 
 /** This typography with [text] on all fifteen styles, [display] on the display and headline ones. */
 private fun Typography.inFamily(text: FontFamily, display: FontFamily = text): Typography = Typography(
@@ -200,26 +221,44 @@ val SeaType: Typography by lazy { TunedType.inFamily(Figtree).let { t ->
 } }
 
 /**
- * Google Sans itself, for Material Glass. It joined Google Fonts under the
- * SIL Open Font License at the end of 2025 (see GOOGLE-SANS-OFL.txt), after
- * the Flex above: narrower and rounder, and what Google's own Material apps
- * are set in. Static cuts, subset as Flex is.
+ * Google Sans Flex with its ends rounded, for Material Glass (2.7.5): the same
+ * font as Original's, turned the other way. It has a dial for how round the
+ * ends of its letters are, and here that's all the way up, so they end the way
+ * the look's drops do. Original's are cut off square, and bold.
+ *
+ * Two sets, as Google has it in its own newest apps. The large words are
+ * light, since their size says enough. The small ones are a little narrow, and
+ * what matters among them is a step heavier and not three.
+ *
+ * (It was plain Google Sans, in Original's weights, and side by side nobody
+ * could tell the two looks' type apart.)
  */
-private val GoogleSans = FontFamily(
-    Font(R.font.google_sans_text_400, FontWeight.Normal),
-    Font(R.font.google_sans_text_500, FontWeight.Medium),
-    Font(R.font.google_sans_text_600, FontWeight.SemiBold),
-    Font(R.font.google_sans_text_700, FontWeight.Bold)
+private val Round = FontFamily(
+    Font(R.font.google_sans_round_485, FontWeight.Normal),
+    Font(R.font.google_sans_round_580, FontWeight.Medium),
+    Font(R.font.google_sans_round_580, FontWeight.SemiBold),
+    Font(R.font.google_sans_round_580, FontWeight.Bold)
 )
 
-/** The tuned type in Google Sans, its headlines a step heavier. */
-val MaterialGlassType: Typography = TunedType.inFamily(GoogleSans).let { t ->
+private val Soft = FontFamily(
+    Font(R.font.google_sans_soft_400, FontWeight.Normal),
+    Font(R.font.google_sans_soft_480, FontWeight.Medium),
+    Font(R.font.google_sans_soft_540, FontWeight.SemiBold),
+    Font(R.font.google_sans_soft_600, FontWeight.Bold)
+)
+
+/** The tuned type in the rounded cuts: a page's name light, and what stands over a list or a cover a step heavier. */
+val MaterialGlassType: Typography = TunedType.inFamily(Soft, Round).untracked().let { t ->
     t.copy(
-        displaySmall = t.displaySmall.copy(fontWeight = FontWeight.Bold),
-        headlineMedium = t.headlineMedium.copy(fontWeight = FontWeight.Bold),
+        displayLarge = t.displayLarge.copy(fontWeight = FontWeight.Normal),
+        displayMedium = t.displayMedium.copy(fontWeight = FontWeight.Normal),
+        displaySmall = t.displaySmall.copy(fontWeight = FontWeight.Normal),
+        headlineLarge = t.headlineLarge.copy(fontWeight = FontWeight.Medium),
+        headlineMedium = t.headlineMedium.copy(fontWeight = FontWeight.Medium),
+        headlineSmall = t.headlineSmall.copy(fontWeight = FontWeight.Medium),
         labelMedium = t.labelMedium.copy(letterSpacing = 0.02.em, fontWeight = FontWeight.SemiBold)
     )
 }
 
 /** Material Glass's face, for a label that names it in another look. */
-val GlassSans: FontFamily get() = GoogleSans
+val GlassSans: FontFamily get() = Soft

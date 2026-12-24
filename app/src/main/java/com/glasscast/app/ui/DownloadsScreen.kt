@@ -1,5 +1,6 @@
 package com.glasscast.app.ui
 
+import com.glasscast.app.data.art
 import androidx.compose.foundation.lazy.rememberLazyListState
 import dev.chrisbanes.haze.hazeSource
 import androidx.compose.foundation.background
@@ -117,7 +118,7 @@ fun DownloadsScreen(
         val firstEpisode = first?.let { episodesByGuid[it.guid] }
         val firstFeed = first?.let { feedsByUrl[it.feedUrl] }
         ConfirmSheet(
-            artUrl = firstEpisode?.imageUrl?.ifBlank { null } ?: firstFeed?.imageUrl.orEmpty(),
+            artUrl = firstEpisode?.art(firstFeed) ?: firstFeed?.art.orEmpty(),
             title = if (chosen.size == 1) first?.title.orEmpty() else tr("{0} downloads", chosen.size),
             subtitle = if (chosen.size == 1) firstFeed?.title else null,
             meta = formatBytes(chosen.sumOf { it.bytes }),
@@ -338,9 +339,9 @@ private fun DownloadRow(
     last: Boolean = false
 ) {
     // A light wash of the show's own color, so shows tell apart at a glance.
-    val (showColors, _) = rememberArtworkColors(feed?.imageUrl.orEmpty().ifBlank { episode?.imageUrl.orEmpty() })
+    val (showColors, _) = rememberArtworkColors(feed?.art.orEmpty().ifBlank { episode?.imageUrl.orEmpty() })
     val wash by androidx.compose.animation.animateColorAsState(rowColor(showColors), androidx.compose.animation.core.tween(400), label = "rowWash")
-    val art = episode?.imageUrl?.ifBlank { null } ?: feed?.imageUrl.orEmpty()
+    val art = episode?.art(feed) ?: feed?.art.orEmpty()
     // The episode's menu, from its ⋯ or by holding the row (2.4), the row
     // swelling and lifting as it opens (holdForMenu).
     val hasMenu = entry.state == DownloadState.DONE && !selecting && episode != null && episodeMenuAvailable()

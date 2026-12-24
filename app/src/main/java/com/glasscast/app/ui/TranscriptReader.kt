@@ -372,7 +372,7 @@ private fun rememberReaderStyle(scale: Float = 1f): TextStyle {
             fontWeight = FontWeight.Bold,
             fontSize = 25.sp * scale,
             lineHeight = 31.sp * scale,
-            letterSpacing = (-0.3 / 25).em,
+            letterSpacing = 0.em,
             // Balanced breaks, so a sentence wraps into even lines instead of
             // leaving a word stranded underneath.
             lineBreak = LineBreak.Heading

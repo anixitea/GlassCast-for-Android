@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -49,6 +48,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -542,17 +544,43 @@ internal fun ShowsPicture() {
 
 // ------------------------------------------------------------------ swipe
 
-/** Three episodes, the middle one swiped left to download it, and then right, and it's played. */
+/** Three episodes, the middle one swiped left to download it, and then right, and it's played: a real row, pulled by the clock. */
 @Composable
 internal fun SwipePicture() {
     val t by rememberLoop(8_000)
     val shows = tourShows()
-    val accent = MaterialTheme.colorScheme.primary
-    val here by remember { derivedStateOf { t in 0.22f..0.965f } }
-    fun x() = if (t < 0.45f) part(t, 0.24f, 0.31f) - part(t, 0.07f, 0.18f) else part(t, 0.53f, 0.64f) - part(t, 0.70f, 0.77f)
+    val accent = LocalLiquid.current?.tones?.primary ?: MaterialTheme.colorScheme.primary
+    val here by remember { derivedStateOf { t in 0.25f..0.965f } }
+    val pull = remember { RowPull() }
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current.density
+    val keep = SwipeAction(LiquidIcons.Downloads, tr("Download"), accent) { }
+    val mark = SwipeAction(Icons.Filled.Done, tr("Mark as played"), accent) { }
+    LaunchedEffect(pull, keep.color) {
+        var last = 0f
+        var held = false
+        snapshotFlow { t }.collect { now ->
+            // How far the finger is, in pulls that count: a little past one, held there, and let go.
+            val want = 1.14f * (if (now in 0.07f..0.245f) -part(now, 0.07f, 0.19f) else if (now in 0.53f..0.705f) part(now, 0.53f, 0.65f) else 0f)
+            if (want != 0f) {
+                if (!held) {
+                    held = true
+                    last = 0f
+                    pull.grab()
+                }
+                val at = want * pull.reach(density)
+                pull.drag(at - last, scope, density, right = true, left = true, haptics = null)
+                last = at
+            } else if (held) {
+                held = false
+                pull.done = if (now < 0.5f) keep else mark
+                pull.release(scope)
+            }
+        }
+    }
     fun touch() = maxOf(
-        part(t, 0.035f, 0.06f) * (1f - part(t, 0.215f, 0.24f)),
-        part(t, 0.49f, 0.515f) * (1f - part(t, 0.675f, 0.70f))
+        part(t, 0.035f, 0.06f) * (1f - part(t, 0.225f, 0.25f)),
+        part(t, 0.49f, 0.515f) * (1f - part(t, 0.685f, 0.71f))
     )
     Fit(344.dp, 324.dp) {
         Column(
@@ -561,44 +589,19 @@ internal fun SwipePicture() {
         ) {
             TourRow(shows[3], first = true, last = false)
             Box {
-                Row(Modifier.matchParentSize()) {
-                    SwipeTile(Icons.Filled.Done, accent) { x().coerceIn(0f, 1f) }
-                    Spacer(Modifier.weight(1f))
-                    SwipeTile(LiquidIcons.Downloads, accent) { (-x()).coerceIn(0f, 1f) }
+                MeltSwipe(right = mark, left = keep, enabled = false, pull = pull) {
+                    TourRow(
+                        shows[1],
+                        first = false,
+                        last = false,
+                        played = { part(t, 0.72f, 0.78f) - part(t, 0.955f, 0.995f) },
+                        badge = { if (here) ComingDown(accent) { part(t, 0.25f, 0.46f) } }
+                    )
                 }
-                TourRow(
-                    shows[1],
-                    first = false,
-                    last = false,
-                    modifier = Modifier.graphicsLayer { translationX = 96.dp.toPx() * x() },
-                    played = { part(t, 0.70f, 0.75f) - part(t, 0.955f, 0.995f) },
-                    badge = { if (here) ComingDown(accent) { part(t, 0.24f, 0.45f) } }
-                )
-                TourFinger(::touch) { Offset(208.dp.toPx() + (if (t < 0.45f) 44.dp else (-44).dp).toPx() + 96.dp.toPx() * x(), 50.dp.toPx()) }
+                TourFinger(::touch) { Offset(172.dp.toPx() + (if (t < 0.45f) 66.dp else (-66).dp).toPx() + pull.at, 50.dp.toPx()) }
             }
             TourRow(shows[2], first = false, last = true)
         }
-    }
-}
-
-/** What a swipe uncovers (EpisodeSwipes). */
-@Composable
-private fun SwipeTile(icon: ImageVector, accent: Color, shown: () -> Float) {
-    Box(
-        Modifier
-            .width(84.dp)
-            .fillMaxHeight()
-            .graphicsLayer {
-                val k = shown()
-                scaleX = 0.55f + 0.45f * k
-                scaleY = 0.55f + 0.45f * k
-                alpha = (k * 2.5f).coerceAtMost(1f)
-            }
-            .clip(RoundedCornerShape(22.dp))
-            .background(accent.copy(alpha = 0.30f)),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(26.dp))
     }
 }
 

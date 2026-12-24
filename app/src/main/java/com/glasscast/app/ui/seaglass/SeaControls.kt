@@ -1,6 +1,7 @@
 package com.glasscast.app.ui.seaglass
 
 
+import com.glasscast.app.ui.rowLook
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -165,39 +166,24 @@ fun Modifier.chromePill(
 /**
  * A list row's card: [wash] filled in the Original look; in Sea Glass, a
  * paper card with a hairline, the wash (the show's glass color) coming in
- * from the cover's side and fading across. Opaque either way, so a swipe's
- * reveal behind it stays hidden.
+ * from the cover's side and fading across.
  */
 @Composable
 fun Modifier.rowCard(wash: Color, corner: androidx.compose.ui.unit.Dp = 20.dp): Modifier {
     val tokens = LocalSea.current
-    val shape = androidx.compose.foundation.shape.RoundedCornerShape(corner)
     val liquid = com.glasscast.app.ui.liquid.LocalLiquid.current
-    if (liquid != null) {
+    val look = if (liquid != null) {
         // Material Glass: a flat card with a breath of the show's color.
-        // Opaque, so the swipe's reveal stays hidden behind it.
-        val body = androidx.compose.ui.graphics.lerp(liquid.card, wash.copy(alpha = 1f), if (liquid.dark) 0.16f else 0.10f)
-        return this
-            .clip(shape)
-            .background(body)
-    }
-    return if (tokens != null) {
+        com.glasscast.app.ui.RowLook(androidx.compose.ui.graphics.lerp(liquid.card, wash.copy(alpha = 1f), if (liquid.dark) 0.16f else 0.10f), corner)
+    } else if (tokens != null) {
         val glassWash = remember(wash, tokens.dark) { seaPigment(wash, tokens.dark).body }
-        this
-            .clip(shape)
-            .background(tokens.card)
-            .background(
-                androidx.compose.ui.graphics.Brush.horizontalGradient(
-                    0f to glassWash.copy(alpha = if (tokens.dark) 0.38f else 0.55f),
-                    0.55f to glassWash.copy(alpha = 0f)
-                )
-            )
-            .border(0.75.dp, tokens.hairline, shape)
-    } else {
-        this
-            .clip(shape)
-            .background(wash)
-    }
+        com.glasscast.app.ui.RowLook(
+            fill = tokens.card, top = corner,
+            wash = glassWash.copy(alpha = if (tokens.dark) 0.38f else 0.55f), washTo = 0.55f,
+            hairline = tokens.hairline
+        )
+    } else com.glasscast.app.ui.RowLook(wash, corner)
+    return rowLook(look)
 }
 
 /**

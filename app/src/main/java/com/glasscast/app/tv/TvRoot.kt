@@ -1,5 +1,6 @@
 package com.glasscast.app.tv
 
+import com.glasscast.app.data.art
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.focusTarget
@@ -179,7 +180,7 @@ fun TvRoot(
         adLifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
             com.glasscast.app.player.AdSkipper.skipped.collect { skip ->
                 val ep = feedStore.episodeByGuid(skip.guid)
-                val art = ep?.let { it.imageUrl.ifBlank { feedStore.feedFor(it)?.imageUrl.orEmpty() } }.orEmpty()
+                val art = ep?.let { it.art(feedStore.feedFor(it)) }.orEmpty()
                 toast.show(
                     when (skip.kind) {
                         com.glasscast.app.player.AdSkipper.Kind.AD -> tr("Ad skipped")
@@ -204,7 +205,7 @@ fun TvRoot(
     // A Library folder (2.1), made on the phone and synced here.
     var selectedFolder by remember { mutableStateOf<String?>(null) }
     var playerOpen by remember { mutableStateOf(false) }
-    var railFocused by remember { mutableStateOf(false) }
+    val rail = remember { TvRailState() }
 
     val scope = rememberCoroutineScope()
     val contentFocus = remember { FocusRequester() }
@@ -224,7 +225,7 @@ fun TvRoot(
     var picked by remember { mutableIntStateOf(0) }
     /** What an arrow up or down finds in the rail from the page, or the other way: nothing. Focus nobody had goes to [between]. */
     fun strayFocus(): FocusRequester =
-        if (railFocused || pageFocused) FocusRequester.Cancel else {
+        if (rail.focused || pageFocused) FocusRequester.Cancel else {
             betweenPages = true
             between
         }
@@ -289,24 +290,21 @@ fun TvRoot(
 
     // The whole shell takes its color from whatever is playing, exactly as the
     // phone's show page does. On a large panel this matters more, not less.
-    val art = nowPlaying?.imageUrl?.ifBlank { nowPlayingFeed?.imageUrl.orEmpty() }.orEmpty()
+    val art = nowPlaying?.art(nowPlayingFeed).orEmpty()
     val cover = rememberTvColors(art)
     // A picture behind the pages, if one's been picked (TvBackground.kt).
-    val wish = rememberTvWish(settings)
+    val glassCast = androidx.compose.ui.platform.LocalContext.current.applicationContext as com.glasscast.app.GlassCastApp
+    val wish = rememberTvWish(glassCast)
+    val sceneryMoves by settings.backgroundMotion.collectAsStateWithLifecycle()
+    val calm = com.glasscast.app.ui.scenery.rememberCalm()
     val weatherColoring by settings.weatherColoring.collectAsStateWithLifecycle()
     val colors = tvColorsOver(cover, wish, weatherColoring)
     val scenery = remember { SceneryState() }
     var screen by remember { mutableStateOf(IntSize.Zero) }
-    KeepStill(scenery, wish, screen)
+    KeepStill(scenery, wish, screen, moving = sceneryMoves && !calm)
     // What a picture that's drawn on the page's own ground has behind it, for the glass over it.
     androidx.compose.runtime.SideEffect { scenery.bare = colors.background }
     val seaTokens = com.glasscast.app.ui.seaglass.LocalSea.current
-
-    val railWidth by animateDpAsState(
-        targetValue = if (railFocused) TvSpacing.railExpanded else TvSpacing.railCollapsed,
-        animationSpec = spring(),
-        label = "railWidth"
-    )
 
     // Updates: a quiet check at launch (at most twice a day); a dot on the
     // Settings stop when one is waiting.
@@ -354,16 +352,6 @@ fun TvRoot(
     // reallocated on every recomposition of the shell, which on TV means every
     // focus move.
     val ground = remember(colors) { artworkGround(colors) }
-    // The rail is the phone tab bar's counterpart: a floating panel in the
-    // cover's hue, a step darker than the page.
-    val railSurface by animateColorAsState(
-        if (seaTokens != null) tvPanelColor(colors) else colors.chromeBar,
-        tween(600),
-        label = "railSurface"
-    )
-    val railAccent by animateColorAsState(colors.chromeButton, tween(600), label = "railAccent")
-    val dim by animateFloatAsState(if (railFocused) 1f else 0f, tween(220), label = "railDim")
-
     val showPage = previewUrl != null || (tab == TvTab.LIBRARY && selectedFeed != null)
 
     // Which screen is up, for a crash report (CrashLog.noteState).
@@ -399,8 +387,7 @@ fun TvRoot(
     // Each is only kept while there's something on it.
     val under = com.glasscast.app.ui.liquid.rememberPageBackdrop(colors.background)
     val shell = com.glasscast.app.ui.liquid.rememberPageBackdrop(colors.background)
-    val bar = com.glasscast.app.ui.liquid.LocalLiquid.current?.flipped
-    val railTones = tvRailTones(railAccent)
+    val scrim = if (com.glasscast.app.ui.liquid.LocalLiquid.current != null) 0.30f else 0.38f
     val behind = scenery.takeIf { wish != null && !showPage }
     Box(
         Modifier
@@ -422,20 +409,20 @@ fun TvRoot(
             }
     ) {
         Box(Modifier.fillMaxSize().liquidBackdrop(if (menuUp) shell else null)) {
-        Box(Modifier.fillMaxSize().liquidBackdrop(if (railFocused) under else null)) {
+        Box(Modifier.fillMaxSize().liquidBackdrop(under, wanted = rail.live)) {
         // The browse pages move too: the now-playing cover's living blur,
         // darkened evenly (see TvCoverBackdrop). A show page draws its own, so
         // this one steps aside for it; nothing playing leaves the still ground.
         // Under the open player, the open rail or a menu every backdrop holds
         // still, and so does the glass over it.
+        TvMoves(rail, otherwise = { !playerOpen && !navigating && !menuUp }) {
         CompositionLocalProvider(
-            LocalTvBackdropMoving provides (!playerOpen && !navigating && !railFocused && !menuUp),
             LocalTvFocusKeeper provides keeper,
             LocalTvKept provides kept,
             LocalTvRail provides railFocus,
             LocalScenery provides behind
         ) {
-        if (behind != null) StillScenery(scenery)
+        if (behind != null) TvMovingScenery(scenery)
         else if (!showPage && art.isNotBlank()) TvCoverBackdrop(url = art, colors = cover, even = true)
         // A show page paints its own backdrop, so it's laid out edge to edge
         // and runs under the rail — otherwise the strip beside the rail stays
@@ -502,7 +489,7 @@ fun TvRoot(
                                 scope.launch {
                                     val reason = feedStore.subscribe(previewUrl ?: p.feed.url)
                                     if (reason == null) {
-                                        toast.show(tr("Added to library"), p.feed.imageUrl)
+                                        toast.show(tr("Added to library"), p.feed.art)
                                         val added = feedStore.feeds.value.lastOrNull()
                                         tab = TvTab.LIBRARY
                                         selectedFeedUrl = added?.url ?: p.feed.url
@@ -632,127 +619,46 @@ fun TvRoot(
             } }
         }
         }
+        }
 
         // The page dims while the rail is open, so the panel reads as on top.
         // Alpha is applied in the layer, so the animation only redraws.
         Box(
             Modifier
                 .fillMaxSize()
-                .graphicsLayer { alpha = dim }
-                .background(Color.Black.copy(alpha = if (bar != null) 0.30f else 0.38f))
+                .graphicsLayer { alpha = rail.open().coerceIn(0f, 1f) }
+                .background(Color.Black.copy(alpha = scrim))
         )
         }
 
         CompositionLocalProvider(LocalScenery provides behind) {
-        Box(
-            Modifier
-                .fillMaxHeight()
-                .width(railWidth)
-        ) {
-            Column(
-                Modifier
-                    .align(Alignment.CenterStart)
-                    .padding(start = 16.dp)
-                    .width(railWidth - 24.dp)
-                    // Material Glass: the phone's bar, stood on end, and light
-                    // where the page is dark as the phone's is. At rest there's
-                    // only the blurred cover behind it, so a clear piece will
-                    // do; open, it's over covers and words, and it's the real
-                    // glass.
-                    .then(
-                        if (bar != null) {
-                            (if (railFocused) Modifier.meltGlass(under, dark = false, blur = 9.dp) { d ->
-                                piece(0f, 0f, d.size.width / d.density, d.size.height / d.density, bar.container, 0.60f, bar.onContainer, corner = 34f)
-                            } else Modifier.pagePiece(if (behind != null) bar.container else bar.container.copy(alpha = 0.60f), 34.dp))
-                                .clip(RoundedCornerShape(34.dp))
-                        } else {
-                            Modifier.clip(RoundedCornerShape(32.dp)).background(railSurface.copy(alpha = 0.96f))
-                        }
-                    )
-                    // Left from the page comes in at the page that's up, wherever
-                    // the remote was. Focus that Android hands over because what
-                    // had it is gone doesn't come in at all (see between).
-                    .focusProperties {
-                        enter = { way ->
-                            when (way) {
-                                FocusDirection.Left -> railFocus
-                                FocusDirection.Up, FocusDirection.Down -> strayFocus()
-                                else -> FocusRequester.Default
-                            }
-                        }
+            TvRail(
+                rail = rail,
+                tab = tab,
+                colors = colors,
+                episode = nowPlaying,
+                feed = nowPlayingFeed,
+                isPlaying = isPlaying,
+                progress = { if (durationMs > 0) positionState.value.toFloat() / durationMs else 0f },
+                updateWaiting = updateWaiting != null,
+                under = under,
+                stop = railFocus,
+                onStray = { strayFocus() },
+                // Back to what it was on, or the page's first.
+                onLeave = { if (!keeper.back()) runCatching { contentFocus.requestFocus() } },
+                onPlaying = { playerOpen = true },
+                onPick = { entry ->
+                    // Picked here, a page starts from its top; Back opens it as it was left.
+                    entry.keptAs?.let(kept::startOver)
+                    picked++
+                    if (tab == entry && entry == TvTab.LIBRARY) {
+                        selectedFeedUrl = null
+                        selectedFolder = null
                     }
-                    .focusGroup()
-                    .onFocusChanged { railFocused = it.hasFocus }
-                    // Right always leads back to the page. requestFocus() doesn't
-                    // say whether focus moved — only that the target exists — so
-                    // this checks that the rail actually let go. If it didn't,
-                    // the key isn't consumed and the ordinary move to the right
-                    // gets its turn. (Consuming it regardless was the trap: on
-                    // a show opened from Search or Discover, right did nothing.)
-                    .onPreviewKeyEvent { e ->
-                        if (e.type == KeyEventType.KeyDown && e.key == Key.DirectionRight) {
-                            // Back to what it was on, or the page's first.
-                            if (!keeper.back()) runCatching { contentFocus.requestFocus() }
-                            !railFocused
-                        } else {
-                            false
-                        }
-                    }
-                    .padding(vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                // Nothing playing, no Playing entry — a stop that opens an
-                // empty screen is worse than one that isn't there.
-                val episode = nowPlaying
-                if (episode != null) {
-                    TvRailNowPlaying(
-                        artworkUrl = episode.imageUrl.ifBlank { nowPlayingFeed?.imageUrl.orEmpty() },
-                        title = episode.title,
-                        show = nowPlayingFeed?.title.orEmpty(),
-                        isPlaying = isPlaying,
-                        progress = {
-                            if (durationMs > 0) positionState.value.toFloat() / durationMs else 0f
-                        },
-                        expanded = railFocused,
-                        accent = railAccent,
-                        glass = railTones,
-                        onClick = { playerOpen = true }
-                    )
-                    Box(
-                        Modifier
-                            .padding(horizontal = 22.dp, vertical = 4.dp)
-                            .fillMaxWidth()
-                            .height(1.dp)
-                            .background(bar?.onContainer?.copy(alpha = 0.16f) ?: Color.White.copy(alpha = 0.10f))
-                    )
+                    previewUrl = null
+                    tab = entry
                 }
-
-                TvTab.entries.forEach { entry ->
-                    if (entry == TvTab.PLAYING) return@forEach
-                    TvRailItem(
-                        label = entry.label,
-                        icon = entry.icon,
-                        badge = entry == TvTab.SETTINGS && updateWaiting != null,
-                        selected = tab == entry,
-                        expanded = railFocused,
-                        accent = railAccent,
-                        glass = railTones,
-                        modifier = if (entry == tab) Modifier.focusRequester(railFocus) else Modifier,
-                        onClick = {
-                            // Picked here, a page starts from its top; Back opens it as it was left.
-                            entry.keptAs?.let(kept::startOver)
-                            picked++
-                            if (tab == entry && entry == TvTab.LIBRARY) {
-                                selectedFeedUrl = null
-                                selectedFolder = null
-                            }
-                            previewUrl = null
-                            tab = entry
-                        }
-                    )
-                }
-            }
-        }
+            )
         }
 
         AnimatedVisibility(
@@ -807,7 +713,7 @@ fun TvRoot(
         CompositionLocalProvider(LocalTvBehind provides shell) {
         menuFor?.let { ep ->
             val feed = feedStore.feedFor(ep) ?: preview?.feed?.takeIf { it.url == ep.feedUrl }
-            val art = ep.imageUrl.ifBlank { feed?.imageUrl.orEmpty() }
+            val art = ep.art(feed)
             TvEpisodeMenu(
                 episode = ep,
                 feed = feed,
@@ -832,7 +738,7 @@ fun TvRoot(
                 },
                 olderCount = remember(ep, episodeMap) { feedStore.olderUnplayedCount(ep) },
                 onMarkOlder = {
-                    val n = feedStore.markThisAndOlderPlayed(ep)
+                    val n = feedStore.markThisAndOlderPlayed(ep).size
                     if (n > 0) toast.show(tr("Marked {0} as played", n), art)
                 },
                 heardBefore = ep.guid in heardBefore,
@@ -848,7 +754,7 @@ fun TvRoot(
                 onConfirm = {
                     scope.launch { feedStore.unsubscribe(feed) }
                     selectedFeedUrl = null
-                    toast.show(tr("Removed from library"), feed.imageUrl)
+                    toast.show(tr("Removed from library"), feed.art)
                 },
                 onDismiss = { confirmUnfollow = null }
             )
@@ -908,216 +814,6 @@ fun TvRoot(
     BackHandler(enabled = !playerOpen && previewUrl == null && selectedFeedUrl == null && tab != TvTab.LIBRARY) {
         tab = TvTab.LIBRARY
     }
-}
-
-/** A rail stop: the icon at rest, the icon and its label while the rail is open. */
-@Composable
-internal fun TvRailItem(
-    label: String,
-    icon: ImageVector,
-    badge: Boolean = false,
-    selected: Boolean,
-    expanded: Boolean,
-    accent: Color,
-    /** The rail's tones ([tvRailTones]). */
-    glass: com.glasscast.app.ui.liquid.GlassTones?,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    TvGlass(
-        accent = accent,
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp),
-        // The current tab is filled, and focus is a ring round a piece of the
-        // rail's own, so the two never look alike.
-        filled = selected,
-        bare = true,
-        focusLights = false,
-        recipe = com.glasscast.app.ui.seaglass.GlassRecipe.Quiet,
-        seed = glassSeed(label),
-        // The ring says it; the rail has no room to grow into. Sea Glass has no ring.
-        grow = if (glass != null) 1f else 1.03f,
-        glass = glass,
-        onClick = onClick
-    ) { ink ->
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 9.dp, vertical = 11.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) {
-                Icon(imageVector = icon, contentDescription = label, tint = ink, modifier = Modifier.size(24.dp))
-                if (badge) {
-                    Box(
-                        Modifier
-                            .align(Alignment.TopEnd)
-                            .size(9.dp)
-                            .clip(CircleShape)
-                            .background(accent)
-                    )
-                }
-            }
-            if (expanded) {
-                Spacer(Modifier.width(14.dp))
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = ink,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
-}
-
-/**
- * The phone's bubble, in the rail: the cover in the scalloped cookie shape,
- * with a progress ring tracing its outline. Open, it adds the title and show.
- *
- * The ring reads `progress` inside the draw lambda only, and its path and
- * PathMeasure are built once per size in drawWithCache — so the 0.4s position
- * tick redraws one small ring and recomposes nothing. It doesn't spin as the
- * phone's does: a perpetual animation would keep every browse screen
- * redrawing at 60fps for decoration.
- */
-@Composable
-internal fun TvRailNowPlaying(
-    artworkUrl: String,
-    title: String,
-    show: String,
-    isPlaying: Boolean,
-    progress: () -> Float,
-    expanded: Boolean,
-    accent: Color,
-    /** The rail's tones ([tvRailTones]). */
-    glass: com.glasscast.app.ui.liquid.GlassTones?,
-    onClick: () -> Unit
-) = TvGlass(
-    accent = accent,
-    modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
-    bare = true,
-    focusLights = false,
-    recipe = com.glasscast.app.ui.seaglass.GlassRecipe.Quiet,
-    corner = 0.86f,
-    grow = 1f,
-    glass = glass,
-    onClick = onClick
-) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        TvRailBubble(artworkUrl, title, show, isPlaying, progress, expanded, accent, glass)
-    }
-}
-
-/** What's in it: the bubble, and beside it, open, the title and show. */
-@Composable
-private fun TvRailBubble(
-    artworkUrl: String,
-    title: String,
-    show: String,
-    isPlaying: Boolean,
-    progress: () -> Float,
-    expanded: Boolean,
-    accent: Color,
-    glass: com.glasscast.app.ui.liquid.GlassTones?
-) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        // Sea Glass: the phone's pebble bubble, held still, the line tracing
-        // the pebble's edge.
-        val sea = com.glasscast.app.ui.seaglass.LocalSea.current != null
-        // Material Glass: the phone's seven-sided cookie, held still, the
-        // time along its edge.
-        val seven = tvLiquid()
-        val line = glass?.primary?.takeIf { seven } ?: accent
-        val track = glass?.onContainer?.copy(alpha = 0.20f) ?: Color.White.copy(alpha = 0.18f)
-        Box(
-            Modifier
-                .size(48.dp)
-                .drawWithCache {
-                    val strokePx = 3.dp.toPx()
-                    val outline = if (sea) {
-                        Path().also {
-                            com.glasscast.app.ui.seaBubbleOutline(
-                                it, size.width - strokePx, size.height - strokePx, density,
-                                e = 1f, cornerDp = 0f, turn = 0f
-                            )
-                            it.translate(androidx.compose.ui.geometry.Offset(strokePx / 2f, strokePx / 2f))
-                        }
-                    } else if (seven) {
-                        Path().also {
-                            com.glasscast.app.ui.cookie7Path(it, size.width / 2f, size.height / 2f, size.minDimension / 2f, inset = strokePx / 2f)
-                        }
-                    } else {
-                        cookiePath(size.width, size.height, inset = strokePx / 2f)
-                    }
-                    outline.close()
-                    val measure = PathMeasure().apply { setPath(outline, true) }
-                    val length = measure.length
-                    val stroke = Stroke(width = strokePx, cap = StrokeCap.Round)
-                    val arc = Path()
-                    onDrawWithContent {
-                        drawContent()
-                        drawPath(outline, track, style = stroke)
-                        val fraction = progress().coerceIn(0f, 1f)
-                        if (fraction > 0f) {
-                            arc.reset()
-                            measure.getSegment(0f, length * fraction, arc, true)
-                            drawPath(arc, line, style = stroke)
-                        }
-                    }
-                }
-        ) {
-            Box(
-                Modifier
-                    .padding(6.dp)
-                    .fillMaxSize()
-                    .clip(if (sea) SeaBubbleShape else if (seven) Cookie7 else CookieShape())
-            ) {
-                Artwork(url = artworkUrl, sizeDp = 48.dp, corner = 0.dp, fill = true)
-            }
-        }
-        if (expanded) {
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = if (isPlaying) tr("Now playing") else tr("Paused"),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = line,
-                    maxLines = 1
-                )
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = glass?.onContainer ?: Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = show,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = glass?.onContainer?.copy(alpha = 0.78f) ?: Color.White.copy(alpha = 0.65f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
-}
-
-/** The phone's bubble's outline: Material's seven-sided cookie, held still. */
-private val Cookie7: androidx.compose.ui.graphics.Shape = object : androidx.compose.ui.graphics.Shape {
-    override fun createOutline(
-        size: androidx.compose.ui.geometry.Size,
-        layoutDirection: androidx.compose.ui.unit.LayoutDirection,
-        density: androidx.compose.ui.unit.Density
-    ) = androidx.compose.ui.graphics.Outline.Generic(
-        Path().also {
-            com.glasscast.app.ui.cookie7Path(it, size.width / 2f, size.height / 2f, size.minDimension / 2f)
-            it.close()
-        }
-    )
 }
 
 /** A recomposition boundary around the playback position; see TvRoot. */

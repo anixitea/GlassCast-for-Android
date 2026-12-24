@@ -92,7 +92,10 @@ fun WavySlider(
      * and over, until there's something to play. It took the place of a ring
      * turning inside the play button.
      */
-    loading: Boolean = false
+    loading: Boolean = false,
+    /** Its color instead of [color], and how much of its thumb there is, read while drawing: the player's line on its way to the mini player's. */
+    ink: (() -> Color)? = null,
+    thumb: () -> Float = { 1f }
 ) {
     val waiting by animateFloatAsState(if (loading) 1f else 0f, androidx.compose.animation.core.tween(if (loading) 260 else 200), label = "waveLoading")
     val bead = remember { com.glasscast.app.ui.seaglass.GlassPainter(com.glasscast.app.ui.seaglass.GlassRecipe.Pebble, seed = 4) }
@@ -155,6 +158,9 @@ fun WavySlider(
                 }
             }
     ) {
+        @Suppress("NAME_SHADOWING")
+        val color = ink?.invoke() ?: color
+        val thumbs = if (showThumb) thumb().coerceIn(0f, 1f) else 0f
         if (glassLine) {
             val wave = amplitude.toPx() * amp * (if (voice != null) 0.3f + 0.7f * voice() else 1f)
             val phase = ((clock.value % 1.4f) / 1.4f) * (2f * PI.toFloat())
@@ -201,11 +207,11 @@ fun WavySlider(
         val a = amplitude.toPx() * amp * (if (voice != null) 0.3f + 0.7f * voice() else 1f)
         val k = (2 * PI / wavelength.toPx()).toFloat()
         val head = (w * shown).coerceIn(0f, w)
-        val beadSize = if (thumbGlass != null) (size.height * 0.64f).coerceAtMost(22.dp.toPx()) * (if (dragging) 1.18f else 1f) else 0f
-        val gap = when {
-            showThumb && thumbGlass != null -> beadSize / 2f + 3.dp.toPx()
-            showThumb -> 7.dp.toPx()
-            else -> 3.dp.toPx()
+        val beadSize = if (thumbGlass != null) (size.height * 0.64f).coerceAtMost(22.dp.toPx()) * (if (dragging) 1.18f else 1f) * thumbs else 0f
+        val gap = 3.dp.toPx() + when {
+            showThumb && thumbGlass != null -> beadSize / 2f
+            showThumb -> 4.dp.toPx() * thumbs
+            else -> 0f
         }
 
         // Played: the wave. Sampled every 2px, which is smooth at any density
@@ -272,18 +278,19 @@ fun WavySlider(
         }
 
         // The playhead bar — the part a finger aims at. In Sea Glass, a bead.
-        if (showThumb && thumbGlass != null) {
+        if (thumbs <= 0.02f) return@Canvas
+        if (thumbGlass != null) {
             translate(head - beadSize / 2f, cy - beadSize / 2f) {
                 bead.ground(this, beadSize, beadSize, thumbGlass, thumbGlassDark, strength = 0.8f)
                 bead.draw(this, beadSize, beadSize, thumbGlass, glow = if (dragging) 0.8f else 0f)
             }
-        } else if (showThumb) {
-            val barH = size.height * (if (dragging) 1f else 0.86f)
+        } else {
+            val barH = size.height * (if (dragging) 1f else 0.86f) * thumbs
             drawLine(
                 color = color,
                 start = Offset(head, cy - barH / 2f),
                 end = Offset(head, cy + barH / 2f),
-                strokeWidth = 4.dp.toPx(),
+                strokeWidth = 4.dp.toPx() * thumbs.coerceAtLeast(0.5f),
                 cap = StrokeCap.Round
             )
         }

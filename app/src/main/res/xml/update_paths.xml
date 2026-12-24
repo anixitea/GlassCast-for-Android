@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Downloaded updates live in the app's own cache, and only that folder is
-     shared — with Android's installer, for the moment it reads the APK. -->
+<!-- What the app hands to others from its own cache, and nothing else in it:
+     a downloaded update, to Android's installer for the moment it reads the
+     APK, and a show's cover, to the app it's sent to (Settings › Covers). -->
 <paths>
     <cache-path name="updates" path="updates/" />
+    <cache-path name="covers" path="covers/" />
 </paths>

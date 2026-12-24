@@ -90,6 +90,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -330,6 +332,15 @@ internal fun MenuAnchor.press() {
     PressedAnchor.wandered = false
 }
 
+/** [press], for a tap: the thing is lifted out of the page just the same, with no finger on it any more. */
+internal fun MenuAnchor.tapped() {
+    press()
+    PressedAnchor.scale = 1f
+    PressedAnchor.finger = null
+    PressedAnchor.pressedAt = null
+    PressedAnchor.following = false
+}
+
 /**
  * Marks this as where [anchor]'s menu opens from; [corner] when it isn't
  * round, and [foot] when its lower two are another. Held for its menu, it's
@@ -451,8 +462,8 @@ private const val HeldSwellMax = 0.06f
 /** How far a finger goes, once a menu's open under it, before it's more than an unsteady hold. */
 private val Astray = 34.dp
 
-/** How hard the page behind a held thing's menu blurs. */
-private val HeldBlur = 18.dp
+/** How hard the page behind a held thing's menu blurs. Through Liquid it's still a page. */
+private fun heldBlur(glass: Boolean) = if (glass && com.glasscast.app.ui.liquid.GlassFinish.liquid) 7.dp else 18.dp
 
 // 32dp at 12dp from the sides: round enough to sit over the tab bar's ends
 // (its own are 30dp at 14dp) without them showing past its corners.
@@ -1163,7 +1174,7 @@ private fun TrayWindow(
                         .fillMaxSize()
                         .graphicsLayer {
                             alpha = dimmed()
-                            val r = HeldBlur.toPx()
+                            val r = heldBlur(ink.glass).toPx()
                             renderEffect = BlurEffect(r, r, TileMode.Clamp)
                         }
                         .drawBehind {
@@ -1172,6 +1183,19 @@ private fun TrayWindow(
                         }
                 )
             }
+            // Frosted: the page goes a little out of focus under any of its menus.
+            else if (behindReady && com.glasscast.app.ui.liquid.GlassFinish.pageBlur > 0.dp) Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        alpha = dimmed()
+                        val r = com.glasscast.app.ui.liquid.GlassFinish.pageBlur.toPx()
+                        renderEffect = BlurEffect(r, r, TileMode.Clamp)
+                    }
+                    .drawBehind {
+                        behind.layer?.takeUnless { it.isReleased }?.let { translate(behind.origin.x, behind.origin.y) { drawLayer(it) } }
+                    }
+            )
             // The page dims under it, the whole screen (less over the blur).
             Box(
                 Modifier

@@ -1,5 +1,7 @@
 package com.glasscast.app.ui
 
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.cos
@@ -239,6 +241,9 @@ internal object MiniArtShape {
  * is where it last stood, which is where it comes back.
  */
 internal object MiniHome {
+    /** Where something is in the window, told each time it moves; whole, whatever it's cut off by. */
+    fun Modifier.told(tell: (Rect) -> Unit): Modifier = onGloballyPositioned { tell(it.findRootCoordinates().localBoundingBoxOf(it, clipBounds = false)) }
+
     var card: Rect? = null
     var art: Rect? = null
     var corner: Float = 0f
@@ -246,6 +251,19 @@ internal object MiniHome {
     var solid: Boolean = true
     /** Material Glass's own: the tones of what's written on it, for the player to land wearing the same. */
     var tones: com.glasscast.app.ui.liquid.GlassTones? = null
+    /** Where what goes along with the cover is: the episode's name, the line and play (PlayerFlight.kt). Null where there's none of it, or it isn't known. */
+    var title: Rect? = null
+    var show: Rect? = null
+    var line: Rect? = null
+    var play: Rect? = null
+    /** What they're in there: the words, the line, and play with its symbol. And how big the name is, in sp. */
+    var ink: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified
+    var accent: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified
+    var fill: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified
+    var glyph: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified
+    var titleSp: Float = 15f
+    /** Material Glass: the page it's glass over. */
+    var page: com.glasscast.app.ui.liquid.LiquidBackdrop? = null
 }
 
 /**

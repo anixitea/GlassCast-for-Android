@@ -1,5 +1,6 @@
 package com.glasscast.app.ui
 
+import com.glasscast.app.data.art
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -294,7 +295,7 @@ fun AddFeedPanel(expanded: Boolean, anchor: MenuAnchor?, store: FeedStore, onDis
                 if (reason == null) {
                     toast.show(
                         tr("Added to library"),
-                        store.feeds.value.lastOrNull()?.imageUrl.orEmpty(),
+                        store.feeds.value.lastOrNull()?.art.orEmpty(),
                         androidx.compose.material.icons.Icons.Outlined.LibraryAddCheck
                     )
                     onDismiss()

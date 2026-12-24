@@ -1,5 +1,6 @@
 package com.glasscast.app.ui
 
+import com.glasscast.app.data.art
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.clickable
@@ -540,7 +541,7 @@ private fun FoundShow(feed: Feed, modifier: Modifier = Modifier, onClick: () -> 
             .padding(bottom = 12.dp)
     ) {
         Artwork(
-            url = feed.imageUrl, sizeDp = 92.dp, fill = true,
+            url = feed.art, sizeDp = 92.dp, fill = true,
             corner = if (com.glasscast.app.ui.liquid.LocalLiquid.current != null) 18.dp else 14.dp
         )
         Spacer(Modifier.height(6.dp))

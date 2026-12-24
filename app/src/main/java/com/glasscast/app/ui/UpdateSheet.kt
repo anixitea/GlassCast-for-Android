@@ -129,7 +129,7 @@ fun UpdateBanner(
             ) {
                 Icon(
                     Icons.Filled.Close,
-                    contentDescription = tr("Not now"),
+                    contentDescription = tr("Not Now"),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp)
                 )

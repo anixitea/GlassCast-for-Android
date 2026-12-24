@@ -1,5 +1,8 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
 package com.glasscast.app.tv
 
+import com.glasscast.app.data.art
 import androidx.compose.runtime.remember
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
@@ -62,11 +65,11 @@ internal fun TvShowTile(
             // Decoded near the size it's shown: a tile on the Streamer's
             // 1080p interface is about 140dp wide. At 260dp every cover
             // cost four times the pixels to decode and keep in memory.
-            Artwork(url = feed.imageUrl, sizeDp = 180.dp, corner = TvCoverCorner, fill = true)
+            Artwork(url = feed.art, sizeDp = 180.dp, corner = TvCoverCorner, fill = true)
             UnplayedBadge(
                 count = unplayed,
                 small = false,
-                art = feed.imageUrl,
+                art = feed.art,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(8.dp)
@@ -145,6 +148,7 @@ internal fun TvFolderTile(
 }
 
 /** Inside a folder: its name, and its shows in the Library's grid. Back returns to Library. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun TvFolderScreen(
     name: String,
@@ -167,8 +171,11 @@ fun TvFolderScreen(
     val kept = LocalTvKept.current
     val page = TvKept.LIBRARY + ":" + name
     val home = remember(feeds) { feeds.indexOfFirst { it.url == kept.opened(page) }.coerceAtLeast(0) }
+    val grid = kept.grid(page)
+    val top = rememberTvTop { grid.animateScrollToItem(0) }
+    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides top.spec) {
     LazyVerticalGrid(
-        state = kept.grid(page),
+        state = grid,
         columns = GridCells.Fixed(TV_COLUMNS),
         contentPadding = PaddingValues(
             start = TvTileMargin,
@@ -203,6 +210,7 @@ fun TvFolderScreen(
                 unplayed = unplayed(feed),
                 colors = colors,
                 modifier = (if (index % TV_COLUMNS == 0) Modifier.tvLeftIsRail() else Modifier)
+                    .then(if (index < TV_COLUMNS) top.first(feed.url) else Modifier)
                     .then(if (index == home) Modifier.focusRequester(focusRequester) else Modifier),
                 onClick = {
                     kept.open(page, feed.url)
@@ -210,6 +218,7 @@ fun TvFolderScreen(
                 }
             )
         }
+    }
     }
 }
 

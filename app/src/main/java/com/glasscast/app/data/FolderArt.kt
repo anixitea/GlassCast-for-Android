@@ -2,8 +2,6 @@ package com.glasscast.app.data
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.Matrix
 import android.net.Uri
 import android.util.Base64
 import kotlinx.coroutines.CoroutineScope
@@ -70,7 +68,7 @@ class FolderArt(context: Context) {
 
     /** Makes [source] (a picked photo) [name]'s cover. False when it can't be read. */
     suspend fun set(name: String, source: Uri): Boolean = withContext(Dispatchers.IO) {
-        val bitmap = runCatching { decodeSquare(source) }.getOrNull() ?: return@withContext false
+        val bitmap = runCatching { decodeSquare(resolver, source, SIZE) }.getOrNull() ?: return@withContext false
         val bytes = ByteArrayOutputStream().use { out ->
             bitmap.compress(Bitmap.CompressFormat.JPEG, 86, out)
             out.toByteArray()
@@ -200,46 +198,6 @@ class FolderArt(context: Context) {
             out[name] = Cover(o.optString("file"), o.optLong("at"))
         }
         return out
-    }
-
-    /**
-     * The photo, turned upright (its EXIF), cut to the middle square and
-     * scaled to 640px. Read at a reduced size first, so a 50MP photo never
-     * lands in memory whole.
-     */
-    private fun decodeSquare(source: Uri): Bitmap? {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        resolver.openInputStream(source)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-        var sample = 1
-        while (minOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= SIZE) sample *= 2
-        val decoded = resolver.openInputStream(source)?.use {
-            BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
-        } ?: return null
-        val degrees = runCatching {
-            resolver.openInputStream(source)?.use { stream ->
-                when (android.media.ExifInterface(stream).getAttributeInt(
-                    android.media.ExifInterface.TAG_ORIENTATION,
-                    android.media.ExifInterface.ORIENTATION_NORMAL
-                )) {
-                    android.media.ExifInterface.ORIENTATION_ROTATE_90 -> 90f
-                    android.media.ExifInterface.ORIENTATION_ROTATE_180 -> 180f
-                    android.media.ExifInterface.ORIENTATION_ROTATE_270 -> 270f
-                    else -> 0f
-                }
-            } ?: 0f
-        }.getOrDefault(0f)
-        val side = minOf(decoded.width, decoded.height)
-        val x = (decoded.width - side) / 2
-        val y = (decoded.height - side) / 2
-        val scale = SIZE.toFloat() / side
-        val matrix = Matrix().apply {
-            postScale(scale, scale)
-            if (degrees != 0f) postRotate(degrees)
-        }
-        val square = Bitmap.createBitmap(decoded, x, y, side, side, matrix, true)
-        if (square !== decoded) decoded.recycle()
-        return square
     }
 
     private companion object {

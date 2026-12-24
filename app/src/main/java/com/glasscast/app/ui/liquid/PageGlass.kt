@@ -230,6 +230,12 @@ internal fun Modifier.pagePiece(fill: Color, corner: Dp = 999.dp, light: Float =
     val scenery = LocalScenery.current
     val shape = if (corner >= 100.dp) RoundedCornerShape(percent = 50) else RoundedCornerShape(corner)
     if (scenery == null || solid) return tonePiece(fill, corner, light = light).clip(shape)
+    val look = LocalLiquid.current
+    if (look != null && com.glasscast.app.ui.scenery.clearCards()) return meltGlass(scenery.backdrop, look.dark, blur = GlassFinish.buttonBlur, shadow = false, inPage = true) { d ->
+        calm = 1f
+        finish = 1f
+        piece(0f, 0f, d.size.width / d.density, d.size.height / d.density, fill.copy(alpha = 1f), 0.30f * fill.alpha, look.tones.onContainer, corner = corner.value)
+    }.clip(shape)
     val through = if (LocalLiquid.current?.dark == true) 0.58f else 0.62f
     return then(PagePieceElement(scenery, fill.copy(alpha = fill.alpha * through), corner, light)).clip(shape)
 }

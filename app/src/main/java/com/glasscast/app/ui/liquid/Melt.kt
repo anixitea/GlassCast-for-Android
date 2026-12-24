@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.layer.CompositingStrategy
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.luminance
@@ -92,8 +93,22 @@ uniform float rim;
 uniform float shade;
 uniform float2 calm;
 uniform float3 ground;
+uniform float grain;
+uniform float gloss;
+uniform float roof;
 
-float3 page(float2 p) { return content.eval(p * density).rgb; }
+// What's behind the glass there. Never from above the screen's own top edge
+// (roof): there's nothing up there, and nothing reads as black.
+float3 page(float2 p) {
+    float4 s = float4(content.eval(float2(p.x, max(p.y, roof)) * density));
+    return s.rgb + ground * (1.0 - s.a);
+}
+
+float speck(float2 p) {
+    float3 q = fract(float3(p.x, p.y, p.x) * 0.1031);
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z) - 0.5;
+}
 
 float sdBox(float2 p, float2 b, float4 r) {
     float2 s = p.x > 0.0 ? r.yz : r.xw;
@@ -185,7 +200,8 @@ half4 main(float2 at) {
         if (float(i) < count && keep[i].w < 0.5) {
             float e = sdBox(p - box[i].xy, box[i].zw, rad[i]);
             if (float(i) == cookie.x && cookie.y > 0.0) { e = mix(e, sdCookie(p - box[i].xy, box[i].z, cookie.z), cookie.y); }
-            float w = exp(-max(e - d, 0.0) / soft);
+            // Far out along a thread nothing is near, and it's still the color of what it hangs between.
+            float w = exp(-max(e - d, 0.0) / soft) + 0.001 / (1.0 + max(e, 0.0) * max(e, 0.0));
             sum += tint[i] * w;
             lim += keep[i].xy * w;
             all += w;
@@ -200,8 +216,8 @@ half4 main(float2 at) {
         }
     }
     // The piece in front keeps its own color right up to its own edge.
-    float4 k = mix(sum / max(all, 0.0001), foreTint, fore);
-    lim = mix(lim / max(all, 0.0001), foreLim, fore);
+    float4 k = mix(sum / max(all, 0.0000001), foreTint, fore);
+    lim = mix(lim / max(all, 0.0000001), foreLim, fore);
     c = mix(c, k.rgb, k.a);
 
     float s = dot(c, weigh);
@@ -219,16 +235,18 @@ half4 main(float2 at) {
     c = mix(c, own, 0.42 * k.a / 0.5);
 
     // How near this is to one of the two lit corners, going round the edge.
-    float along = clamp(0.5 + 0.62 * lean / max(all, 0.0001), 0.0, 1.0);
+    float along = clamp(0.5 + 0.62 * lean / max(all, 0.0000001), 0.0, 1.0);
     float lit = along * along * (3.0 - 2.0 * along);
     // A button's light is the one a page's own pieces have: over nothing but
     // the page (calm.x 1), or always (2).
     float even = clamp(calm.x * (1.0 - busy) + calm.x - 1.0, 0.0, 1.0);
-    float power = rim * mix(0.55, 1.0, kl) * up * mix(0.62, 1.0, busy) * (1.0 - even);
+    float power = gloss * rim * mix(0.55, 1.0, kl) * up * mix(0.62, 1.0, busy) * (1.0 - even);
     float glow = clamp(1.0 + d / 8.0, 0.0, 1.0);
     float hair = clamp(1.0 - abs(d + 0.75) / 0.95, 0.0, 1.0);
     c += (float3(1.0, 1.0, 1.0) - c) * clamp(power * lit * (glow * glow * glow * 0.24 + hair * 0.62), 0.0, 1.0);
-    if (even > 0.0) { c += (float3(1.0, 1.0, 1.0) - c) * (even * pieceLight(max(-d, 0.0), size / max(all, 0.0001), kl, 1.0, dot(n, LIGHT), calm.y)); }
+    if (even > 0.0) { c += (float3(1.0, 1.0, 1.0) - c) * (even * gloss * mix(1.0, 0.45, step(0.0001, grain)) * pieceLight(max(-d, 0.0), size / max(all, 0.0000001), kl, 1.0, dot(n, LIGHT), calm.y)); }
+    // Frosted is ground glass: a tooth to it, too fine to see as specks.
+    if (grain > 0.0) { c = clamp(c + speck(floor(p * 2.5)) * grain, 0.0, 1.0); }
     return half4(half3(c * cov), half(cov + sh));
 }
 """
@@ -271,6 +289,17 @@ class MeltScope internal constructor() {
     var calm = 0f
 
     /**
+     * How much it has of what sets Frosted and Liquid apart ([GlassFinish]): 0
+     * for a bar, which is much the same in both but for the blur, and 1 for
+     * everything else. Liquid's bends more and splits the light more at its
+     * edge, a drop of water; Frosted's has a tooth to it, and no shine.
+     */
+    var finish = 0f
+
+    /** How much of its light it catches at all. A card has next to none: with a lit edge to each, a list was a stack of trays. */
+    var gloss = 1f
+
+    /**
      * The piece just set down is in front: the others slip in behind it. Its
      * color stops at its own edge, and [mixing] is how much of the usual
      * width the colors run together over where glass joins them. (Two pieces
@@ -298,6 +327,8 @@ class MeltScope internal constructor() {
         front[0] = -1f; front[1] = 1f
         dusk = -1f
         calm = 0f
+        finish = 0f
+        gloss = 1f
         box.fill(0f); rad.fill(0f); tint.fill(0f); keep.fill(0f)
     }
 
@@ -390,8 +421,17 @@ fun Modifier.meltGlass(
     blur: Dp? = null,
     bend: Dp = GlassFinish.Bend,
     shadow: Boolean = true,
+    /**
+     * It's part of a page, and other glass looks at that page. The blur at the
+     * foot of a list draws only its own strip of the list, and a card half in
+     * that strip was bent from what wasn't there: it came out brown. So this is
+     * drawn whole first, on a sheet of its own, and that's what's looked at.
+     */
+    inPage: Boolean = false,
+    /** Where it is in the window, for one that a layer is carrying about. Otherwise it knows by itself. Read while drawing. */
+    place: (() -> Offset)? = null,
     pieces: MeltScope.(DrawScope) -> Unit
-): Modifier = this.then(MeltElement(backdrop, dark, blur, bend, shadow, pieces))
+): Modifier = this.then(MeltElement(backdrop, dark, blur, bend, shadow, inPage, place, pieces))
 
 private data class MeltElement(
     val backdrop: LiquidBackdrop?,
@@ -399,15 +439,19 @@ private data class MeltElement(
     val blur: Dp?,
     val bend: Dp,
     val shadow: Boolean,
+    val inPage: Boolean,
+    val place: (() -> Offset)?,
     val pieces: MeltScope.(DrawScope) -> Unit
 ) : ModifierNodeElement<MeltNode>() {
-    override fun create() = MeltNode(backdrop, dark, blur, bend, shadow, pieces)
+    override fun create() = MeltNode(backdrop, dark, blur, bend, shadow, inPage, place, pieces)
     override fun update(node: MeltNode) {
         node.backdrop = backdrop
         node.dark = dark
         node.blur = blur
         node.bend = bend
         node.shadow = shadow
+        node.inPage = inPage
+        node.place = place
         node.pieces = pieces
         node.invalidateDraw()
     }
@@ -419,16 +463,18 @@ private class MeltNode(
     var blur: Dp?,
     var bend: Dp,
     var shadow: Boolean,
+    var inPage: Boolean,
+    var place: (() -> Offset)?,
     var pieces: MeltScope.(DrawScope) -> Unit
 ) : Modifier.Node(), DrawModifierNode, GlobalPositionAwareModifierNode {
 
     private val scope = MeltScope()
     private val placed = FloatArray(MeltScope.MAX * 4)
-    private val drawn = FloatArray(MeltScope.MAX * 16 + 20)
-    private val next = FloatArray(MeltScope.MAX * 16 + 20)
+    private val drawn = FloatArray(MeltScope.MAX * 16 + 23)
+    private val next = FloatArray(MeltScope.MAX * 16 + 23)
     private var position = Offset.Zero
     private var layer: GraphicsLayer? = null
-    private var shader: Any? = null
+    private var sheet: GraphicsLayer? = null
     private val path = Path()
 
     override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
@@ -456,9 +502,7 @@ private class MeltNode(
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     private fun ContentDrawScope.drawMelted(source: LiquidBackdrop): Boolean {
         val content = source.layer?.takeUnless { it.isReleased } ?: return false
-        val runtime = (shader as? RuntimeShader)
-            ?: (MeltShader.make() as? RuntimeShader)?.also { shader = it }
-            ?: return false
+        val runtime = MeltShader.make() as? RuntimeShader ?: return false
         val liquid = GlassFinish.liquid
         val blur = this@MeltNode.blur ?: GlassFinish.blur
         val n = scope.count
@@ -502,11 +546,12 @@ private class MeltNode(
         next[o] = n.toFloat()
         next[o + 1] = scope.melt + 0.01f
         next[o + 2] = (short * 0.8f).coerceIn(5f, 22f)
-        next[o + 3] = bend.value * minOf(1.15f, short / 28f)
+        val own = scope.finish.coerceIn(0f, 1f)
+        next[o + 3] = bend.value * minOf(1.15f, short / 28f) * (if (liquid) 1f + 0.35f * own else 1f)
         // Liquid's edge is a little brighter.
         val night = if (scope.dusk >= 0f) scope.dusk.coerceAtMost(1f) else if (dark) 1f else 0f
-        next[o + 4] = 0.16f
-        next[o + 5] = (0.95f - 0.33f * night) * (if (liquid) 1.15f else 1f)
+        next[o + 4] = if (liquid) 0.16f + 0.10f * own else 0.16f
+        next[o + 5] = (0.95f - 0.33f * night) * (if (liquid) 1.15f else 1f - 0.45f * own)
         // By the page, not the glass: dark glass on a pale page had the dark
         // look's shadow round it, which there is a smudge.
         next[o + 6] = if (!shadow) 0f else if (source.ground.luminance() < 0.18f) 0.11f else if (scope.calm > 0f) 0.028f else 0.05f
@@ -523,6 +568,11 @@ private class MeltNode(
         next[o + 17] = source.ground.toArgb().toFloat()
         next[o + 18] = scope.calm
         next[o + 19] = night
+        next[o + 20] = if (liquid) 0f else 0.022f * own
+        next[o + 21] = scope.gloss
+        // Only for what reaches up past the top of the screen: anything else would be set again as it moves.
+        val position = place?.invoke() ?: position
+        next[o + 22] = if (position.y + top < 0f) (0.5f - position.y - top) / density else -10_000f
 
         if (!next.contentEquals(drawn)) {
             runtime.setFloatUniform("density", density)
@@ -541,6 +591,9 @@ private class MeltNode(
             runtime.setFloatUniform("shade", next[o + 6])
             runtime.setFloatUniform("calm", next[o + 18], next[o + 19])
             runtime.setFloatUniform("ground", source.ground.red, source.ground.green, source.ground.blue)
+            runtime.setFloatUniform("grain", next[o + 20])
+            runtime.setFloatUniform("gloss", next[o + 21])
+            runtime.setFloatUniform("roof", next[o + 22])
             val lens = RenderEffect.createRuntimeShaderEffect(runtime, "content")
             // Android's radius isn't the blur's own spread: Skia turns it into
             // 0.577 of itself and a half. Turned back, so 7dp here is 7dp.
@@ -550,7 +603,7 @@ private class MeltNode(
                 .asComposeRenderEffect()
             next.copyInto(drawn)
         }
-        target.topLeft = IntOffset(left, top)
+        target.topLeft = if (inPage) IntOffset.Zero else IntOffset(left, top)
         val shift = position - source.origin
         val ground = source.ground
         val under = source.under
@@ -561,7 +614,13 @@ private class MeltNode(
             }
             translate(-left - shift.x, -top - shift.y) { drawLayer(content) }
         }
-        drawLayer(target)
+        if (inPage) {
+            val whole = sheet?.takeUnless { it.isReleased }
+                ?: requireGraphicsContext().createGraphicsLayer().also { it.compositingStrategy = CompositingStrategy.Offscreen; sheet = it }
+            whole.topLeft = IntOffset(left, top)
+            whole.record(IntSize(w, h)) { drawLayer(target) }
+            drawLayer(whole)
+        } else drawLayer(target)
         return true
     }
 
@@ -614,6 +673,8 @@ private class MeltNode(
     override fun onDetach() {
         layer?.let { runCatching { requireGraphicsContext().releaseGraphicsLayer(it) } }
         layer = null
+        sheet?.let { runCatching { requireGraphicsContext().releaseGraphicsLayer(it) } }
+        sheet = null
         drawn.fill(Float.NaN)
     }
 }
@@ -622,11 +683,18 @@ internal object MeltShader {
     @Volatile
     var broken = false
 
-    fun make(): Any? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !broken) {
-        runCatching { RuntimeShader(MELT_AGSL) }.onFailure { broken = true }.getOrNull()
-    } else {
-        null
+    /**
+     * One for every piece of glass there is: an effect takes its own copy of
+     * the numbers as it's made, and it's all on one thread. (Each used to have
+     * its own. With a card of glass to every row of a list, that was one more
+     * to compile for each that scrolled in.)
+     */
+    private val made: Any? by lazy {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) null
+        else runCatching { RuntimeShader(MELT_AGSL) }.onFailure { broken = true }.getOrNull()
     }
+
+    fun make(): Any? = if (broken) null else made
 
     /** Builds one early, off the main thread, so the first bar doesn't wait on the compiler. */
     fun warm() {
@@ -647,6 +715,7 @@ fun Modifier.liquidGlass(
     this.sheet = sheet
     dusk = material.dusk
     calm = material.calm
+    finish = material.finish
     piece(
         0f, 0f, size.width / d.density, size.height / d.density, material.tint, material.strength,
         material.ink, material.inkTo, material.turned, corner.value

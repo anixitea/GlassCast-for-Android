@@ -495,6 +495,7 @@ private fun Stack(
             }
             .meltGlass(behind, tones.dark, blur = GlassFinish.menuBlur) {
                 calm = 1f
+                finish = 1f
                 var pull = 0f
                 for (i in pieces.indices) pull = maxOf(pull, meltBell(out[i].value))
                 // Enough for each to neck as it lets go of the last; not enough for rows to run together.
@@ -521,9 +522,9 @@ private fun Stack(
                     val last = piece.index == piece.count - 1
                     val solid = when {
                         // More to read, over more of the page.
-                        piece.notes != null || piece.list != null -> GlassFinish.Color + 0.12f
+                        piece.notes != null || piece.list != null -> GlassFinish.Filled
                         on -> 0.86f
-                        else -> GlassFinish.Color
+                        else -> GlassFinish.Button
                     }
                     piece(
                         r.left / density - swell, r.top / density - swell * 0.6f, r.width / density + swell * 2f, h + swell * 1.2f,

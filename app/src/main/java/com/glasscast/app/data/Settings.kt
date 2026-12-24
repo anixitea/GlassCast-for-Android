@@ -660,6 +660,26 @@ class Settings(context: Context) {
     }
 
     /**
+     * The last piece of news that has been told (2.7.5: that GlassTV is out).
+     * Each comes up once, after updating to the version that has it, and is
+     * marked before it's shown, on disk, so nothing can bring it back.
+     */
+    val newsTold: Int get() = prefs.getInt(KEY_NEWS_TOLD, 0)
+
+    fun markNewsTold(which: Int) {
+        if (which > newsTold) prefs.edit().putInt(KEY_NEWS_TOLD, which).commit()
+    }
+
+    /** Settings › Covers: whether the prompt for a new cover asks for the show's name on it. On unless turned off. */
+    private val _coverTitles = MutableStateFlow(prefs.getBoolean(KEY_COVER_TITLES, true))
+    val coverTitles: StateFlow<Boolean> = _coverTitles.asStateFlow()
+
+    fun setCoverTitles(on: Boolean) {
+        _coverTitles.value = on
+        prefs.edit().putBoolean(KEY_COVER_TITLES, on).apply()
+    }
+
+    /**
      * Simple Player: three big buttons under the title, and no volume line.
      * The pull-up tab stays. In every look. Off unless turned on.
      */
@@ -751,6 +771,8 @@ class Settings(context: Context) {
         const val KEY_WAVE_LINE = "wave_line"
         const val KEY_SIMPLE_PLAYER = "simple_player"
         const val KEY_SIMPLE_MENU = "simple_menu"
+        const val KEY_COVER_TITLES = "cover_titles"
+        const val KEY_NEWS_TOLD = "news_told"
         const val KEY_ONBOARDED = "onboarded"
         const val KEY_KEEP_PLAYING = "keep_playing_show"
         const val KEY_SHUFFLE_SHOW = "shuffle_show"

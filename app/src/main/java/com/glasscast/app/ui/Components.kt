@@ -538,9 +538,7 @@ internal fun groupedRow(color: Color, playing: Boolean, first: Boolean, last: Bo
         val own = if (color == Color.Unspecified) scheme.surfaceContainerHigh else color
         if (playing) livelier(own, scheme.primary, com.glasscast.app.ui.theme.LocalIsDark.current) else own
     }
-    return Modifier
-        .clip(RoundedCornerShape(topStart = t, topEnd = t, bottomEnd = f, bottomStart = f))
-        .cardOnPicture(fill)
+    return Modifier.rowLook(RowLook(fill, t, f, onPicture = true))
 }
 
 /**
@@ -572,6 +570,13 @@ internal fun lineCard(artUrl: String): Modifier? {
     val (colors, _) = rememberArtworkColors(artUrl)
     val wash by androidx.compose.animation.animateColorAsState(colors.meshAccent, androidx.compose.animation.core.tween(400), label = "lineCard")
     return Modifier.rowCard(wash)
+}
+
+/** What's on a row's card steps back once it's been played. */
+@Composable
+internal fun Modifier.playedFade(played: Boolean): Modifier {
+    val k by androidx.compose.animation.core.animateFloatAsState(if (played) 0.55f else 1f, androidx.compose.animation.core.tween(340), label = "played")
+    return graphicsLayer { alpha = k }
 }
 
 /** A row's upper and lower corners in a group, on their way to where they should be. */

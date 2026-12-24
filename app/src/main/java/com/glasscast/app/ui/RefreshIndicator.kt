@@ -1,12 +1,32 @@
 package com.glasscast.app.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Path
+import com.glasscast.app.ui.liquid.meltGlass
+import kotlinx.coroutines.launch
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -28,21 +48,112 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * The pull-to-refresh indicator: the bubble's cookie, again.
+ * What a page is pulled down for: a drop out of the top of the screen
+ * ([TopDrop]). It hangs from a neck for as long as letting go would do
+ * nothing. At the pull that counts it lets go of the screen's edge, and while
+ * the page refreshes it's there by itself, with Material's loader in it, one
+ * shape turning into the next. Then the edge takes it back in.
  *
- * It rides down with the pull, grows from small to full size, and turns as it
- * comes — so the distance you've pulled reads as the shape winding up. An arc
- * inside fills toward the threshold; past it, the arc is complete and the tick
- * has fired. While the refresh runs the whole cookie spins and the arc chases
- * itself, then it rides back up as the list settles.
+ * (It was the bubble's cookie, riding down and winding up. In Sea Glass it's
+ * still a pebble, which doesn't melt.)
  *
- * Reusing the shape is deliberate: the app now has one expressive form — the
- * bubble, this, the scallop around the progress ring — rather than a new
- * flourish per feature.
+ * Laid over the whole top of the page: it finds its own way past the clock.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CookieRefreshIndicator(
+fun BoxScope.RefreshDrop(
+    state: PullToRefreshState,
+    refreshing: Boolean,
+    /** Material Glass: the page, for the drop to be glass over it. */
+    page: com.glasscast.app.ui.liquid.LiquidBackdrop? = null
+) {
+    if (com.glasscast.app.ui.seaglass.LocalSea.current != null) {
+        PebbleRefreshIndicator(state, refreshing, Modifier.align(Alignment.TopCenter).statusBarsPadding())
+        return
+    }
+    val haptics = rememberHaptics()
+    val busy by rememberUpdatedState(refreshing)
+    // Let go of the edge, and not back in it yet.
+    var loose by remember { mutableStateOf(refreshing) }
+    val apart = remember { Animatable(if (refreshing) 1f else 0f) }
+    val shake = remember { Animatable(0f) }
+    LaunchedEffect(state) {
+        snapshotFlow { state.distanceFraction }.collect { f ->
+            if (f >= 1f && !loose) {
+                loose = true
+                if (!busy) haptics.play(Haptic.Reach)
+                launch { apart.snapTo(0f); apart.animateTo(1f, tween(240, easing = CubicBezierEasing(0.16f, 0.55f, 0.35f, 1f))) }
+                launch { shake.animateTo(0f, spring(0.30f + 0.4f * (1f - Motion.bounce), 560f, 0.001f), initialVelocity = 6.5f * (0.35f + 0.65f * Motion.bounce)) }
+            } else if (f <= 0.02f && loose && !busy) {
+                loose = false
+                apart.snapTo(0f)
+            }
+        }
+    }
+    val there by remember { derivedStateOf { state.distanceFraction > 0.001f || busy } }
+    if (!there) return
+
+    val glass = com.glasscast.app.ui.liquid.LocalLiquid.current
+    val fill = glass?.tones?.container ?: MaterialTheme.colorScheme.surfaceContainerHighest
+    val accent = glass?.tones?.primary ?: MaterialTheme.colorScheme.primary
+    val clock = WindowInsets.statusBars.asPaddingValues().calculateTopPadding().value
+    val drop = remember { TopDrop() }
+    fun pose() {
+        val f = state.distanceFraction
+        val rest = clock + 40f
+        if (!loose) drop.hang(f, rest, DropRound)
+        // Further than that it only gives; and going back, it's in past the edge at the end.
+        else drop.loose(
+            if (f > 1f) rest + 26f * (f - 1f) else -DropRound - 4f + (rest + DropRound + 4f) * f,
+            DropRound, DropRound, apart.value, shake.value
+        )
+    }
+    val path = remember { Path() }
+    Box(
+        Modifier
+            .align(Alignment.TopCenter)
+            .fillMaxWidth()
+            .height((clock + 110f).dp)
+            .then(
+                if (glass != null && page != null) Modifier.meltGlass(page, glass.dark, blur = com.glasscast.app.ui.liquid.GlassFinish.buttonBlur) { d ->
+                    pose()
+                    calm = 1f
+                    finish = 1f
+                    drop.glass(this, d.size.width / d.density / 2f, fill, com.glasscast.app.ui.liquid.GlassFinish.Button, glass.tones.onContainer)
+                } else Modifier.drawBehind {
+                    pose()
+                    drop.trace(path, size.width / 2f, density)
+                    drawPath(path, fill)
+                }
+            )
+    ) {
+        Box(
+            Modifier
+                .align(Alignment.TopCenter)
+                .size(36.dp)
+                .graphicsLayer {
+                    pose()
+                    translationY = (drop.y - 18f).dp.toPx()
+                    // It's in there from the start, small and turning with the pull.
+                    val f = state.distanceFraction
+                    val k = if (loose) 1f + 0.8f * shake.value else 0.30f + 0.55f * f.coerceIn(0f, 1f)
+                    scaleX = k
+                    scaleY = k
+                    alpha = ((f - 0.22f) / 0.35f).coerceIn(0f, 1f)
+                    rotationZ = if (loose) 0f else f * 200f
+                },
+            contentAlignment = Alignment.Center
+        ) { ShapeLoader(progress = null, size = 36.dp, accent = accent) }
+    }
+}
+
+/** Half the drop across, in dp. */
+private const val DropRound = 25f
+
+/** Sea Glass's: a pebble of clear glass, turning as it comes. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PebbleRefreshIndicator(
     state: PullToRefreshState,
     refreshing: Boolean,
     modifier: Modifier = Modifier
@@ -59,28 +170,6 @@ fun CookieRefreshIndicator(
     }
     val fraction = state.distanceFraction
     if (fraction <= 0f && !refreshing) return
-    // Material Glass: Material's own indicator, the shape that keeps turning
-    // into the next, in a round of the look's tone.
-    val glass = com.glasscast.app.ui.liquid.LocalLiquid.current?.tones
-    if (glass != null) {
-        Box(
-            modifier
-                .graphicsLayer {
-                    val f = fraction.coerceIn(0f, 1.4f)
-                    translationY = 72.dp.toPx() * f - 28.dp.toPx()
-                    val grow = if (refreshing) 1f else 0.45f + 0.55f * f.coerceAtMost(1f)
-                    scaleX = grow
-                    scaleY = grow
-                    alpha = if (refreshing) 1f else f.coerceIn(0f, 1f)
-                    rotationZ = if (refreshing) 0f else f * 220f
-                }
-                .size(52.dp)
-                .shadow(8.dp, CircleShape)
-                .background(glass.container, CircleShape),
-            contentAlignment = androidx.compose.ui.Alignment.Center
-        ) { ShapeLoader(progress = null, size = 36.dp, accent = glass.primary) }
-        return
-    }
 
     val spin by rememberInfiniteTransition(label = "refreshSpin").animateFloat(
         initialValue = 0f,
@@ -88,9 +177,7 @@ fun CookieRefreshIndicator(
         animationSpec = infiniteRepeatable(tween(1_100, easing = LinearEasing)),
         label = "refreshSpinValue"
     )
-    val surface = MaterialTheme.colorScheme.surfaceContainerHighest
     val accent = MaterialTheme.colorScheme.primary
-    // Sea Glass: a pebble of clear glass in place of the cookie, turning as it comes.
     val tokens = com.glasscast.app.ui.seaglass.LocalSea.current
     val pebble = remember { com.glasscast.app.ui.seaglass.GlassPainter(com.glasscast.app.ui.seaglass.GlassRecipe.Pebble, seed = 71) }
 
@@ -126,7 +213,6 @@ fun CookieRefreshIndicator(
         )
         Canvas(Modifier.size(48.dp)) {
             if (tokens != null) pebble.draw(this, size.width, size.height, tokens.fog)
-            else drawPath(cookiePath(size.width, size.height), color = surface)
             val stroke = 3.dp.toPx()
             val inset = 14.dp.toPx()
             val sweep = if (refreshing) 270f else 330f * fraction.coerceIn(0f, 1f)
@@ -143,9 +229,5 @@ fun CookieRefreshIndicator(
     }
 }
 
-/**
- * How far in from the 48dp indicator's edge the scallops dip: the cookie's
- * crests touch the edge, its dips sit at (1 - depth) / (1 + depth) of the
- * radius (cookiePath), about 2.7dp in.
- */
+/** How far in from the 48dp indicator's edge the pebble's least round part is. */
 private val CookieShadowInset: Dp = 24.dp * (1f - (1f - CookieDepth) / (1f + CookieDepth)) + 0.5.dp

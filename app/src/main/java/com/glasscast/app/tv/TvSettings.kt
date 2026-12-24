@@ -1,5 +1,10 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
 package com.glasscast.app.tv
 
+import androidx.compose.material.icons.outlined.Animation
+import androidx.compose.material.icons.outlined.LocationOn
+import com.glasscast.app.data.WeatherPlace
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -48,6 +53,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.FastForward
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.LocalCafe
 import androidx.compose.material.icons.outlined.MusicOff
 import androidx.compose.material.icons.outlined.Numbers
@@ -116,6 +122,8 @@ import com.glasscast.app.ui.AppIconImage
 import com.glasscast.app.ui.AppIconShape
 import com.glasscast.app.ui.ArtworkColors
 import com.glasscast.app.ui.BUY_ME_A_COFFEE
+import com.glasscast.app.ui.CONTACT
+import com.glasscast.app.ui.THE_GLASS_MAKER
 import com.glasscast.app.ui.Badge
 import com.glasscast.app.ui.ChromeInk
 import com.glasscast.app.ui.Icon
@@ -331,14 +339,19 @@ private fun TvSettingsStop(
 /** A page's own column: its name in line with Settings', and what's in it under that. */
 @Composable
 private fun Pane(title: String, colors: ArtworkColors, content: @Composable ColumnScope.() -> Unit) {
+    val scroll = rememberScrollState()
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides rememberTvTopOf(scroll, 110.dp)
+    ) {
     Column(
         Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scroll)
             .padding(start = PaneRoom, end = TvSpacing.overscanH, bottom = TvSpacing.overscanV + 12.dp)
     ) {
         PaneTitle(title, colors)
         content()
+    }
     }
 }
 
@@ -614,7 +627,12 @@ private fun AppearancePane(settings: Settings, library: TvLittleLibrary, colors:
 /** One of the Background page's pieces, in the order they come. */
 private sealed interface Scene {
     data class Heading(val text: String) : Scene
-    data class Tile(val label: String, val wish: Wish?, val chosen: Boolean, val pick: () -> Unit) : Scene
+    data class Tile(
+        val label: String, val wish: Wish?, val chosen: Boolean,
+        /** It's whatever it's doing outside. */
+        val live: Boolean = false,
+        val pick: () -> Unit
+    ) : Scene
     data object Weather : Scene
 }
 
@@ -627,13 +645,23 @@ private fun BackgroundPane(settings: Settings, colors: ArtworkColors, door: Focu
     val held by settings.weatherSky.collectAsStateWithLifecycle()
     val real by settings.weatherReal.collectAsStateWithLifecycle()
     val coloring by settings.weatherColoring.collectAsStateWithLifecycle()
+    val motion by settings.backgroundMotion.collectAsStateWithLifecycle()
+    val app = LocalContext.current.applicationContext as GlassCastApp
+    val outside by app.weather.sky.collectAsStateWithLifecycle()
+    val place by app.weather.place.collectAsStateWithLifecycle()
+    val trouble by app.weather.trouble.collectAsStateWithLifecycle()
     fun tile(it: Background) = Scene.Tile(nameOf(it), tvWish(it, null, false), it == background) { settings.setBackground(it) }
     val scenes = buildList {
         add(tile(Background.NONE))
         Background.entries.filter { it.look == look }.forEach { add(tile(it)) }
         add(Scene.Heading(tr("Weather")))
+        add(Scene.Tile(tr("Live"), tvWish(Background.WEATHER, outside ?: Sky.SUNSET, real), background == Background.WEATHER && held == null, live = true) {
+            settings.setWeatherSky(null)
+            settings.setBackground(Background.WEATHER)
+            app.weather.start()
+        })
         Sky.entries.filter { it != Sky.SNOWY_NIGHT }.forEach { sky ->
-            add(Scene.Tile(nameOf(sky), tvWish(Background.WEATHER, sky, real), background == Background.WEATHER && (held ?: TvSky) == sky) {
+            add(Scene.Tile(nameOf(sky), tvWish(Background.WEATHER, sky, real), background == Background.WEATHER && held == sky) {
                 settings.setWeatherSky(sky)
                 settings.setBackground(Background.WEATHER)
             })
@@ -643,10 +671,24 @@ private fun BackgroundPane(settings: Settings, colors: ArtworkColors, door: Focu
         Background.entries.filter { it.look != null && it.look != look }.forEach { add(tile(it)) }
     }
     val start = remember { scenes.indexOfFirst { it is Scene.Tile && it.chosen }.coerceAtLeast(0) }
+    val firstHeading = scenes.indexOfFirst { it !is Scene.Tile }.let { if (it < 0) scenes.size else it }
     val grid = rememberLazyGridState(
         // From the top, unless it's past the weather.
         initialFirstVisibleItemIndex = scenes.indexOf(Scene.Weather).let { if (start < it) 0 else it + 1 }
     )
+    var placing by remember { mutableStateOf(false) }
+    var placed by remember { mutableStateOf(false) }
+    val back = remember { FocusRequester() }
+    LaunchedEffect(placing) { if (!placing && placed) back.requestWhenReady(attempts = 12) }
+    if (placing) {
+        PlacePane(app, colors) {
+            placed = true
+            placing = false
+        }
+        return
+    }
+    val top = rememberTvTop { grid.animateScrollToItem(0) }
+    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides top.spec) {
     LazyVerticalGrid(
         state = grid,
         columns = GridCells.Fixed(SCENES_ACROSS),
@@ -663,17 +705,112 @@ private fun BackgroundPane(settings: Settings, colors: ArtworkColors, door: Focu
         ) { i, it ->
             when (it) {
                 is Scene.Heading -> PaneHeading(it.text, colors)
-                is Scene.Tile -> SceneTile(it, colors, if (i == start) Modifier.focusRequester(door) else Modifier)
+                is Scene.Tile -> SceneTile(
+                    it, colors,
+                    (if (i < minOf(SCENES_ACROSS, firstHeading)) top.first(i) else Modifier).then(if (i == start) Modifier.focusRequester(door) else Modifier)
+                )
                 Scene.Weather -> Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(tvRowGap())) {
                     TvChoiceRow(
                         Icons.Outlined.Wallpaper, Badge.Teal, tr("Style"), listOf(tr("Material"), tr("Realistic")), if (real) 1 else 0,
                         colors, Place.TOP
                     ) { settings.setWeatherReal(it == 1) }
                     TvSwitchRow(
-                        Icons.Outlined.Palette, Badge.Purple, tr("Weather Coloring"), coloring, colors, Place.FOOT,
+                        Icons.Outlined.Palette, Badge.Purple, tr("Weather Coloring"), coloring, colors, Place.MIDDLE,
                         onChange = settings::setWeatherColoring
                     )
+                    TvSettingRow(
+                        Icons.Outlined.LocationOn, Badge.Blue, tr("Location"), colors, Place.MIDDLE, Modifier.focusRequester(back),
+                        onClick = { placing = true }
+                    ) {
+                        // With no sky to show yet, why not is said here.
+                        RowValue(
+                            if (trouble && outside == null) tr("No connection")
+                            else place?.let { it.name.ifBlank { tr("Automatic") } } ?: tr("Not set"),
+                            colors
+                        )
+                    }
+                    TvSwitchRow(
+                        Icons.Outlined.Animation, Badge.Indigo, tr("Motion"), motion, colors, Place.FOOT,
+                        onChange = settings::setBackgroundMotion
+                    )
+                    PaneNote(tr("Weather data by Open-Meteo.com"), colors)
                 }
+            }
+        }
+    }
+    }
+}
+
+/**
+ * Where the weather is looked up. A TV can't tell where it is, so by itself
+ * it goes by its internet address, and a town can be typed instead.
+ */
+@Composable
+private fun PlacePane(app: GlassCastApp, colors: ArtworkColors, onDone: () -> Unit) {
+    val place by app.weather.place.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    var typed by remember { mutableStateOf("") }
+    var towns by remember { mutableStateOf<List<WeatherPlace>>(emptyList()) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    var looking by remember { mutableStateOf(false) }
+    val first = remember { FocusRequester() }
+    LaunchedEffect(Unit) { first.requestWhenReady(attempts = 12) }
+    BackHandler { onDone() }
+    // As it's typed, once it's been left alone for a moment.
+    LaunchedEffect(typed) {
+        problem = null
+        if (typed.trim().length < 2) {
+            towns = emptyList()
+            return@LaunchedEffect
+        }
+        delay(500)
+        runCatching { app.weather.find(typed) }
+            .onSuccess {
+                towns = it
+                problem = if (it.isEmpty()) tr("No matches") else null
+            }
+            .onFailure { if (it !is kotlinx.coroutines.CancellationException) problem = tr("No connection") }
+    }
+    Pane(tr("Location"), colors) {
+        Column(verticalArrangement = Arrangement.spacedBy(tvRowGap())) {
+            TvSettingRow(
+                Icons.Outlined.Public, Badge.Indigo, tr("Automatic"), colors, Place.ONLY, Modifier.focusRequester(first),
+                onClick = {
+                    if (!looking) {
+                        looking = true
+                        problem = null
+                        scope.launch {
+                            val at = runCatching { app.weather.around() }.getOrNull()
+                            looking = false
+                            if (at == null) problem = tr("No connection") else {
+                                app.weather.use(at)
+                                onDone()
+                            }
+                        }
+                    }
+                }
+            ) {
+                if (looking) Spinner(20.dp, colors.content)
+                else place?.takeIf { it.byAddress }?.let {
+                    if (it.name.isNotBlank()) RowValue(it.name, colors)
+                    Icon(Icons.Filled.Check, contentDescription = null, tint = colors.chromeButton, modifier = Modifier.padding(start = 10.dp).size(22.dp))
+                }
+            }
+        }
+        PaneNote(tr("Automatic goes by your internet address and can be a town off. Only the rough area is ever sent, to about 10 km."), colors)
+        Spacer(Modifier.height(22.dp))
+        TvTextField(typed, { typed = it }, tr("City"), colors.chromeButton, Modifier.fillMaxWidth())
+        problem?.let { PaneNote(it, colors, wrong = true) }
+        if (towns.isNotEmpty()) Spacer(Modifier.height(12.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(tvRowGap())) {
+            towns.forEachIndexed { i, town ->
+                TvSettingRow(
+                    null, Color.Transparent, listOf(town.name, town.region).filter { it.isNotBlank() }.joinToString(", "), colors, placeOf(i, towns.size),
+                    onClick = {
+                        app.weather.use(town)
+                        onDone()
+                    }
+                )
             }
         }
     }
@@ -706,6 +843,10 @@ private fun SceneTile(scene: Scene.Tile, colors: ArtworkColors, modifier: Modifi
         if (art != null) Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = shown.value }) {
             drawImage(art, dstSize = IntSize(size.width.toInt() + 1, size.height.toInt() + 1), filterQuality = FilterQuality.Medium)
         }
+        if (scene.live) Box(
+            Modifier.padding(6.dp).size(22.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.42f)),
+            contentAlignment = Alignment.Center
+        ) { Icon(Icons.Outlined.LocationOn, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp)) }
     }
 }
 
@@ -789,6 +930,8 @@ private fun CountryPane(country: String?, colors: ArtworkColors, onDone: (String
     LaunchedEffect(Unit) { first.requestWhenReady(attempts = 12) }
     BackHandler { onDone(country, false) }
     val grid = rememberLazyGridState(initialFirstVisibleItemIndex = if (start < 9) 0 else start - 4)
+    val top = rememberTvTop { grid.animateScrollToItem(0) }
+    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides top.spec) {
     LazyVerticalGrid(
         state = grid,
         columns = GridCells.Fixed(2),
@@ -802,6 +945,7 @@ private fun CountryPane(country: String?, colors: ArtworkColors, onDone: (String
             val real = code ?: StoreRegion.automatic
             Row(
                 Modifier
+                    .then(if (i < 2) top.first(i) else Modifier)
                     .then(if (i == start) Modifier.focusRequester(first) else Modifier)
                     .semantics { role = Role.RadioButton; selected = code == country }
                     .tvFocusableRow(accent = colors.chromeButton, shape = RoundedCornerShape(20.dp), rest = tvPlainCard(colors), onClick = { onDone(code, true) })
@@ -823,6 +967,7 @@ private fun CountryPane(country: String?, colors: ArtworkColors, onDone: (String
                 if (code == country) Icon(Icons.Filled.Check, contentDescription = null, tint = colors.chromeButton, modifier = Modifier.size(22.dp))
             }
         }
+    }
     }
 }
 
@@ -973,7 +1118,13 @@ private fun GPodderRows(sync: GPodderSync, colors: ArtworkColors, door: FocusReq
 private fun AboutPane(colors: ArtworkColors, door: FocusRequester) {
     val updater = (LocalContext.current.applicationContext as GlassCastApp).updates
     val update by updater.state.collectAsStateWithLifecycle()
-    var thanks by remember { mutableStateOf(false) }
+    // The page whose code is up, and the last one that was, while it goes.
+    var code by remember { mutableStateOf<String?>(null) }
+    var last by remember { mutableStateOf(BUY_ME_A_COFFEE) }
+    fun show(url: String) {
+        last = url
+        code = url.takeIf { it != code }
+    }
     val u = update
     val busy = u is UpdateState.Downloading || u is UpdateState.Checking
     Pane(tr("About"), colors) {
@@ -1013,11 +1164,10 @@ private fun AboutPane(colors: ArtworkColors, door: FocusRequester) {
                 if (busy) Spinner(20.dp, colors.content)
                 else if (u is UpdateState.UpToDate) Icon(Icons.Filled.Check, contentDescription = null, tint = colors.chromeButton, modifier = Modifier.size(24.dp))
             }
-            // The phone opens the page. Here it's a code for a phone to open it by.
-            TvSettingRow(
-                Icons.Outlined.LocalCafe, Badge.Yellow, tr("Buy Me a Coffee"), colors, Place.FOOT, glyph = ChromeInk,
-                onClick = { thanks = !thanks }
-            )
+            // The phone opens these pages. Here it's a code for a phone to open them by.
+            TvSettingRow(Icons.Outlined.Public, Badge.Blue, tr("Website"), colors, Place.MIDDLE, onClick = { show(THE_GLASS_MAKER) })
+            TvSettingRow(Icons.Outlined.ChatBubbleOutline, Badge.Teal, tr("Contact on X"), colors, Place.MIDDLE, onClick = { show(CONTACT) })
+            TvSettingRow(Icons.Outlined.LocalCafe, Badge.Yellow, tr("Buy Me a Coffee"), colors, Place.FOOT, glyph = ChromeInk, onClick = { show(BUY_ME_A_COFFEE) })
         }
         val note = when (u) {
             is UpdateState.UpToDate -> tr("GlassCast {0} — up to date.", updater.currentVersion)
@@ -1029,14 +1179,14 @@ private fun AboutPane(colors: ArtworkColors, door: FocusRequester) {
         }
         if (note != null) PaneNote(note, colors, wrong = u is UpdateState.Failed)
         AnimatedVisibility(
-            visible = thanks,
+            visible = code != null,
             enter = fadeIn(tween(200)) + expandVertically(tween(240)),
             exit = fadeOut(tween(120)) + shrinkVertically(tween(200))
         ) {
             Row(Modifier.padding(start = 6.dp, top = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                QrPicture(BUY_ME_A_COFFEE, Modifier.size(128.dp).clip(RoundedCornerShape(16.dp)).background(Color.White).padding(12.dp))
+                QrPicture(last, Modifier.size(128.dp).clip(RoundedCornerShape(16.dp)).background(Color.White).padding(12.dp))
                 Spacer(Modifier.width(20.dp))
-                Text(BUY_ME_A_COFFEE.substringAfter("://"), style = MaterialTheme.typography.bodyMedium, color = colors.contentVariant)
+                Text(last.substringAfter("://"), style = MaterialTheme.typography.bodyMedium, color = colors.contentVariant)
             }
         }
     }

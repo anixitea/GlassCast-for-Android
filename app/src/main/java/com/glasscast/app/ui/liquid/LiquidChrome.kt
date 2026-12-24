@@ -1,5 +1,6 @@
 package com.glasscast.app.ui.liquid
 
+import com.glasscast.app.data.art
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -254,8 +255,13 @@ internal fun LiquidMiniWords(
     clearOf: (() -> Float)? = null,
     /** What the wave's height follows; null for an even one. */
     voice: (() -> Float)? = Speaking,
+    /** It's the app's own mini player, and says where each of these is ([MiniHome]). */
+    home: Boolean = false,
+    /** Only what stays behind on the way to the player: the show. The rest goes along, and is the player's own by then. */
+    rest: Boolean = false,
     onPlayPause: () -> Unit = {}
 ) {
+    fun Modifier.said(tell: (androidx.compose.ui.geometry.Rect) -> Unit) = if (!home) this else with(MiniHome) { told(tell) }
     Row(
         modifier.padding(start = LiquidArtInset + LiquidArt + 14.dp, end = LiquidArtInset),
         verticalAlignment = Alignment.CenterVertically
@@ -272,9 +278,10 @@ internal fun LiquidMiniWords(
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleSmall,
-                color = tones.onContainer,
+                color = if (rest) Color.Transparent else tones.onContainer,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.said { MiniHome.title = it }
             )
             Text(
                 text = show,
@@ -284,7 +291,7 @@ internal fun LiquidMiniWords(
                 overflow = TextOverflow.Ellipsis
             )
             Spacer(Modifier.height(5.dp))
-            com.glasscast.app.ui.WavySlider(
+            if (rest) Spacer(Modifier.height(8.dp)) else com.glasscast.app.ui.WavySlider(
                 progress = progress,
                 playing = isPlaying && waveLine,
                 color = tones.primary,
@@ -296,16 +303,19 @@ internal fun LiquidMiniWords(
                 showThumb = false,
                 loading = loading,
                 frameRate = 30,
-                voice = voice
+                voice = voice,
+                modifier = Modifier.said { MiniHome.line = it }
             )
         }
         Spacer(Modifier.width(12.dp))
-        com.glasscast.app.ui.MiniPlayButton(
-            isPlaying = isPlaying,
-            fill = tones.filled(),
-            tint = tones.onPrimary,
-            onClick = onPlayPause
-        )
+        if (rest) Spacer(Modifier.width(48.dp)) else Box(Modifier.said { MiniHome.play = it }) {
+            com.glasscast.app.ui.MiniPlayButton(
+                isPlaying = isPlaying,
+                fill = tones.filled(),
+                tint = tones.onPrimary,
+                onClick = onPlayPause
+            )
+        }
     }
 }
 
@@ -350,7 +360,7 @@ fun LiquidAccessory(
     modifier = modifier
 ) {
     Artwork(
-        url = episode.imageUrl.ifBlank { feed?.imageUrl.orEmpty() },
+        url = episode.art(feed),
         sizeDp = LiquidArt,
         corner = 0.dp,
         fill = true,
@@ -390,6 +400,7 @@ internal fun LiquidMini(
     val clip = remember { androidx.compose.ui.graphics.Path() }
     val arc = remember { androidx.compose.ui.graphics.Path() }
     val measure = remember { androidx.compose.ui.graphics.PathMeasure() }
+    val titleSp = MaterialTheme.typography.titleSmall.fontSize.value
     if (home) SideEffect {
         MiniArtShape.sea = false
         MiniArtShape.seven = true
@@ -398,6 +409,14 @@ internal fun LiquidMini(
         MiniHome.color = lerp(backdrop?.ground ?: tones.surface, tones.container, 0.76f)
         MiniHome.solid = false
         MiniHome.tones = tones
+        MiniHome.page = backdrop
+        // Over the name in the player, and under it here: it doesn't go along.
+        MiniHome.show = null
+        MiniHome.ink = tones.onContainer
+        MiniHome.accent = tones.primary
+        MiniHome.fill = tones.filled()
+        MiniHome.glyph = tones.onPrimary
+        MiniHome.titleSp = titleSp
     }
 
     Box(
@@ -455,6 +474,7 @@ internal fun LiquidMini(
             loading = loading,
             tones = tones,
             voice = if (home) Speaking else null,
+            home = home,
             onPlayPause = {
                 haptics.play(if (isPlaying) Haptic.Pause else Haptic.Resume)
                 onPlayPause()

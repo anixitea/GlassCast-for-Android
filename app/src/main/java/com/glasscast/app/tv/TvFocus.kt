@@ -1,5 +1,9 @@
 package com.glasscast.app.tv
 
+import kotlinx.coroutines.CoroutineScope
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Stable
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -333,6 +337,64 @@ fun rememberTvBringIntoView(margin: Dp = 48.dp): BringIntoViewSpec {
     val px = with(LocalDensity.current) { margin.toPx() }
     return remember(px) { TvBringIntoView(px) }
 }
+
+/**
+ * A page that goes all the way back up (2.7.5). Its name stands over the first
+ * thing the remote stops at, and a list scrolls no further than what the
+ * remote's on needs: coming back up, it stopped with the name cut in half, and
+ * there was nothing above to press for the rest of it. With the remote on the
+ * page's first line ([first]) the page goes to its top.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Stable
+internal class TvTop(private val scope: CoroutineScope, private val usual: BringIntoViewSpec, private val toTop: suspend () -> Unit) {
+    private val on = HashSet<Any>()
+
+    /** For everything on the page's first line, each with a [name] of its own. */
+    fun first(name: Any): Modifier = Modifier.onFocusChanged {
+        if (it.hasFocus) {
+            if (on.add(name)) scope.launch { toTop() }
+        } else on.remove(name)
+    }
+
+    /** For the page's list: it leaves the first line to that. What's in a line and scrolls sideways has [usual]. */
+    val spec: BringIntoViewSpec = object : BringIntoViewSpec {
+        override val scrollAnimationSpec: AnimationSpec<Float> = usual.scrollAnimationSpec
+        override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
+            if (on.isNotEmpty()) 0f else usual.calculateScrollDistance(offset, size, containerSize)
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun rememberTvTop(toTop: suspend () -> Unit): TvTop {
+    val scope = rememberCoroutineScope()
+    val usual = LocalBringIntoViewSpec.current
+    return remember(usual) { TvTop(scope, usual, toTop) }
+}
+
+/** The same for a page that's all there at once ([scroll]): if only its name, which is [name] tall, would be left over the top, it goes too. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun rememberTvTopOf(scroll: androidx.compose.foundation.ScrollState, name: Dp): BringIntoViewSpec {
+    val usual = LocalBringIntoViewSpec.current
+    val px = with(LocalDensity.current) { name.toPx() }
+    return remember(usual, scroll, px) {
+        object : BringIntoViewSpec {
+            override val scrollAnimationSpec: AnimationSpec<Float> = usual.scrollAnimationSpec
+            override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+                val by = usual.calculateScrollDistance(offset, size, containerSize)
+                return if (by < 0f && scroll.value + by < px) -scroll.value.toFloat() else by
+            }
+        }
+    }
+}
+
+/** [content] scrolling as every list does, inside a page that goes by [TvTop]. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun TvUsualScroll(content: @Composable () -> Unit) =
+    CompositionLocalProvider(LocalBringIntoViewSpec provides rememberTvBringIntoView(), content = content)
 
 // ------------------------------------------------------------ hold select
 

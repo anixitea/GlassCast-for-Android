@@ -68,7 +68,8 @@ sealed interface UpdateState {
 class AppUpdater(private val context: Context) {
 
     companion object {
-        const val REPO = "anixitea/GlassCast-for-Android"
+        /** By its number first, which stays the same whatever it or its owner is called, then by name. */
+        private val REPOS = listOf("repositories/1394365069", "repos/theglassmaker/GlassCast-for-Android")
         private const val CHECK_EVERY_MS = 12L * 60 * 60 * 1000
         private const val KEY_LAST_CHECK = "last_check"
         private const val KEY_DISMISSED = "dismissed_version"
@@ -194,7 +195,18 @@ class AppUpdater(private val context: Context) {
     // ------------------------------------------------------------------ network
 
     private fun fetchLatest(): AppRelease? {
-        val conn = (URL("https://api.github.com/repos/$REPO/releases/latest").openConnection() as HttpURLConnection).apply {
+        var wrong: Exception? = null
+        for (repo in REPOS) try {
+            fetchLatest(repo)?.let { return it }
+        } catch (e: java.io.IOException) {
+            wrong = e
+        }
+        wrong?.let { throw it }
+        return null
+    }
+
+    private fun fetchLatest(repo: String): AppRelease? {
+        val conn = (URL("https://api.github.com/$repo/releases/latest").openConnection() as HttpURLConnection).apply {
             connectTimeout = 10_000
             readTimeout = 10_000
             setRequestProperty("Accept", "application/vnd.github+json")

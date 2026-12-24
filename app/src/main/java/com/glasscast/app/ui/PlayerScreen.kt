@@ -1,5 +1,6 @@
 package com.glasscast.app.ui
 
+import com.glasscast.app.data.art
 import com.glasscast.app.ui.seaglass.drawSeaWash
 import com.glasscast.app.ui.seaglass.clearGlass
 import androidx.compose.foundation.layout.displayCutout
@@ -94,6 +95,7 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
@@ -134,6 +136,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.geometry.isSpecified
@@ -270,7 +273,7 @@ internal fun PlayerScreen(
     shuffleShow: Boolean = false,
     onShuffleShow: (Boolean) -> Unit = {}
 ) {
-    val art = episode.imageUrl.ifBlank { feed?.imageUrl.orEmpty() }
+    val art = episode.art(feed)
     val (colors, _) = rememberArtworkColors(art)
     // Ad breaks, colored on the progress line while Skip ads is on.
     val adBreaks by AdSkipper.breaks.collectAsStateWithLifecycle()
@@ -469,6 +472,18 @@ internal fun PlayerScreen(
     var minimizing by remember { mutableStateOf(false) }
     val minimizeDensity = LocalDensity.current
     val toMini = remember(minimizeDensity) { Minimize(minimizeDensity).also { it.fadingIn = morphs && !fading } }
+    val window = androidx.compose.ui.platform.LocalView.current
+    SideEffect { toMini.screen = screenCorner(window) }
+    // The name, the line and play go along with the cover (PlayerFlight.kt).
+    val flight = remember(toMini) {
+        Flight(
+            release = { release.value },
+            between = { here, there -> toMini.between(here, there, dragOffset.value, release.value) },
+            there = { toMini.seen(it) },
+            under = { here, there -> toMini.under(here, there, dragOffset.value, release.value) },
+            within = { y, room -> toMini.within(y, room, dragOffset.value, release.value) }
+        )
+    }
     LaunchedEffect(Unit) {
         if (release.value > 0f && !lift.opening) {
             release.animateTo(0f, MinimizeSpring)
@@ -520,13 +535,16 @@ internal fun PlayerScreen(
     // From wherever the finger left it: the card and its cover close on the
     // mini player together, both worked out from [release] every frame.
     // No haptic: closing the player isn't an event to feel (Jonathan, 2.4).
-    fun minimize() {
+    // Thrown, it goes on as fast as the finger had it ([speed], in pixels a
+    // second), and doesn't stop for a moment first and set off again.
+    fun minimize(speed: Float = 0f) {
         if (minimizing) return
         minimizing = true
         haptics.play(Haptic.Select)
         toMini.fadingIn = false
         onMinimize?.invoke()
-        scope.launch { release.animateTo(1f, MinimizeSpring) }
+        val left = (toMini.home().card.top - dragOffset.value).coerceAtLeast(screenHeight * 0.2f)
+        scope.launch { release.animateTo(1f, MinimizeSpring, initialVelocity = (speed / left).coerceIn(0f, 7f)) }
     }
 
     // The mini player or the bubble pulled up (2.7; see PlayerLift): the card
@@ -564,7 +582,7 @@ internal fun PlayerScreen(
             release.animateTo(0f, MinimizeSpring)
             toMini.fadingIn = false
         } else {
-            minimize()
+            minimize(lift.velocity)
         }
     }
 
@@ -573,7 +591,7 @@ internal fun PlayerScreen(
         scope.launch {
             if (dragOffset.value > dismissThreshold || velocity > 1800f) {
                 if (!landscapeScreen && onMinimize != null) {
-                    minimize()
+                    minimize(velocity)
                     return@launch
                 }
                 if (landscapeScreen) {
@@ -605,6 +623,9 @@ internal fun PlayerScreen(
         scope.launch { expand.snapTo((expand.value - amount / panelTravel).coerceIn(0f, 1f)) }
     }
 
+    // How fast a flick is, as fast for the finger on any screen.
+    val flick = with(LocalDensity.current) { 320.dp.toPx() }
+
     /*
      * Open or closed, decided on release by velocity first and position second:
      * a flick either way wins, a slow drag goes wherever it was left nearest.
@@ -613,8 +634,8 @@ internal fun PlayerScreen(
      */
     fun settlePanel(velocity: Float) {
         val open = when {
-            velocity < -1200f -> true
-            velocity > 1200f -> false
+            velocity < -flick -> true
+            velocity > flick -> false
             else -> expand.value > 0.5f
         }
         if (open != expand.value >= 0.5f) haptics.play(if (open) Haptic.Expand else Haptic.Select)
@@ -628,7 +649,7 @@ internal fun PlayerScreen(
 
     fun openPanel(tab: PanelTab) {
         if (expand.value > 0.5f && panelTab == tab) {
-            settlePanel(2000f)
+            settlePanel(flick * 2f)
         } else {
             panelTab = tab
             haptics.play(Haptic.Expand)
@@ -638,7 +659,7 @@ internal fun PlayerScreen(
         }
     }
 
-    BackHandler(enabled = expand.value > 0.5f) { settlePanel(2000f) }
+    BackHandler(enabled = expand.value > 0.5f) { settlePanel(flick * 2f) }
     // Back closes it the same way the drag does.
     BackHandler(enabled = expand.value <= 0.5f && !landscapeScreen && onMinimize != null && !minimizing) { minimize() }
 
@@ -686,22 +707,20 @@ internal fun PlayerScreen(
                                 shape = toMini.outline(card.translate(0f, -card.top), d, r, home)
                             }
                             clip = true
-                            // The bubble and glass have no card to land on: it fades into them.
-                            // Material Glass's lands first. It has the mini player's
-                            // own words on by then (LiquidMiniWords), so it gives way
-                            // to the same thing in the same place; any sooner and
-                            // they were there twice, one above the other.
-                            val same = glassPlayer != null && home.wide
-                            var shown = if (home.solid) 1f
-                            else if (same) 1f - smoothstep((r - 0.955f) / 0.045f)
+                            // On the mini player it's the same as the mini player,
+                            // with the same things in the same places, so it's
+                            // there from the start and gives way once it's landed.
+                            // (It faded, and for two frames either way there was
+                            // some of both, a few pixels apart.)
+                            var shown = if (flight.on()) (if (minimizing) 1f - smoothstep((r - 0.990f) / 0.009f) else 1f)
+                            else if (home.solid) 1f
                             else if (glassPlayer != null) 1f - smoothstep((r - 0.84f) / 0.16f)
                             else 1f - smoothstep((r - 0.5f) / 0.5f)
-                            // Opening, it comes up over the mini player in its
-                            // first steps, so the mini player's words go under it
-                            // rather than vanishing.
-                            if (toMini.fadingIn) {
+                            // The bubble hasn't room for them: opening, it comes
+                            // up over that in its first steps.
+                            if (toMini.fadingIn && !flight.on()) {
                                 shown = if (toMini.lifted) smoothstep(arriving.value / 0.3f)
-                                else minOf(shown, ((1f - r) / if (same) 0.045f else 0.2f).coerceIn(0f, 1f))
+                                else minOf(shown, ((1f - r) / 0.2f).coerceIn(0f, 1f))
                             }
                             alpha = shown
                         }
@@ -717,16 +736,16 @@ internal fun PlayerScreen(
                      * movement belongs to it, so it can't be dismissed from
                      * underneath the queue.
                      */
-                    var velocity = 0f
+                    val speed = androidx.compose.ui.input.pointer.util.VelocityTracker()
                     detectVerticalDragGestures(
                         onDragStart = {
-                            velocity = 0f
+                            speed.resetTracking()
                             draggingPanel = expand.value > 0f
                         },
                         onVerticalDrag = { change, amount ->
+                            speed.addPointerInputChange(change)
                             change.consume()
                             if (minimizing) return@detectVerticalDragGestures
-                            velocity = amount
                             if (!draggingPanel && dragOffset.value == 0f && amount < 0f) {
                                 draggingPanel = true
                             }
@@ -738,7 +757,8 @@ internal fun PlayerScreen(
                             }
                         },
                         onDragEnd = {
-                            if (draggingPanel) settlePanel(velocity * 60f) else settle(velocity * 60f)
+                            val gone = speed.calculateVelocity().y
+                            if (draggingPanel) settlePanel(gone) else settle(gone)
                             draggingPanel = false
                         },
                         onDragCancel = {
@@ -873,9 +893,21 @@ internal fun PlayerScreen(
                 sideways = landscape,
                 aspect = if (landscape) screenH / artWidth else artHeight / screenW,
                 veil = glassPlayer?.takeIf { !it.dark }?.surface,
+                water = glassPlayer != null && com.glasscast.app.ui.liquid.GlassFinish.liquid,
+                playing = isPlaying,
                 modifier = Modifier.fillMaxSize()
             )
-            if (!landscape) MinimizeWash(toMini, { dragOffset.value }, { release.value }, closeFace, late = glassPlayer != null)
+            val barWears = MiniHome.tones
+            if (!landscape && glassPlayer != null && barWears != null) GlassFace(
+                page = MiniHome.page,
+                tones = barWears,
+                release = { if (toMini.home().fills) 0f else release.value.coerceIn(0f, 1f) },
+                card = { toMini.home().let { h -> toMini.card(dragOffset.value, release.value, h).let { it.translate(0f, -it.top) } } },
+                cover = { toMini.art(toMini.natural, dragOffset.value, release.value, toMini.home()) },
+                corner = { toMini.home().let { h -> toMini.outline(Rect.Zero, dragOffset.value, release.value, h).top } },
+                place = { toMini.origin + Offset(0f, toMini.card(dragOffset.value, release.value, toMini.home()).top) }
+            )
+            else if (!landscape && glassPlayer == null) MinimizeWash(toMini, { dragOffset.value }, { release.value }, closeFace)
 
             // ---- sharp artwork, dissolving into its own blur ----
             PlayerArtwork(
@@ -977,7 +1009,12 @@ internal fun PlayerScreen(
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .graphicsLayer { alpha = chromeLeft() }
+                        .graphicsLayer {
+                            // It goes with them to the mini player, and comes back with them.
+                            val to = if (flight.along() > 0f) flight.title()?.centerLeft else null
+                            alpha = if (to == null) chromeLeft() else flight.rest()
+                            translationY = if (to == null) 0f else flight.name(to).y - flight.name.y
+                        }
                         .drawBehind {
                             val path = wordsPath.value ?: return@drawBehind
                             val up = expand.value.coerceIn(0f, 1f)
@@ -1171,7 +1208,27 @@ internal fun PlayerScreen(
             // with the card, and go at once as it closes on the mini player
             // (and come last as it grows out of it).
             val fullHeight = maxHeight
-            Box(Modifier.fillMaxSize().graphicsLayer { alpha = (1f - release.value / 0.25f).coerceIn(0f, 1f) * toMini.words(dragOffset.value) * (written?.value ?: 1f) }) {
+            val coverHole = remember { androidx.compose.ui.graphics.Path() }
+            // The four that are on the mini player too go along with it
+            // instead, and the rest goes and comes round them (PlayerFlight.kt).
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .onPlaced { flight.sheet = it }
+                    .graphicsLayer {
+                        alpha = (if (flight.on()) 1f else (1f - release.value / 0.25f).coerceIn(0f, 1f)) *
+                            toMini.words(dragOffset.value) * (written?.value ?: 1f)
+                    }
+                    .drawWithContent {
+                        // The cover's beside them as it sets off, and growing:
+                        // it goes over them, not they over it.
+                        if (flight.along() < 0.72f) return@drawWithContent drawContent()
+                        val at = toMini.art(toMini.natural, dragOffset.value, release.value, toMini.home())
+                        coverHole.reset()
+                        coverHole.addRoundRect(RoundRect(at, CornerRadius(at.width * MiniArtShape.roundness * release.value.coerceIn(0f, 1f))))
+                        clipPath(coverHole, androidx.compose.ui.graphics.ClipOp.Difference) { this@drawWithContent.drawContent() }
+                    }
+            ) {
             /*
              * ---- the morph ----
              *
@@ -1194,14 +1251,32 @@ internal fun PlayerScreen(
             val titleFull = DpRect(colLeft, titleTop, if (seaPortrait || topButtons) colW else colW - iconsWidth - 4.dp, 60.dp)
             val titleCompact = DpRect(cLeft, compactTop, cW - 178.dp - 12.dp, 48.dp)
             val titleScale = mix(1f, 0.8f, e)
+            // How big the name is on the mini player, of its size here, and where its middle is in the block.
+            val nameEnd = MiniHome.titleSp / MaterialTheme.typography.headlineMedium.fontSize.value
+            val blockAt = with(density) { Offset(titleFull.x.toPx(), titleFull.y.toPx()) }
+            if (glassPlayer == null) flight.over = 0f
             Column(
                 Modifier
                     .offset(mix(titleFull.x, titleCompact.x, e), mix(titleFull.y, titleCompact.y, e))
                     .width(mix(titleFull.w, titleCompact.w / 0.8f, e))
                     .graphicsLayer {
-                        scaleX = titleScale
-                        scaleY = titleScale
-                        transformOrigin = TransformOrigin(0f, 0f)
+                        flight.block = blockAt
+                        val r = flight.along()
+                        val to = if (r > 0f) flight.title() else null
+                        if (to == null) {
+                            scaleX = titleScale
+                            scaleY = titleScale
+                            transformOrigin = TransformOrigin(0f, 0f)
+                        } else {
+                            // On its way to the mini player, the name to the name's
+                            // place there and what's round it with it.
+                            val now = flight.name(to.centerLeft)
+                            transformOrigin = TransformOrigin(0f, (flight.name.y - flight.block.y) / size.height.coerceAtLeast(1f))
+                            scaleX = mix(1f, nameEnd, r)
+                            scaleY = scaleX
+                            translationX = now.x - flight.name.x
+                            translationY = now.y - flight.name.y
+                        }
                     }
                     // The title and show name lead to the show's page.
                     .clickable(
@@ -1228,13 +1303,17 @@ internal fun PlayerScreen(
                     style = MaterialTheme.typography.titleMedium,
                     color = androidx.compose.ui.graphics.lerp(glassPlayer.primary, glassPlayer.onSurface, if (glassPlayer.dark) 0.12f else 0.42f),
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.tallAs { flight.over = it }.graphicsLayer { alpha = flight.rest() }
                 )
                 key(episode.guid) {
                     ScrollOnceTitle(
                         text = episode.title,
                         style = MaterialTheme.typography.headlineMedium,
-                        color = onPlayer
+                        color = onPlayer,
+                        ink = { flight.ink(onPlayer, MiniHome.ink) },
+                        back = { flight.along() },
+                        modifier = Modifier.lengthens(flight, nameEnd)
                     )
                 }
                 if (playerGlass != null && !landscape && fade > 0f) {
@@ -1245,18 +1324,37 @@ internal fun PlayerScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = onPlayerDim,
                         maxLines = 1,
-                        modifier = Modifier.graphicsLayer { alpha = fade }
+                        modifier = Modifier.graphicsLayer { alpha = fade * flight.rest() }
                     )
                 }
-                if (glassPlayer == null) Text(
-                    text = feed?.title.orEmpty(),
+                if (glassPlayer == null) {
                     // Sea Glass sets the show in the sans, under the serif title.
-                    style = if (tokens != null) MaterialTheme.typography.titleSmall.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
-                    else MaterialTheme.typography.titleMedium,
-                    color = seaInk ?: onPlayerDim,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                    val style = if (tokens != null) MaterialTheme.typography.titleSmall.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
+                    else MaterialTheme.typography.titleMedium
+                    val own = seaInk ?: onPlayerDim
+                    val showEnd = MaterialTheme.typography.bodySmall.fontSize.value / style.fontSize.value
+                    Text(
+                        text = feed?.title.orEmpty(),
+                        style = style,
+                        color = own,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        // Under the name there too, and not so much smaller, so nearer to it.
+                        modifier = Modifier
+                            .graphicsLayer {
+                                val r = flight.along()
+                                val name = if (r > 0f) flight.title() else null
+                                val to = (if (name != null) flight.show() else null) ?: return@graphicsLayer
+                                val block = mix(1f, nameEnd, r)
+                                val gap = (flight.tall + size.height) / 2f
+                                transformOrigin = TransformOrigin(0f, 0.5f)
+                                scaleX = mix(1f, showEnd, r) / block
+                                scaleY = scaleX
+                                translationY = mix(gap, to.center.y - name!!.center.y, r) / block - gap
+                            }
+                            .inked { if (flight.along() > 0f) flight.ink(own, MiniHome.ink.copy(alpha = 0.70f)) else null }
+                    )
+                }
             }
 
             // Simple Player has no button for it.
@@ -1275,7 +1373,7 @@ internal fun PlayerScreen(
                         .offset(colLeft, statusInset + 14.dp)
                         .width(colW)
                         .height(44.dp)
-                        .graphicsLayer { alpha = fade },
+                        .graphicsLayer { alpha = fade * flight.rest() },
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
@@ -1315,7 +1413,7 @@ internal fun PlayerScreen(
                     Modifier
                         .offset(colLeft + colW - iconsWidth, titleTop + 8.dp)
                         .width(iconsWidth)
-                        .graphicsLayer { alpha = fade },
+                        .graphicsLayer { alpha = fade * flight.rest() },
                     horizontalArrangement = Arrangement.spacedBy(if (playerGlass != null) 8.dp else 0.dp, Alignment.End),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -1334,6 +1432,8 @@ internal fun PlayerScreen(
                 DpRect(cLeft, compactWaveTop, cW, 18.dp),
                 e
             )
+            // Its left end and middle, in its place.
+            val lineAt: () -> Offset = { with(density) { Offset(sliderRect.x.toPx(), (sliderRect.y + sliderRect.h / 2).toPx()) } }
             WavySlider(
                 progress = if (scrubbing) scrubValue else progress,
                 // Wave line off: the line lies flat and still.
@@ -1365,9 +1465,13 @@ internal fun PlayerScreen(
                     haptics.play(Haptic.Select)
                     scrubbing = false
                 },
+                ink = { flight.ink(seaInk ?: glassPlayer?.primary ?: onPlayer, MiniHome.accent) },
+                thumb = { flight.rest() },
                 modifier = Modifier
                     .offset(sliderRect.x, sliderRect.y)
                     .width(sliderRect.w)
+                    // (Its stroke there, over its stroke here.)
+                    .flies(flight, 2.6f / 4.5f) { flight.line() }
             )
 
             if (fade > 0f) {
@@ -1375,7 +1479,12 @@ internal fun PlayerScreen(
                     Modifier
                         .offset(colLeft, timesTop)
                         .width(colW)
-                        .graphicsLayer { alpha = fade }
+                        .graphicsLayer {
+                            alpha = fade * flight.rest()
+                            val off = flight.off(lineAt())
+                            translationX = off.x
+                            translationY = off.y
+                        }
                 ) {
                     Text(
                         text = formatTime(shownPosition),
@@ -1486,12 +1595,18 @@ internal fun PlayerScreen(
                 backSlot, mix(fullSlots[2], compactSlots[1], e), aheadSlot,
                 if (playerGlass != null) behind(fullSlots[4], aheadSlot) else mix(fullSlots[4], rightEdge, e)
             )
+            /*
+             * On the way to the mini player it's only play that goes, and it
+             * has taken the others in by the time it's half way there; coming
+             * back they're let out again as it gets to its place.
+             */
+            val apart: () -> Float = { split.value * (1f - com.glasscast.app.ui.liquid.smooth(0.06f, 0.50f, flight.along())) }
             /** A side button's way into play: both edges move by this much. */
             fun tuck(i: Int): Dp {
                 if (playerGlass == null) return 0.dp
                 val home = nowSlots[i].x + nowSlots[i].w / 2
                 val play = nowSlots[2].x + nowSlots[2].w / 2
-                return (play - home) * (1f - split.value)
+                return (play - home) * (1f - apart())
             }
             fun placed(i: Int): () -> EdgeShift = {
                 val shift = edges(i)()
@@ -1500,32 +1615,66 @@ internal fun PlayerScreen(
             }
             // The symbols come up once their piece is nearly clear of play.
             val sideShown: () -> Float = {
-                if (playerGlass == null) 1f else com.glasscast.app.ui.liquid.smooth(0.62f, 0.95f, split.value)
+                if (playerGlass == null) flight.rest() else com.glasscast.app.ui.liquid.smooth(0.62f, 0.95f, apart())
+            }
+            /** Play's middle in its place, in px. */
+            fun Density.playStands() = Offset((nowSlots[2].x + nowSlots[2].w / 2).toPx(), (nowSlots[2].y + nowSlots[2].h / 2).toPx())
+            /** How big play is by [r] of the way, of its size here. The others keep to it. */
+            fun Density.playSize(to: Rect, r: Float) = mix(1f, to.height / nowSlots[2].h.toPx().coerceAtLeast(1f), r)
+            /** And where its middle is by then, always with as much of the card under it as it has on the mini player. */
+            fun Density.playGoes(to: Rect, r: Float) = flight.at(playStands(), to.center, nowSlots[2].h.toPx() * playSize(to, r) / 2f + 10.dp.toPx())
+            /** How much narrower it is than that makes it, on each side: it's as wide as it's tall there. */
+            val narrower: () -> Dp = {
+                val r = flight.along()
+                val to = if (r > 0f) flight.play() else null
+                if (to == null) 0.dp else with(density) {
+                    val w = nowSlots[2].w.toPx()
+                    ((w - mix(w, to.width, r) / playSize(to, r)) / 2f).toDp()
+                }
             }
             if (playerGlass != null && glassPlayer != null) {
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .meltGlass(playerGlass, glassPlayer.dark) {
+                        .meltGlass(playerGlass, glassPlayer.dark, blur = com.glasscast.app.ui.liquid.GlassFinish.buttonBlur) {
                             calm = 2f
-                            val s = split.value
+                            val s = apart()
                             melt = maxOf(26f * com.glasscast.app.ui.liquid.meltBell(s), 14f * com.glasscast.app.ui.liquid.meltBell(slipped))
-                            val quietly = com.glasscast.app.ui.liquid.GlassFinish.Color
-                            val filled = quietly + 0.12f
+                            val quietly = com.glasscast.app.ui.liquid.GlassFinish.Button
+                            val filled = com.glasscast.app.ui.liquid.GlassFinish.Filled
+                            finish = 1f
                             fun under(i: Int, c: Color, ink: Color) =
                                 androidx.compose.ui.graphics.lerp(c, ink, 0.13f * swells[i].value.coerceIn(0f, 1f))
+                            // On its way to the mini player or back: where play is by
+                            // now, and how big, and everything here goes by that.
+                            val r = flight.along()
+                            val to = if (r > 0f) flight.play() else null
+                            val px = density.density
+                            val stands = density.playStands()
+                            val now = if (to == null) stands else density.playGoes(to, r)
+                            val k = if (to == null) 1f else density.playSize(to, r)
+                            fun put(
+                                x: Float, y: Float, w: Float, h: Float, c: Color, strength: Float, ink: Color,
+                                inkTo: Color = ink, turned: Float = 0f, corner: Float = 999f
+                            ) = piece(
+                                now.x / px + (x - stands.x / px) * k, now.y / px + (y - stands.y / px) * k,
+                                w * k, h * k, c, strength, ink, inkTo, turned, corner = corner * k
+                            )
                             // Play is in front, and takes them in: it swells a little as
                             // they go, and once they're all in it (the spring runs past
                             // its end) it gives sideways and settles.
                             val at = nowSlots[2]
                             val give = edges(2)()
                             val gulp = 5f * com.glasscast.app.ui.liquid.meltBell(s) + 90f * (-s).coerceIn(0f, 0.12f)
-                            val playX = (at.x + give.left).value - gulp / 2f
-                            val playW = (at.w - give.left + give.right).value + gulp
+                            val thin = narrower().value
+                            val playX = (at.x + give.left).value - gulp / 2f + thin
+                            val playW = (at.w - give.left + give.right).value + gulp - thin * 2f
                             val playH = at.h.value - gulp * 0.35f
-                            piece(
+                            put(
                                 playX, at.y.value + (at.h.value - playH) / 2f, playW, playH,
-                                under(2, glassPlayer.primary, glassPlayer.onPrimary), filled, glassPlayer.onPrimary, corner = playH * playRound
+                                flight.color(under(2, glassPlayer.primary, glassPlayer.onPrimary), MiniHome.fill), mix(filled, 1f, if (to == null) 0f else miniShare(r)),
+                                glassPlayer.onPrimary, if (to == null) glassPlayer.onPrimary else MiniHome.glyph, if (to == null) 0f else miniShare(r),
+                                corner = mix(playH * playRound, if (playing) 15f / k else 24f / k, r)
                             )
                             inFront()
                             if (s > 0.02f) {
@@ -1543,7 +1692,7 @@ internal fun PlayerScreen(
                                     // in, and then play's.
                                     val shows = if (i < 2) playX - (mid - wide / 2f) else mid + wide / 2f - (playX + playW)
                                     val own = com.glasscast.app.ui.liquid.smooth(-3f, 12f, shows)
-                                    piece(
+                                    put(
                                         mid - wide / 2f, slot.y.value + (slot.h.value - tall) / 2f, wide, tall,
                                         under(i, androidx.compose.ui.graphics.lerp(glassPlayer.primary, glassPlayer.container, own), glassPlayer.onContainer),
                                         quietly + (filled - quietly) * (1f - own),
@@ -1555,6 +1704,22 @@ internal fun PlayerScreen(
                 )
             }
 
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val r = flight.along()
+                        val to = (if (r > 0f) flight.play() else null) ?: return@graphicsLayer
+                        val stands = playStands()
+                        val now = playGoes(to, r)
+                        val k = playSize(to, r)
+                        transformOrigin = TransformOrigin(stands.x / size.width.coerceAtLeast(1f), stands.y / size.height.coerceAtLeast(1f))
+                        scaleX = k
+                        scaleY = k
+                        translationX = now.x - stands.x
+                        translationY = now.y - stands.y
+                    }
+            ) {
             if (fade > 0f && !simple) {
                 MorphButton(
                     rect = nowSlots[0],
@@ -1605,7 +1770,8 @@ internal fun PlayerScreen(
                             .requiredSize(fullW, fullH)
                             .graphicsLayer {
                                 val k = nowH / fullH
-                                scaleX = k
+                                // (As wide as it's tall on the mini player.)
+                                scaleX = k * mix(1f, fullH / fullW, flight.along())
                                 scaleY = k
                             }
                     ) {
@@ -1622,6 +1788,8 @@ internal fun PlayerScreen(
                         corners = Corners(c, c, c, c),
                         container = Color.Transparent,
                         content = glassPlayer.onPrimary,
+                        inkNow = { if (flight.along() > 0f) flight.color(glassPlayer.onPrimary, MiniHome.glyph) else null },
+                        iconNow = { mix(1f, 24f / 46f / (48f / 76f), flight.along()) },
                         icon = if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                         description = if (playing) tr("Pause") else tr("Play"),
                         iconSize = mix(if (simple) 52.dp else 46.dp, 32.dp, e),
@@ -1633,9 +1801,12 @@ internal fun PlayerScreen(
                     val c = h * playRound
                     MorphButton(
                         rect = DpRect(0.dp, 0.dp, mix(fullSlots[2].w, compactSlots[1].w, e), h),
-                        edges = edges(2),
+                        edges = { edges(2)().let { val n = narrower(); EdgeShift(it.left + n, it.right - n) } },
                         corners = Corners(c, c, c, c),
-                        container = OnPlayer,
+                        // The mini player's, which are the cover's own, turning to the player's.
+                        container = if (tokens == null) Color.Transparent else OnPlayer,
+                        fillNow = { flight.color(OnPlayer, MiniHome.fill) },
+                        inkNow = { if (flight.along() > 0f) flight.color(PlayGlyph, MiniHome.glyph) else null },
                         content = PlayGlyph,
                         icon = if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                         description = if (playing) tr("Pause") else tr("Play"),
@@ -1681,13 +1852,14 @@ internal fun PlayerScreen(
                     onSkipNext()
                 }
             }
+            }
 
             if (fade > 0f && !shortLandscape && !simple) {
                 Box(
                     Modifier
                         .offset(colLeft, volumeTop)
                         .width(colW)
-                        .graphicsLayer { alpha = fade }
+                        .graphicsLayer { alpha = fade * flight.rest() }
                 ) {
                     VolumeRow(
                         accent = seaInk ?: glassPlayer?.primary ?: onPlayer,
@@ -1714,6 +1886,7 @@ internal fun PlayerScreen(
                 glassBackdrop = playerGlass,
                 barTones = barTones,
                 onTab = { openPanel(it) },
+                onPick = { panelTab = it },
                 onDrag = { dragPanel(it) },
                 onDragEnd = { settlePanel(it) },
                 modifier = Modifier
@@ -1723,6 +1896,12 @@ internal fun PlayerScreen(
                     )
                     .height(fullHeight - expandedTop)
                     .offset(y = mix(collapsedTop, expandedTop, e))
+                    // It comes up from the foot of the screen as the rest does, and goes back down there.
+                    .graphicsLayer {
+                        val left = flight.rest()
+                        alpha = left
+                        translationY = 56.dp.toPx() * (1f - left)
+                    }
             ) { tab ->
                 when (tab) {
                     PanelTab.UP_NEXT -> PanelQueue(
@@ -1799,12 +1978,12 @@ internal fun PlayerScreen(
             }
             }
 
-            // Material Glass: over the last of the way down the mini player's
-            // own words come up on the card, where they'll be, so what lands
-            // is the mini player and not a blank card that then becomes it.
-            val landing by remember { derivedStateOf { release.value > 0.4f } }
-            val barWears = MiniHome.tones
-            if (glassPlayer != null && !landscape && landing && barWears != null) {
+            // Material Glass: the show's name is over the episode's in the
+            // player and under it on the mini player, so it doesn't go along
+            // with it. Over the last of the way down it comes up where it'll be.
+            val landing by remember { derivedStateOf { release.value > 0.8f } }
+            val wears = MiniHome.tones
+            if (glassPlayer != null && !landscape && landing && wears != null) {
                 com.glasscast.app.ui.liquid.LiquidMiniWords(
                     title = episode.title,
                     show = feed?.title.orEmpty(),
@@ -1812,7 +1991,8 @@ internal fun PlayerScreen(
                     isPlaying = isPlaying,
                     waveLine = waveLine,
                     loading = buffering && isPlaying,
-                    tones = barWears,
+                    tones = wears,
+                    rest = true,
                     modifier = Modifier
                         .layout { measurable, constraints ->
                             val home = toMini.home()
@@ -1824,14 +2004,8 @@ internal fun PlayerScreen(
                                 words?.place((card.center.x - home.card.width / 2f).roundToInt(), 0)
                             }
                         }
-                        // And they go as the card starts to: the mini player's own
-                        // are right under them by then, and for two frames there
-                        // were both, a few pixels apart.
-                        .graphicsLayer { 
-                            alpha = smoothstep((release.value - 0.55f) / 0.3f) *
-                                // (Pulled up, the card's over them from the start.)
-                                (if (toMini.fadingIn && toMini.lifted) 1f else 1f - smoothstep((release.value - 0.95f) / 0.014f))
-                        },
+                        // (The name comes down over it as soon as it sets off.)
+                        .graphicsLayer { alpha = smoothstep((release.value - 0.966f) / 0.03f) },
                     clearOf = { toMini.reach(dragOffset.value, release.value) }
                 )
             }
@@ -2068,6 +2242,10 @@ private fun MorphButton(
     spin: Float = 0f,
     /** What stays the right way up while the symbol goes round: a skip's number. */
     still: ImageVector? = null,
+    /** Play on its way to the mini player: what it's filled with and its symbol's color by now, and the symbol's size. Read while drawing. */
+    fillNow: (() -> Color)? = null,
+    inkNow: (() -> Color?)? = null,
+    iconNow: (() -> Float)? = null,
     onClick: () -> Unit
 ) {
     val round = remember { Animatable(0f) }
@@ -2108,7 +2286,7 @@ private fun MorphButton(
                 .graphicsLayer {
                     scaleX = squash
                     scaleY = squash
-                    this.alpha = alpha
+                    this.alpha = alpha * shown()
                 }
                 .then(press),
             contentAlignment = Alignment.Center
@@ -2148,7 +2326,7 @@ private fun MorphButton(
                 this.alpha = alpha * shown()
             }
             .clip(shape)
-            .background(if (enabled) container else container.copy(alpha = container.alpha * 0.5f))
+            .then(if (fillNow != null) Modifier.drawBehind { drawRect(fillNow()) } else Modifier.background(if (enabled) container else container.copy(alpha = container.alpha * 0.5f)))
             .then(if (washing != null && wash != null) Modifier.drawBehind { drawWash(washing, wash) } else Modifier)
             .then(press),
         contentAlignment = Alignment.Center
@@ -2159,7 +2337,8 @@ private fun MorphButton(
                 rotationZ = round.value
                 // About the arrow's own middle, which sits a little under the symbol's.
                 if (still != null) transformOrigin = TransformOrigin(0.5f, SkipArrowMiddle)
-            }
+                iconNow?.let { val k = it(); scaleX = k; scaleY = k }
+            }.then(if (inkNow != null) Modifier.inked(inkNow) else Modifier)
         ) {
             SwapIcon(icon = icon, description = description, tint = tint, size = iconSize)
         }
@@ -2203,7 +2382,10 @@ private fun PlayerBackdrop(
     aspect: Float,
     modifier: Modifier = Modifier,
     /** Material Glass by day: the pale surface the blur is veiled with, in place of the dark. */
-    veil: Color? = null
+    veil: Color? = null,
+    /** The Liquid finish: the reflection is one you can make out, in water that moves while something's [playing]. */
+    water: Boolean = false,
+    playing: Boolean = false
 ) {
     // Rounded, so the mirror is made once per layout, not on every tiny change.
     val aspectKey = (aspect * 100f).roundToInt() / 100f
@@ -2214,18 +2396,20 @@ private fun PlayerBackdrop(
     // Modifier.blur layers — two full-screen GPU blurs recomputed on every
     // frame, and the player redraws every frame while the wave moves.
     val blurs = remember { Arriving<Blurred>(null) }
-    LaunchedEffect(url, sideways, aspectKey, reach) {
+    LaunchedEffect(url, sideways, aspectKey, reach, water) {
         if (url.isBlank()) {
             blurs.clear()
             return@LaunchedEffect
         }
-        val source = store.peek(url, 160) ?: store.load(url, 160) ?: return@LaunchedEffect
+        val from = if (water) 480 else 160
+        val fine = if (water) 150 else 48
+        val source = store.peek(url, from) ?: store.load(url, from) ?: return@LaunchedEffect
         blurs.show(
             withContext(Dispatchers.Default) {
                 // Portrait: the reflection below. Landscape: to the right, flipped
                 // sideways — stretching the portrait one sideways smeared the
                 // cover's right edge across the controls.
-                val pair = if (sideways) softenedMirrorSideways(source, aspectKey, reach) else softenedMirror(source, aspectKey, reach)
+                val pair = if (sideways) softenedMirrorSideways(source, aspectKey, reach, fine) else softenedMirror(source, aspectKey, reach, fine)
                 Blurred(softened(source).asImageBitmap(), pair.asImageBitmap(), pair.lightPast(0.58f, sideways))
             }
         )
@@ -2252,7 +2436,10 @@ private fun PlayerBackdrop(
             // Cover over its own reflection, softened as one image — so the blur
             // runs across the seam — and stretched to the cover band plus its
             // mirror below, to the screen's far edge.
-            Image(
+            if (water && !sideways) com.glasscast.app.ui.liquid.StillWater(
+                b.pair, seam = 1f / reach, playing = playing,
+                modifier = Modifier.fillMaxWidth().height(band * reach).graphicsLayer { alpha = shown() }
+            ) else Image(
                 bitmap = b.pair,
                 contentDescription = null,
                 contentScale = ContentScale.FillBounds,
@@ -2387,13 +2574,18 @@ private fun rememberCover(url: String): Arriving<android.graphics.Bitmap> {
     // Any size already in memory (the mini player's) for the first frames,
     // so the cover is there as the player grows out of the mini player.
     val cover = remember { Arriving(store.peek(url, 1080) ?: store.peekLargest(url)) }
+    val of = remember { arrayOf(url) }
     LaunchedEffect(url) {
         if (url.isBlank()) {
             cover.clear()
             return@LaunchedEffect
         }
         val ready = store.peek(url, 1080) ?: store.peekLargest(url)
-        if (ready != null) launch { cover.show(ready) }
+        // Another size of the one that's there already is only sharper. (It
+        // came up over it, while the cover was still growing.)
+        val same = of[0] == url
+        of[0] = url
+        if (ready != null) { if (same) cover.sharpen(ready) else launch { cover.show(ready) } }
         if (store.peek(url, 1080) == null) {
             val full = store.load(url, 1080) ?: return@LaunchedEffect
             if (ready != null) cover.sharpen(full) else cover.show(full)
@@ -2739,6 +2931,9 @@ internal fun playerSideBySide(widthDp: Float, heightDp: Float): Boolean = widthD
  */
 private class Minimize(density: Density) {
     private val corner = with(density) { 28.dp.toPx() }
+    private val middle = with(density) { 36.dp.toPx() }
+    /** From the cover's foot to the middle of the name under it. */
+    private val room = with(density) { 20.dp.toPx() }
     /** How far it's pulled before its top corners are fully round. */
     private val cornerReach = with(density) { 36.dp.toPx() }
     private val gutter = with(density) { GlassGutter.toPx() }
@@ -2748,6 +2943,9 @@ private class Minimize(density: Density) {
     private val artIn = with(density) { 10.dp.toPx() }
     /** With no mini player drawn yet: about where its card sits above the screen's foot. */
     private val lift = with(density) { 150.dp.toPx() }
+
+    /** How round the screen's own corners are, 0 for a square one or where it doesn't say. */
+    var screen = 0f
 
     /** The player's top-left in the window, and its size. */
     var origin = Offset.Zero
@@ -2779,6 +2977,49 @@ private class Minimize(density: Density) {
         if (release >= 1f || natural.isEmpty) return 0f
         val home = home()
         return (art(natural, drag, release, home).right - home.art.right).coerceAtLeast(0f)
+    }
+
+    /** Where on the way something is that's [here] in the player and [there] on the mini player, in the content's coordinates (see [art]). */
+    fun between(here: Offset, there: Offset, drag: Float, release: Float): Offset {
+        if (release <= 0f) return here
+        val x = mix(here.x, there.x, release)
+        val y = mix(here.y + drag, there.y, release)
+        return Offset(x, y - card(drag, release, home()).top)
+    }
+
+    /**
+     * How much further down than [between] has it the name is on its way, from
+     * [here] in the player to [there]: under the cover's foot. The cover starts
+     * beside it and goes across the whole card above it, and straight there the
+     * name went over the picture. (Where the cover fills the top of the player
+     * it dissolves toward its foot, and the name's on that.)
+     */
+    fun under(here: Offset, there: Offset, drag: Float, release: Float): Float {
+        if (release <= 0f || release >= 1f || natural.isEmpty) return 0f
+        val gone = 1f - release
+        val cover = art(natural, drag, release, home())
+        val over = ((natural.bottom + room - here.y) / natural.height).coerceAtLeast(0f)
+        val foot = cover.bottom - cover.height * over * smoothstep((gone - 0.15f) / 0.6f) + room
+        return (foot - between(here, there, drag, release).y).coerceAtLeast(0f) * smoothstep(gone / 0.17f)
+    }
+
+    /**
+     * How far down the card something is that's [y] down it on its way, and
+     * wants [room] under its middle. Pulled down, much of the player's below
+     * the screen, and play came up from there after the card, cut in half by
+     * its foot nearly until it landed: it's in the card soon after it's let go.
+     */
+    fun within(y: Float, room: Float, drag: Float, release: Float): Float {
+        if (release <= 0f) return y
+        val foot = card(drag, release, home()).height - room
+        return y - (y - foot).coerceAtLeast(0f) * smoothstep(release / 0.42f)
+    }
+
+    /** Something the mini player has said it has there ([MiniHome]), in the player's coordinates; null if it hasn't it now. */
+    fun seen(said: Rect?): Rect? {
+        val at = said?.translate(-origin.x, -origin.y) ?: return null
+        val home = home()
+        return at.takeIf { home.wide && it.width > 1f && home.card.inflate(2f).contains(it.center) }
     }
 
     /** The mini player's card and cover, where it last stood (see MiniHome), in the player's coordinates. */
@@ -2822,14 +3063,21 @@ private class Minimize(density: Density) {
         return Rect(left, top, right, minOf(mix(height, home.card.bottom, k), top + height * (right - left) / width))
     }
 
-    /** The card's outline, [card] given in its own coordinates. */
+    /**
+     * The card's outline, [card] given in its own coordinates. Filling the
+     * screen its corners are the screen's own ([screen]), which is what's
+     * hiding them; they're never less round than that on the way to the mini
+     * player's, or it's a square sheet until just before it lands.
+     */
     fun outline(card: Rect, drag: Float, release: Float, home: Home): CardShape {
-        val pulled = corner * (drag / cornerReach).coerceIn(0f, 1f)
-        return CardShape(
-            rect = card,
-            top = mix(pulled, home.corner, release),
-            bottom = if (home.fills) mix(pulled, home.corner, release) else home.corner * release
-        )
+        val pulled = mix(screen, corner, (drag / cornerReach).coerceIn(0f, 1f))
+        val r = release.coerceIn(0f, 1f)
+        fun at(from: Float): Float {
+            // On a square screen it would have next to none by half way.
+            val more = if (home.fills) 0f else (middle - (from + home.corner) / 2f).coerceAtLeast(0f)
+            return mix(from, home.corner, r) + more * 4f * r * (1f - r)
+        }
+        return CardShape(rect = card, top = at(pulled), bottom = at(if (home.fills) pulled else screen))
     }
 
     /** How much smaller than itself a player that [Home.fills] is, in [card]. */
@@ -2877,9 +3125,14 @@ private class Minimize(density: Density) {
     }
 
     /** The color the card lands as: the mini player's card, or [fallback] where there's none to land on. */
-    fun face(home: Home, fallback: Color, any: Boolean = false): Color =
-        if ((home.solid || any) && home.color != Color.Unspecified) home.color else fallback
+    fun face(home: Home, fallback: Color): Color =
+        if (home.solid && home.color != Color.Unspecified) home.color else fallback
 }
+
+/** How round the corners of the screen itself are, in px. */
+private fun screenCorner(view: android.view.View): Float =
+    if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S) 0f
+    else view.rootWindowInsets?.getRoundedCorner(android.view.RoundedCorner.POSITION_TOP_LEFT)?.radius?.toFloat() ?: 0f
 
 /** The card's own outline: rounded at the top while it's pulled, all round as it lands. */
 private class CardShape(val rect: Rect, val top: Float, val bottom: Float) : Shape {
@@ -2900,8 +3153,8 @@ private const val LIFT_CATCH_MS = 130
 /** How fast a flick is, up to open or down to let go of it, a second. */
 private val LiftFlick = 420.dp
 
-/** The card's spring, closing and opening: the one the cover flies on beside the controls (ArtBounds). */
-private val MinimizeSpring = spring(dampingRatio = 0.86f, stiffness = 320f, visibilityThreshold = Motion.FINE)
+/** The card's spring, closing and opening. A little softer since there's something to see on the way (2.7.5). */
+private val MinimizeSpring = spring(dampingRatio = 0.90f, stiffness = 235f, visibilityThreshold = Motion.FINE)
 
 private fun mixRect(a: Rect, b: Rect, t: Float) =
     Rect(mix(a.left, b.left, t), mix(a.top, b.top, t), mix(a.right, b.right, t), mix(a.bottom, b.bottom, t))
@@ -2952,9 +3205,7 @@ private fun MinimizeWash(
     toMini: Minimize,
     drag: () -> Float,
     release: () -> Float,
-    color: Color,
-    /** Material Glass: the picture's own blur stays round the cover, and the bar's color only comes as it lands. */
-    late: Boolean = false
+    color: Color
 ) {
     Box(
         Modifier
@@ -2965,16 +3216,15 @@ private fun MinimizeWash(
                 if (d <= 0f && r <= 0f) return@drawBehind
                 val home = toMini.home()
                 if (home.fills) return@drawBehind
-                if (late) {
-                    val a = smoothstep((r - 0.30f) / 0.46f)
-                    if (a > 0f) drawRect(toMini.face(home, color, any = true), alpha = a)
-                    return@drawBehind
+                // Pulled down, it comes up all over at once, as the cover draws in.
+                val pulled = (toMini.drawIn(d, home) / 0.5f).coerceIn(0f, 1f)
+                val face = androidx.compose.ui.graphics.lerp(color, toMini.face(home, color), if (pulled > 0f) r else 1f)
+                if (pulled > 0f) drawRect(face, alpha = pulled)
+                // Otherwise the picture draws back under the cover, and comes out from there.
+                if (pulled < 1f && r > 0f) {
+                    if (home.wide) drawRunning(face, toMini.card(d, r, home).let { it.translate(0f, -it.top) }, toMini.art(toMini.natural, d, r, home), r)
+                    else drawRect(face, alpha = (r / 0.4f).coerceIn(0f, 1f))
                 }
-                val k = toMini.drawIn(d, home)
-                drawRect(
-                    androidx.compose.ui.graphics.lerp(color, toMini.face(home, color), r),
-                    alpha = maxOf(k / 0.5f, r / 0.4f).coerceIn(0f, 1f)
-                )
             }
     )
 }

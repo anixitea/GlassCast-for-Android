@@ -1,5 +1,6 @@
 package com.glasscast.app.background
 
+import com.glasscast.app.data.art
 import com.glasscast.app.ui.tr
 import android.Manifest
 import android.app.NotificationChannel
@@ -58,7 +59,7 @@ object NewEpisodeNotifier {
 
         items.take(6).forEach { (feed, episode) ->
             val art = runCatching {
-                images.load(episode.imageUrl.ifBlank { feed.imageUrl }, 256)
+                images.load(episode.art(feed), 256)
             }.getOrNull()
 
             val notification = NotificationCompat.Builder(context, CHANNEL)

@@ -26,13 +26,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 
 /**
- * Material's switch in the look's own tones: the track fills with the accent,
- * and the knob slides along it, larger when it's on and larger again under a
- * finger, with a check on it when it's on.
+ * Material's switch in the look's own tones. The knob is a drop: it runs to
+ * the other end with a little of itself following on behind, and the accent
+ * runs in along the track after it, or back out of it. It's larger when it's
+ * on and larger again under a finger, with a check on it when it's on.
  */
 @Composable
 fun GlassSwitch(
@@ -47,6 +51,14 @@ fun GlassSwitch(
         animationSpec = spring(dampingRatio = 0.72f, stiffness = 520f),
         label = "glassSwitch"
     )
+    // What follows it.
+    val behind by animateFloatAsState(
+        targetValue = if (checked) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.92f, stiffness = 190f),
+        label = "glassSwitchTail"
+    )
+    val knob = remember { androidx.compose.ui.graphics.Path() }
+    val track = remember { androidx.compose.ui.graphics.Path() }
     val soft = softPieces
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -73,11 +85,35 @@ fun GlassSwitch(
                 val on = travel.coerceIn(0f, 1f)
                 fun round(l: Float, t: Float, r: Float, b: Float) =
                     androidx.compose.ui.geometry.RoundRect(l, t, r, b, CornerRadius((b - t) / 2f))
-                drawTonePiece(round(0f, 0f, size.width, size.height), androidx.compose.ui.graphics.lerp(tones.onContainer.copy(alpha = 0.14f), tones.filled(), on), soft)
                 val r = (9.dp + 3.dp * on + 2.dp * held).toPx()
-                val x = size.height / 2f + (size.width - size.height) * travel
                 val y = size.height / 2f
-                drawTonePiece(round(x - r, y - r, x + r, y + r), androidx.compose.ui.graphics.lerp(tones.onContainer.copy(alpha = 0.72f), tones.onPrimary, on), soft)
+                val x = y + (size.width - size.height) * travel
+                val tail = y + (size.width - size.height) * behind
+                val whole = round(0f, 0f, size.width, size.height)
+                val still = kotlin.math.abs(x - tail) < 0.5f
+                if (still && on > 0.995f) drawTonePiece(whole, tones.filled(), soft) else {
+                    drawTonePiece(whole, tones.onContainer.copy(alpha = 0.14f), soft)
+                    // From where the knob set off to a little past where it is, and as high as the track by the time it's there.
+                    val high = y * smooth(0f, 0.55f, on)
+                    if (high > 0.5f) {
+                        track.rewind()
+                        track.addRoundRect(whole)
+                        clipPath(track) {
+                            drawRoundRect(tones.filled(), Offset(y - high, y - high), Size(x + high - (y - high), high * 2f), CornerRadius(high))
+                        }
+                    }
+                }
+                val color = androidx.compose.ui.graphics.lerp(tones.onContainer.copy(alpha = 0.72f), tones.onPrimary, on)
+                if (still) drawTonePiece(round(x - r, y - r, x + r, y + r), color, soft) else {
+                    val small = r * 0.72f
+                    knob.rewind()
+                    outline(
+                        knob, minOf(x - r, tail - small) - 4f, maxOf(x + r, tail + small) + 4f, r + 8f * density,
+                        steps = 26, fine = 26,
+                        off = { px, py -> joined(boxOff(px, py, x, r, r, r), boxOff(px, py, tail, small, small, small), 20f * density) }
+                    ) { along, off, put -> put(along, y + off) }
+                    drawPath(knob, color)
+                }
             }
     ) {
         Icon(

@@ -1,5 +1,6 @@
 package com.glasscast.app.tv
 
+import com.glasscast.app.data.art
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -95,8 +96,9 @@ internal fun LittleTv(look: Look, settings: Settings, library: TvLittleLibrary, 
     val real by settings.weatherReal.collectAsStateWithLifecycle()
     val coloring by settings.weatherColoring.collectAsStateWithLifecycle()
     val background = if (look == on) current else remember(look, on, current) { settings.backgroundOf(look) }
-    val wish = remember(background, sky, real) { tvWish(background, sky, real) }
-    val art = library.episode?.let { it.imageUrl.ifBlank { library.feed?.imageUrl.orEmpty() } }.orEmpty()
+    val outside by (androidx.compose.ui.platform.LocalContext.current.applicationContext as com.glasscast.app.GlassCastApp).weather.sky.collectAsStateWithLifecycle()
+    val wish = remember(background, sky, outside, real) { tvWish(background, sky ?: outside, real) }
+    val art = library.episode?.let { it.art(library.feed) }.orEmpty()
     val shown = remember { Animatable(0f) }
     LaunchedEffect(ready) { if (ready) shown.animateTo(1f, tween(220)) }
     BoxWithConstraints(modifier.clearAndSetSemantics {}) {
@@ -160,7 +162,7 @@ private fun LittleTvRail(library: TvLittleLibrary, colors: ArtworkColors, art: S
             library.episode?.let { episode ->
                 TvRailNowPlaying(
                     artworkUrl = art, title = episode.title, show = library.feed?.title.orEmpty(), isPlaying = false,
-                    progress = { library.progress }, expanded = false, accent = accent, glass = tones, onClick = {}
+                    progress = { library.progress }, open = { 0f }, accent = accent, glass = tones, onClick = {}
                 )
                 Box(
                     Modifier
@@ -171,7 +173,7 @@ private fun LittleTvRail(library: TvLittleLibrary, colors: ArtworkColors, art: S
                 )
             }
             TvTab.entries.forEach {
-                if (it != TvTab.PLAYING) TvRailItem(it.label, it.icon, selected = it == TvTab.LIBRARY, expanded = false, accent = accent, glass = tones, onClick = {})
+                if (it != TvTab.PLAYING) TvRailItem(it.label, it.icon, selected = it == TvTab.LIBRARY, open = { 0f }, accent = accent, glass = tones, onClick = {})
             }
         }
     }

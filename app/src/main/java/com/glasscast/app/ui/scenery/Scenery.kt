@@ -538,8 +538,9 @@ private fun fallsOf(wish: Wish): Falls? = if (wish.background != Background.WEAT
  */
 @Composable
 private fun Falling(falls: Falls, stand: Stand, tab: Int, running: Boolean) {
-    val wide = stand.wide - SPARE * 2f
-    val field = remember(stand) { Field(falls, wide, stand.unit) }
+    val wide = stand.wide - stand.spare * 2f
+    val tv = stand.spare == 0f
+    val field = remember(stand) { Field(falls, wide, stand.unit, most = if (tv) TV_MOST else 99f) }
     val frame = remember { mutableLongStateOf(0L) }
     val before = remember { intArrayOf(tab) }
     LaunchedEffect(tab) {
@@ -549,8 +550,8 @@ private fun Falling(falls: Falls, stand: Stand, tab: Int, running: Boolean) {
     }
     LaunchedEffect(field, running) {
         if (!running) return@LaunchedEffect
-        // Sixty a second at the most, and twenty for stars, which only shimmer.
-        val gap = if (falls.kind == Falls.Kind.STARS) 42L else 12L
+        // Sixty a second at the most, and twenty for stars, which only shimmer. A TV's box has half as much to give.
+        val gap = if (falls.kind == Falls.Kind.STARS) 42L else if (tv) 28L else 12L
         var last = withFrameNanos { it }
         while (true) {
             delay(gap)
@@ -573,7 +574,11 @@ private fun Falling(falls: Falls, stand: Stand, tab: Int, running: Boolean) {
 }
 
 /** The page's own drops, in the picture's units from the screen's left edge. */
-private class Field(private val falls: Falls, private val wide: Float, private val unit: Float) {
+private class Field(
+    private val falls: Falls, private val wide: Float, private val unit: Float,
+    /** How many phones' worth of them there may be, however wide the screen. */
+    most: Float = 99f
+) {
     /** How hard a change of tab is still blowing, and which way. */
     var gust = 0f
     private var time = 0f
@@ -593,7 +598,7 @@ private class Field(private val falls: Falls, private val wide: Float, private v
 
     init {
         val r = Rng(77)
-        val share = max(1f, wide / 411f)
+        val share = max(1f, wide / 411f).coerceAtMost(most)
         val made = ArrayList<Drop>()
         fun add(n: Int, near: Int, make: (Float, Float, Float) -> Drop) = repeat((n * share).roundToInt()) { made += make(r.of(-30f, wide + 30f), r.to(TALL), r.to(TURN)) }
         fun rain(n: Int, near: Int, v0: Float, v1: Float, l0: Float, l1: Float, w: Float, a: Float) = add(n, near) { x, y, p -> Drop(near, x, y, r.of(v0, v1), r.of(l0, l1), w, a, p) }
@@ -765,26 +770,55 @@ internal fun preview(context: Context, wish: Wish, w: Int, h: Int, bare: Color):
 
 // ---- On a TV ----
 
+/** A TV's sky is as wide as four phones. Two and a bit of them's worth of rain is what its box can keep up with. */
+private const val TV_MOST = 2.3f
+
+/** How far a TV's clouds go, either way, and what they have off the screen's sides for it. */
+private const val TV_DRIFT = 17f
+
 /**
- * [wish] for a TV: every layer on one picture that keeps still, with what
- * falls caught on its way down. A screenful that only the graphics chip holds
- * and the small soft copy that cards let through are all the memory it takes,
- * where a phone's is three screenfuls that slide.
+ * [wish] for a TV: one picture where a phone has three and more that slide,
+ * since a TV has a fraction of a phone's memory. With [moving] (2.7.5) the
+ * weather is weather there too: the clouds are on a picture of their own and
+ * drift ([Split]), and what falls is left out, to fall. Without, everything is
+ * on the one, and what falls is caught on its way down.
  *
  * A TV's pages are dark, and their words are white. A picture too bright for
  * white words is let down until they can be read on it, so a clear day there
  * is a clear evening.
  */
-internal suspend fun paintStill(context: Context, wish: Wish, size: IntSize): Stand? = try {
+internal suspend fun paintStill(context: Context, wish: Wish, size: IntSize, moving: Boolean = false): Stand? = try {
     withContext(Dispatchers.Default) {
         val unit = size.height / TALL
         val wide = size.width / unit
+        val alive = moving && wish.background == Background.WEATHER
+        val split = if (alive) splitOf(wish, wide + SPARE * 2f > PANEL * 1.5f) else null
+        val room = TV_DRIFT + 2f
         val art = Bitmap.createBitmap(size.width, size.height, Bitmap.Config.ARGB_8888)
-        flat(context, wish, art)
-        fun soft() = softened(Stage(w = wide, clear = 0f, title = 0f, dark = wish.dark)) { it.drawBitmap(art, null, android.graphics.RectF(0f, 0f, wide, TALL), Smooth) }
+        flat(context, wish, art, falls = !alive) { split == null || it < split.from }
+        val clouds = if (split == null) null else Bitmap.createBitmap((size.width + room * 2f * unit).roundToInt(), size.height, Bitmap.Config.ARGB_8888).also { on ->
+            flat(context, wish, on, falls = false, ground = false, from = room) { it in split.from until split.to }
+        }
+        val front = if (split == null || split.to >= split.count) null else Bitmap.createBitmap(size.width, size.height, Bitmap.Config.ARGB_8888).also { on ->
+            flat(context, wish, on, falls = false, ground = false) { it >= split.to }
+        }
+        fun soft() = softened(Stage(w = wide, clear = 0f, title = 0f, dark = wish.dark)) {
+            it.drawBitmap(art, null, android.graphics.RectF(0f, 0f, wide, TALL), Smooth)
+            if (clouds != null) it.drawBitmap(clouds, null, android.graphics.RectF(-room, 0f, wide + room, TALL), Smooth)
+            if (front != null) it.drawBitmap(front, null, android.graphics.RectF(0f, 0f, wide, TALL), Smooth)
+        }
         var soft = soft()
-        if (letDown(art, soft.asAndroidBitmap())) soft = soft()
-        Stand(wish, size, null, listOf(Slab(0f, 0f, 0f, listOf(Bit(art.kept(), 0f, 0f, wide, TALL)), soft)), unit, wide, null, spare = 0f)
+        val down = letDown(soft.asAndroidBitmap())
+        if (down != null) {
+            listOfNotNull(art, clouds, front).forEach(down)
+            soft = soft()
+        }
+        val slabs = buildList {
+            add(Slab(0f, 0f, 0f, listOf(Bit(art.kept(), 0f, 0f, wide, TALL)), soft))
+            if (clouds != null) add(Slab(0f, TV_DRIFT, 74f, listOf(Bit(clouds.kept(), -room, 0f, wide + room * 2f, TALL)), null))
+            if (front != null) add(Slab(0f, 0f, 0f, listOf(Bit(front.kept(), 0f, 0f, wide, TALL)), null))
+        }
+        Stand(wish, size, null, slabs, unit, wide, if (alive) fallsOf(wish) else null, spare = 0f)
     }
 } catch (e: CancellationException) {
     throw e
@@ -793,49 +827,108 @@ internal suspend fun paintStill(context: Context, wish: Wish, size: IntSize): St
     null
 }
 
+/** Which of a sky's layers drift on a TV: the ones [from] this one up [to] that one. The ones before are behind them, and the ones after in front. */
+private class Split(val from: Int, val to: Int, val count: Int)
+
+/** Null for a sky without a cloud that's free to: a hill in front of one would go with it. */
+private fun splitOf(wish: Wish, broad: Boolean): Split? {
+    val sky = wish.sky ?: Sky.CLEAR
+    if (!wish.real) return when (sky) {
+        Sky.CLEAR, Sky.CLOUDY, Sky.STORM -> Split(1, 3, 3)
+        // In front of these are only the puddles.
+        Sky.RAIN -> Split(1, 2, 3)
+        Sky.NIGHT, Sky.SNOWY_NIGHT -> Split(2, 3, 3)
+        Sky.SUNRISE, Sky.SUNSET, Sky.SNOW -> null
+    }
+    // The longest run of clouds with nothing between them, and the nearest of two as long.
+    val all = realSky(sky, broad)
+    var best: Split? = null
+    var i = 0
+    while (i < all.size) {
+        if (all[i].drift <= 0f) { i++; continue }
+        val from = i
+        while (i < all.size && all[i].drift > 0f) i++
+        if (i - from >= (best?.let { it.to - it.from } ?: 0)) best = Split(from, i, all.size)
+    }
+    return best
+}
+
 /**
  * Keeps [state]'s picture the one that's [wish]ed for on a TV's screen of
  * [size], and none when that's null. Apart from where it's shown: a page that
  * has a cover of its own comes and goes, and the picture is still there after.
  */
 @Composable
-internal fun KeepStill(state: SceneryState, wish: Wish?, size: IntSize) {
+internal fun KeepStill(state: SceneryState, wish: Wish?, size: IntSize, moving: Boolean = false) {
     val context = LocalContext.current
-    LaunchedEffect(wish, size) {
+    val made = remember { arrayOf<Boolean?>(null) }
+    LaunchedEffect(wish, size, moving) {
         if (wish == null) state.stand = null
-        else if (size.width > 0 && size.height > 0 && state.stand?.let { it.wish == wish && it.size == size } != true) state.stand = paintStill(context, wish, size)
+        else if (size.width > 0 && size.height > 0 && (made[0] != moving || state.stand?.let { it.wish == wish && it.size == size } != true)) {
+            state.stand = paintStill(context, wish, size, moving)
+            made[0] = moving
+        }
     }
 }
 
-/** The picture, on a TV: nothing on it moves, so it's drawn once, and one gives way to another. */
+/** The picture, on a TV. While it's [running] its weather moves; the rest of it is drawn once, and one gives way to another. */
 @Composable
-internal fun StillScenery(state: SceneryState) {
+internal fun StillScenery(state: SceneryState, running: Boolean = false) {
     Box(Modifier.fillMaxSize().onGloballyPositioned { state.frame = it }) {
         Crossfade(targetState = state.stand, animationSpec = tween(520), label = "still") { stand ->
-            if (stand != null) Box(Modifier.fillMaxSize().drawBehind { stand.slabs.forEach { slab -> slab.bits.forEach { bit(it, stand) } } })
+            if (stand != null) TvStanding(state, stand, running)
         }
+    }
+}
+
+@Composable
+private fun TvStanding(state: SceneryState, stand: Stand, running: Boolean) {
+    val clock = rememberFrameClock(running && stand.slabs.any { it.drift > 0f }, fps = 10)
+    val storm = if (stand.falls?.bolts == true) rememberStorm(stand, tab = 0, running) else null
+    SideEffect { state.storm = storm }
+    Box(Modifier.fillMaxSize()) {
+        stand.slabs.forEach { slab ->
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { translationX = if (slab.drift == 0f) 0f else slab.drift * sin(clock.value / slab.slow * Math.PI.toFloat()) * stand.unit }
+                    .drawBehind {
+                        // Behind the clouds, and in front of the sky.
+                        if (slab.drift > 0f) storm?.bolt?.let { bit(it, stand, storm.bright) }
+                        slab.bits.forEach { bit(it, stand) }
+                    }
+            )
+        }
+        stand.falls?.let { Falling(it, stand, 0, running) }
+        if (storm != null) Box(Modifier.fillMaxSize().drawBehind { if (storm.flash > 0f) drawRect(Flash, alpha = storm.flash) })
     }
 }
 
 /** [wish] as a TV has it, [size] small, for its Settings to show it by. */
 internal suspend fun stillTile(context: Context, wish: Wish, size: IntSize): ImageBitmap? = paintStill(context, wish, size)?.slabs?.firstOrNull()?.bits?.firstOrNull()?.art
 
-/** All of [wish] onto [art], as a TV's screen shows it: the whole height of the stage, and as much of its width as there's room for. */
-private fun flat(context: Context, wish: Wish, art: Bitmap) {
+/**
+ * [wish] onto [art], as a TV's screen shows it: the whole height of the stage,
+ * and as much of its width as there's room for, starting [from] units off the
+ * screen's left. [which] of its layers go on it.
+ */
+private fun flat(context: Context, wish: Wish, art: Bitmap, falls: Boolean, ground: Boolean = true, from: Float = 0f, which: (Int) -> Boolean) {
     val unit = art.height / TALL
-    val wide = art.width / unit
+    val across = art.width / unit
+    val wide = across - from * 2f
     val stage = Stage(w = wide + SPARE * 2f, clear = 0f, title = 0f, dark = wish.dark)
     val c = Canvas(art)
     c.sized(unit, unit)
-    groundOf(wish)?.let { ground ->
+    if (ground) groundOf(wish)?.let { colors ->
         val fill = android.graphics.Paint()
-        fill.shader = android.graphics.LinearGradient(0f, 0f, 0f, TALL, ground.map { it.toArgbInt() }.toIntArray(), null, android.graphics.Shader.TileMode.CLAMP)
-        c.drawRect(0f, 0f, wide, TALL, fill)
+        fill.shader = android.graphics.LinearGradient(0f, 0f, 0f, TALL, colors.map { it.toArgbInt() }.toIntArray(), null, android.graphics.Shader.TileMode.CLAMP)
+        c.drawRect(0f, 0f, across, TALL, fill)
     }
     val pen = Pen(c)
-    c.translate(-SPARE, 0f)
+    c.translate(from - SPARE, 0f)
     // One at a time, no bigger than they'll be drawn, and let go of before the next.
-    fun pictures(layers: List<RealLayer>) = layers.forEach { l ->
+    fun pictures(layers: List<RealLayer>) = layers.forEachIndexed { n, l ->
+        if (!which(n)) return@forEachIndexed
         l.pieces.groupBy { it.res to it.half }.forEach { (which, pieces) ->
             val res = which.first
             val room = pieces.maxOf { it.w } * unit
@@ -847,7 +940,7 @@ private fun flat(context: Context, wish: Wish, art: Bitmap) {
             spread(stage, l, pieces) { p, x, y, w, h, flip -> pen.picture(piece, x, y, w, h, p.alpha, flip) }
             piece.recycle()
         }
-        if (l.bolts) BitmapFactory.decodeResource(context.resources, Bolts[2].first, BitmapFactory.Options().apply { inScaled = false })
+        if (l.bolts && falls) BitmapFactory.decodeResource(context.resources, Bolts[2].first, BitmapFactory.Options().apply { inScaled = false })
             ?.let { pen.picture(it, stage.w * 0.66f, 70f, 230f, 230f * Bolts[2].second) }
     }
     when {
@@ -855,10 +948,10 @@ private fun flat(context: Context, wish: Wish, art: Bitmap) {
         wish.background in Shore -> pictures(shoreOf(wish, stage.broad))
         else -> {
             val scene = Lemonish[wish.background] ?: drawnSky(wish.sky ?: Sky.CLEAR)
-            for (i in 0 until 3) scene(pen, i, stage)
+            for (i in 0 until 3) if (which(i)) scene(pen, i, stage)
         }
     }
-    fallsOf(wish)?.let {
+    if (falls) fallsOf(wish)?.let {
         c.translate(SPARE, 0f)
         Field(it, wide, 1f).draw(c)
     }
@@ -868,34 +961,35 @@ private fun flat(context: Context, wish: Wish, art: Bitmap) {
 private const val BRIGHTEST = 0.17f
 
 /**
- * Takes the light out of [art] until white words can stand on it, going by
- * its [soft] copy. The way a day goes: what's bright comes down to dusk, what
- * was already deep gets deeper, and blue goes last. False if it's dark enough
- * as it is.
+ * What takes the light out of a picture until white words can stand on it,
+ * going by its [soft] copy. The way a day goes: what's bright comes down to
+ * dusk, what was already deep gets deeper, and blue goes last. Null if it's
+ * dark enough as it is.
  */
-private fun letDown(art: Bitmap, soft: Bitmap): Boolean {
+private fun letDown(soft: Bitmap): ((Bitmap) -> Unit)? {
     val px = IntArray(soft.width * soft.height)
     soft.getPixels(px, 0, soft.width, 0, 0, soft.width, soft.height)
     val light = FloatArray(px.size) { i -> Color(px[i]).let { (0.2126f * it.red.pow(2.2f) + 0.7152f * it.green.pow(2.2f) + 0.0722f * it.blue.pow(2.2f)) * it.alpha } }
     light.sort()
     val bright = light[(light.size * 0.96f).toInt().coerceAtMost(light.size - 1)]
-    if (bright <= BRIGHTEST) return false
+    if (bright <= BRIGHTEST) return null
     val top = BRIGHTEST.pow(1f / 2.2f)
     val was = bright.pow(1f / 2.2f)
     fun down(share: Float) = IntArray(256) { v -> (255f * (top * (1f + share)) * (v / 255f / was).pow(DUSK)).roundToInt().coerceIn(0, 255) }
     val r = down(-0.05f)
     val g = down(0f)
     val b = down(0.16f)
-    val line = IntArray(art.width)
-    for (y in 0 until art.height) {
-        art.getPixels(line, 0, art.width, 0, y, art.width, 1)
-        for (x in line.indices) {
-            val v = line[x]
-            line[x] = (v and 0xff000000.toInt()) or (r[v shr 16 and 255] shl 16) or (g[v shr 8 and 255] shl 8) or b[v and 255]
+    return { art ->
+        val line = IntArray(art.width)
+        for (y in 0 until art.height) {
+            art.getPixels(line, 0, art.width, 0, y, art.width, 1)
+            for (x in line.indices) {
+                val v = line[x]
+                line[x] = (v and 0xff000000.toInt()) or (r[v shr 16 and 255] shl 16) or (g[v shr 8 and 255] shl 8) or b[v and 255]
+            }
+            art.setPixels(line, 0, art.width, 0, y, art.width, 1)
         }
-        art.setPixels(line, 0, art.width, 0, y, art.width, 1)
     }
-    return true
 }
 
 private const val DUSK = 1.45f

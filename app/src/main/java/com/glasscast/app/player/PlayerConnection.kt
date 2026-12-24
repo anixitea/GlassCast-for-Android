@@ -566,5 +566,6 @@ class PlayerConnection(
     companion object {
         /** MediaMetadata extra: the episode's online address. */
         const val REMOTE_URL = "glasscast.remoteUrl"
+        const val REMOTE_ART = "glasscast.remoteArt"
     }
 }

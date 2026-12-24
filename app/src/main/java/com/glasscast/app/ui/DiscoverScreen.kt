@@ -176,13 +176,7 @@ fun DiscoverScreen(
         state = pullState,
         modifier = Modifier.fillMaxSize(),
         indicator = {
-            CookieRefreshIndicator(
-                state = pullState,
-                refreshing = shelves == null && round > 0,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .statusBarsPadding()
-            )
+            RefreshDrop(pullState, refreshing = shelves == null && round > 0, page = pageGlass)
         }
     ) {
     LazyColumn(

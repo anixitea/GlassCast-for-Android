@@ -112,13 +112,23 @@ object OwnGlyphs {
         )
     }
 
+    /** Copy: a page, and a line past its corner for the one behind it, turning with the page's own radius. */
+    val Copy: ImageVector by lazy {
+        drawing(
+            "Copy",
+            Shape("M10.65 2.375L16.7 2.375A3.675 3.675 0 0 1 20.375 6.05L20.375 14.6A3.675 3.675 0 0 1 16.7 18.275L10.65 18.275A3.675 3.675 0 0 1 6.975 14.6L6.975 6.05A3.675 3.675 0 0 1 10.65 2.375Z"),
+            Line(2.05f, "M4.65 7.4L4.65 16.925A3.675 3.675 0 0 0 8.325 20.6L15.35 20.6")
+        )
+    }
+
     /** The one drawn in place of the symbol called [key], if there is one. */
     fun named(key: String): ImageVector? = when (key) {
         "OpenInNew" -> ExternalLink
         "History" -> ListeningHistory
         "Refresh" -> Refresh
-        "Transcript" -> Transcript
+        "Transcript", "Subtitles" -> Transcript
         "PlaylistPlay" -> UpNext
+        "ContentCopy" -> Copy
         else -> null
     }
 

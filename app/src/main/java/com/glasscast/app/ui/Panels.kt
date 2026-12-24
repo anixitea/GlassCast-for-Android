@@ -96,6 +96,8 @@ internal fun SheetPanel(
     typing: Boolean = false,
     /** May take most of the screen (a grid of icons). */
     tall: Boolean = false,
+    /** What it grows out of. Null for one that comes by itself, from the foot of the screen. */
+    anchor: MenuAnchor? = TouchedAnchor,
     content: @Composable ColumnScope.(c: TrayColors, close: () -> Unit) -> Unit
 ) {
     var open by remember { mutableStateOf(true) }
@@ -103,7 +105,7 @@ internal fun SheetPanel(
         expanded = open && expanded,
         onDismiss = { open = false },
         onGone = onDismiss,
-        anchor = TouchedAnchor,
+        anchor = anchor,
         dark = dark,
         atTop = typing,
         tall = tall

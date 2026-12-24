@@ -6,7 +6,6 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.cast.CastPlayer
-import androidx.media3.cast.DefaultMediaItemConverter
 import androidx.media3.cast.SessionAvailabilityListener
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -334,7 +333,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private fun attachCast(context: CastContext, listener: Player.Listener) {
-        val cast = CastPlayer(context, DefaultMediaItemConverter(), 30_000, 30_000)
+        val cast = CastPlayer(context, OnlineItems(), 30_000, 30_000)
         cast.addListener(listener)
         cast.setSessionAvailabilityListener(object : SessionAvailabilityListener {
             override fun onCastSessionAvailable() = handOverTo(cast)
@@ -354,12 +353,7 @@ class PlaybackService : MediaLibraryService() {
         // A Cast device can't read this phone's storage: downloaded items go
         // over as their online address instead.
         val items = List(current.mediaItemCount) { current.getMediaItemAt(it) }.map { item ->
-            val remote = item.mediaMetadata.extras?.getString(PlayerConnection.REMOTE_URL)
-            if (target is CastPlayer && item.localConfiguration?.uri?.scheme == "file" && remote != null) {
-                item.buildUpon().setUri(remote).build()
-            } else {
-                item
-            }
+            if (target is CastPlayer) with(EpisodeItems) { item.online() } else item
         }
         val index = current.currentMediaItemIndex.coerceAtLeast(0)
         val position = current.currentPosition.coerceAtLeast(0L)

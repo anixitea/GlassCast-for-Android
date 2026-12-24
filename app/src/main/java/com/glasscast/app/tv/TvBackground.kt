@@ -2,6 +2,7 @@ package com.glasscast.app.tv
 
 import android.util.LruCache
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -10,25 +11,34 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntSize
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import com.glasscast.app.GlassCastApp
 import com.glasscast.app.data.Background
-import com.glasscast.app.data.Settings
 import com.glasscast.app.data.Sky
 import com.glasscast.app.ui.ArtworkColors
 import com.glasscast.app.ui.colorsOf
 import com.glasscast.app.ui.scenery.Wish
 import com.glasscast.app.ui.scenery.stillTile
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /*
  * The backgrounds on a TV (Settings > Background; 2.7).
  *
- * They're the phone's, the weather too, but nothing about them is live. A
- * phone's picture is three screenfuls that slide past each other, with rain
- * falling through them, and a TV has a fraction of a phone's memory. Its
- * picture is painted once, flat, and stands still ([com.glasscast.app.ui.scenery.paintStill]).
- * And a TV doesn't know where it is, so the weather there is the one you pick.
+ * They're the phone's, the weather too, and since 2.7.5 it's the weather
+ * outside. A TV can't tell where it is, so it starts with wherever its
+ * internet address is, and a town can be typed ([PlacePane]).
+ *
+ * A phone's picture is three screenfuls and more that slide past each other,
+ * and a TV has a fraction of a phone's memory. Its picture is painted flat
+ * ([com.glasscast.app.ui.scenery.paintStill]), with the clouds on one of their
+ * own that drifts, and the rain and the snow falling over it. All of that
+ * stands still while you're going from one thing to the next, under the
+ * player and with Motion off.
  *
  * It's behind the pages of the rail. A show's page and the player have their
  * covers.
@@ -36,14 +46,26 @@ import kotlinx.coroutines.sync.withLock
 
 /** What's behind the TV's pages, or null for the cover that's playing. */
 @Composable
-internal fun rememberTvWish(settings: Settings): Wish? {
+internal fun rememberTvWish(app: GlassCastApp): Wish? {
+    val settings = app.settings
     val background by settings.background.collectAsStateWithLifecycle()
     val sky by settings.weatherSky.collectAsStateWithLifecycle()
     val real by settings.weatherReal.collectAsStateWithLifecycle()
-    return remember(background, sky, real) { tvWish(background, sky, real) }
+    val outside by app.weather.sky.collectAsStateWithLifecycle()
+    val live = background == Background.WEATHER && sky == null
+    val screen = LocalLifecycleOwner.current
+    LaunchedEffect(live, screen) {
+        if (live) screen.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                app.weather.start()
+                delay(60_000)
+            }
+        }
+    }
+    return remember(background, sky, real, outside) { tvWish(background, sky ?: outside, real) }
 }
 
-/** The one it starts with, where a phone would look outside. */
+/** What there is until it's been asked once. */
 internal val TvSky = Sky.NIGHT
 
 /** [background] as a TV asks for it: always by night. */

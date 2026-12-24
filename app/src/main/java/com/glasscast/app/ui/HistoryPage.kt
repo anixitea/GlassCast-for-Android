@@ -1,5 +1,6 @@
 package com.glasscast.app.ui
 
+import com.glasscast.app.data.art
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -51,6 +52,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -170,8 +172,11 @@ internal fun HistoryPage(
     val collapse = rememberTitleCollapse(list)
     val pageHaze = rememberPageHaze()
     val pageGlass = com.glasscast.app.ui.liquid.rememberPageBackdrop(MaterialTheme.colorScheme.background)
-    // The light at the top, for the glass over the tubes to see behind them.
-    val light = remember { com.glasscast.app.ui.liquid.LiquidBackdrop() }
+    // Out here and not in the list, which drops what's scrolled off it: the tubes filled up again every time you came back to them.
+    val scope = rememberCoroutineScope()
+    val chart = remember { Chart(scope) }
+    val stand = remember(period, feedsByUrl, com.glasscast.app.data.ShowCovers.all) { Stand(period, feedsByUrl) }
+    LaunchedEffect(stand, counted) { if (counted) chart.show(stand) }
 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
@@ -185,7 +190,7 @@ internal fun HistoryPage(
         ) {
             item(key = "title", contentType = "title") {
                 Box {
-                    if (!hasPicture() && counted) PageLight(top.take(3).map { it.first.imageUrl }, awake = front, into = light)
+                    if (!hasPicture() && counted) PageLight(top.take(3).map { it.first.art }, awake = front)
                     Column {
                         Spacer(Modifier.statusBarsPadding().height(PageTitleTop))
                         Text(
@@ -203,6 +208,7 @@ internal fun HistoryPage(
                 Fold(open = !searching) {
                     Listening(
                         period = period,
+                        chart = chart,
                         onSpan = {
                             span = it
                             shift = 0
@@ -218,7 +224,6 @@ internal fun HistoryPage(
                         live = isPlaying,
                         awake = front,
                         streak = streak,
-                        light = light,
                         modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 26.dp)
                     )
                 }
@@ -244,8 +249,11 @@ internal fun HistoryPage(
                     text = when {
                         searching -> tr("No matches")
                         rows.isEmpty() -> tr("Nothing here yet")
+                        // The line at the top has said so already for a day with nothing in it.
+                        (period.bars.getOrNull(picked)?.listenedMs ?: period.totalMs) < 1_000L -> tr("Nothing played")
                         else -> tr("Nothing played that's still in your library")
                     },
+                    slim = counted && !searching,
                     modifier = Modifier.animateItem(placementSpec = null)
                 )
             }
@@ -356,19 +364,35 @@ private fun Fold(open: Boolean, content: @Composable () -> Unit) {
     ) { content() }
 }
 
-/** Nothing to show: a shape with the page's own symbol in it, and why. */
+/**
+ * Nothing to show: a shape with the page's own symbol in it, and why. [slim],
+ * one line of it, right under the chart: at its full size it stood down
+ * behind the mini player.
+ */
 @Composable
-private fun Nothing(text: String, modifier: Modifier = Modifier) {
+private fun Nothing(text: String, modifier: Modifier = Modifier, slim: Boolean = false) {
     val accent = MaterialTheme.colorScheme.primary
-    Column(modifier.fillMaxWidth().padding(horizontal = 40.dp, vertical = 44.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(contentAlignment = Alignment.Center) {
-            Canvas(Modifier.size(104.dp)) {
-                val path = androidx.compose.ui.graphics.Path()
-                cookie7Path(path, size.width / 2f, size.height / 2f, size.minDimension / 2f)
-                drawPath(path, accent.copy(alpha = 0.18f))
-            }
-            Icon(Icons.Outlined.History, contentDescription = null, tint = accent, modifier = Modifier.size(42.dp))
+    @Composable
+    fun Mark(across: Dp, symbol: Dp) = Box(contentAlignment = Alignment.Center) {
+        val pictured = hasPicture()
+        val ink = if (pictured) MaterialTheme.colorScheme.onBackground else accent
+        Canvas(Modifier.size(across)) {
+            val path = androidx.compose.ui.graphics.Path()
+            cookie7Path(path, size.width / 2f, size.height / 2f, size.minDimension / 2f)
+            drawPath(path, ink.copy(alpha = 0.16f))
         }
+        Icon(Icons.Outlined.History, contentDescription = null, tint = ink, modifier = Modifier.size(symbol))
+    }
+    if (slim) {
+        Row(modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Mark(48.dp, 21.dp)
+            Spacer(Modifier.width(14.dp))
+            Text(text, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
+        }
+        return
+    }
+    Column(modifier.fillMaxWidth().padding(horizontal = 40.dp, vertical = 44.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Mark(104.dp, 42.dp)
         Spacer(Modifier.height(18.dp))
         Text(text, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground, textAlign = TextAlign.Center)
     }
@@ -417,7 +441,7 @@ private fun SearchPill(query: String, onQuery: (String) -> Unit, color: Color, p
  * has none.
  */
 @Composable
-private fun PageLight(art: List<String>, awake: Boolean, into: com.glasscast.app.ui.liquid.LiquidBackdrop) {
+private fun PageLight(art: List<String>, awake: Boolean) {
     val liquid = LocalLiquid.current
     val sea = LocalSea.current
     if (liquid == null && sea == null) return
@@ -438,7 +462,7 @@ private fun PageLight(art: List<String>, awake: Boolean, into: com.glasscast.app
     Canvas(Modifier.layout { it, given ->
         val tall = it.measure(Constraints.fixed(given.maxWidth, given.maxWidth * 2))
         layout(given.maxWidth, 0) { tall.place(0, 0) }
-    }.liquidBackdrop(if (liquid != null) into else null)) {
+    }) {
         val w = size.width
         // Where each is, in screens' widths, and how far it reaches.
         val spots = listOf(Triple(0.10f, 0.10f, 1.15f), Triple(1.02f, 0.50f, 0.98f), Triple(0.22f, 1.00f, 0.92f))

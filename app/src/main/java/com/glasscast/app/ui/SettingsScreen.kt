@@ -1,9 +1,11 @@
 package com.glasscast.app.ui
 
+import com.glasscast.app.data.art
 import com.glasscast.app.ui.liquid.tonePiece
 import com.glasscast.app.ui.liquid.liquidBackdrop
 import com.glasscast.app.ui.liquid.liquidGlass
 import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Wallpaper
 import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material.icons.outlined.Podcasts
@@ -28,6 +30,8 @@ import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Opacity
 import androidx.compose.material.icons.outlined.ViewDay
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.LocalCafe
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
@@ -271,30 +275,12 @@ internal fun SettingsScreen(
                 SettingsGroup(null) {
                     SettingsNav(Icons.Outlined.Info, Badge.Gray, tr("About"), value = appVersion) { open(SettingsPage.ABOUT) }
                     GroupDivider()
-                        GroupRow(
-                            icon = Icons.Outlined.LocalCafe,
-                            color = Badge.Yellow,
-                            glyph = ChromeInk,
-                            label = tr("Buy Me a Coffee"),
-                            onClick = {
-                                runCatching {
-                                    context.startActivity(
-                                        android.content.Intent(
-                                            android.content.Intent.ACTION_VIEW,
-                                            android.net.Uri.parse(BUY_ME_A_COFFEE)
-                                        ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    )
-                                }
-                            },
-                            trailing = {
-                                Icon(
-                                    Icons.AutoMirrored.Outlined.OpenInNew,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        )
+                        LinkRow(Icons.Outlined.Public, Badge.Blue, tr("Website"), THE_GLASS_MAKER, THE_GLASS_MAKER.substringAfter("://"))
+                        GroupDivider()
+                        // Where to say what's wrong with it, or right.
+                        LinkRow(Icons.Outlined.ChatBubbleOutline, Badge.Teal, tr("Contact on X"), CONTACT, "@" + CONTACT.substringAfterLast('/'))
+                        GroupDivider()
+                        LinkRow(Icons.Outlined.LocalCafe, Badge.Yellow, tr("Buy Me a Coffee"), BUY_ME_A_COFFEE, glyph = ChromeInk)
                         // Only there after a crash (or a hang the system ended), and
                         // gone once sent. Sharing is the only way it leaves the device.
                         crashReport?.let { report ->
@@ -539,6 +525,9 @@ internal fun SettingsScreen(
                             checked = fullCover,
                             onChange = settings::setFullCover
                         )
+                        GroupDivider()
+                        // A cover of your own for any show (2.7.5), a page of its own.
+                        SettingsNav(Icons.Outlined.Image, Badge.Green, tr("Covers")) { open(SettingsPage.COVERS) }
                     }
                     // Haptics (2.6.5): off, or as hard as this phone needs.
                     // Some motors play the same tick far softer than others.
@@ -578,6 +567,7 @@ internal fun SettingsScreen(
             }
 
             SettingsPage.BACKGROUND -> Page(tr("Background"), back, backTo = tr("Appearance")) { BackgroundPage(settings, look) }
+            SettingsPage.COVERS -> Page(tr("Covers"), back, backTo = tr("Appearance")) { CoversPage(settings) }
 
             SettingsPage.PLAYBACK -> Page(tr("Playback"), back) {
                     SettingsGroup(null) {
@@ -909,6 +899,7 @@ private enum class SettingsPage(val parent: SettingsPage?) {
     MAIN(null),
     APPEARANCE(MAIN),
     BACKGROUND(APPEARANCE),
+    COVERS(APPEARANCE),
     PLAYBACK(MAIN),
     TRANSCRIPTS(MAIN),
     DOWNLOADS(MAIN),
@@ -1020,7 +1011,7 @@ private fun SettingsBackPill(to: String, onBack: () -> Unit, page: com.glasscast
 
 /** A row on the first page: what it opens, with its current value on the right where that helps. */
 @Composable
-private fun SettingsNav(icon: ImageVector, color: Color, label: String, value: String? = null, onClick: () -> Unit) {
+internal fun SettingsNav(icon: ImageVector, color: Color, label: String, value: String? = null, onClick: () -> Unit) {
     GroupRow(
         icon = icon,
         color = color,
@@ -1041,11 +1032,51 @@ private fun SettingsNav(icon: ImageVector, color: Color, label: String, value: S
     )
 }
 
+/** A way out of the app, to [url]. */
+@Composable
+private fun LinkRow(icon: ImageVector, color: Color, label: String, url: String, value: String? = null, glyph: Color = Color.White) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    GroupRow(
+        icon = icon,
+        color = color,
+        glyph = glyph,
+        label = label,
+        onClick = {
+            runCatching {
+                context.startActivity(
+                    android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            }
+        },
+        trailing = {
+            if (value != null) {
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+                Spacer(Modifier.width(8.dp))
+            }
+            Icon(
+                Icons.AutoMirrored.Outlined.OpenInNew,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    )
+}
+
 // ------------------------------------------------------------------ the parts
 
-/** The badge colors: Apple's system palette, which reads in light and dark alike. */
-/** Jonathan's Buy Me a Coffee page, from Settings > About. */
+/** Jonathan's site, his X, and his Buy Me a Coffee page: in Settings, and on TV in its About. (The X name has a capital I where you'd read an l.) */
+internal const val THE_GLASS_MAKER = "https://theglassmaker.github.io"
+internal const val CONTACT = "https://x.com/thegIassmaker"
 internal const val BUY_ME_A_COFFEE = "https://buymeacoffee.com/theglassmaker"
+
+/** The badge colors: Apple's system palette, which reads in light and dark alike. */
 
 /**
  * Under Skip ads: how many downloaded episodes it has listened through, the
@@ -1163,7 +1194,7 @@ internal fun SettingsGroup(
             .then(if (tokens != null) Modifier.border(0.75.dp, tokens.hairline, RoundedCornerShape(24.dp)) else Modifier)
     ) {
         // A layer of its own: over a picture it's drawn again as the page scrolls, and the rows aren't.
-        Box(Modifier.matchParentSize().graphicsLayer {}.cardOnPicture(MaterialTheme.colorScheme.surfaceContainerHigh, solid = true))
+        Box(Modifier.matchParentSize().graphicsLayer {}.cardOnPicture(MaterialTheme.colorScheme.surfaceContainerHigh, solid = true, corner = if (grouped) 28.dp else 24.dp))
         Column(Modifier.fillMaxWidth().graphicsLayer {}, content = content)
     }
 }
@@ -1285,72 +1316,6 @@ internal fun Chevron() {
         contentDescription = null,
         tint = MaterialTheme.colorScheme.onSurfaceVariant
     )
-}
-
-internal data class SegmentOption(val label: String, val icon: ImageVector? = null)
-
-/** Two or three choices as one capsule; the chosen one is filled. */
-@Composable
-internal fun Segmented(options: List<SegmentOption>, selected: Int, onSelect: (Int) -> Unit) {
-    val haptics = rememberHaptics()
-    // Sea Glass: a groove in the page, the chosen option a capsule of the
-    // accent's glass resting in it.
-    val tokens = com.glasscast.app.ui.seaglass.LocalSea.current
-    Row(
-        Modifier
-            .buttonGlass(
-                if (tokens != null) com.glasscast.app.ui.seaglass.quietFill(tokens)
-                else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-                CircleShape, ButtonGlass.Clear
-            )
-            .then(if (tokens != null) Modifier.border(0.75.dp, tokens.hairline, CircleShape) else Modifier)
-            .padding(3.dp)
-    ) {
-        options.forEachIndexed { index, option ->
-            val chosen = index == selected
-            val ink = when {
-                tokens != null && chosen -> tokens.brand.ink
-                chosen -> MaterialTheme.colorScheme.onPrimary
-                else -> MaterialTheme.colorScheme.onSurface
-            }
-            Row(
-                Modifier
-                    .then(
-                        if (tokens != null && chosen) {
-                            Modifier.seaGlass(
-                                pigment = tokens.brand,
-                                recipe = com.glasscast.app.ui.seaglass.GlassRecipe.Quiet,
-                                seed = 3 + index,
-                                dark = tokens.dark,
-                                ground = false
-                            )
-                        } else {
-                            Modifier
-                        }
-                    )
-                    .then(if (chosen && tokens == null) Modifier.buttonGlass(MaterialTheme.colorScheme.primary, CircleShape, ButtonGlass.Filled) else Modifier.clip(CircleShape))
-                    .clickable {
-                        if (!chosen) {
-                            haptics.play(Haptic.Select)
-                            onSelect(index)
-                        }
-                    }
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (option.icon != null) {
-                    Icon(option.icon, contentDescription = null, tint = ink, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(5.dp))
-                }
-                Text(
-                    text = option.label,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = ink,
-                    maxLines = 1
-                )
-            }
-        }
-    }
 }
 
 /*
@@ -1566,7 +1531,7 @@ private fun ShowNotifications(settings: Settings) {
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Artwork(url = feed.imageUrl, sizeDp = 32.dp, corner = 8.dp)
+                Artwork(url = feed.art, sizeDp = 32.dp, corner = 8.dp)
                 Spacer(Modifier.width(14.dp))
                 Text(
                     text = feed.title,

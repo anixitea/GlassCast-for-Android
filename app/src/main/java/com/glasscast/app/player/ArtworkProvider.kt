@@ -1,5 +1,6 @@
 package com.glasscast.app.player
 
+import com.glasscast.app.data.art
 import android.content.ContentProvider
 import android.content.ContentResolver
 import android.content.ContentValues
@@ -43,7 +44,7 @@ class ArtworkProvider : ContentProvider() {
     }
 
     private fun isKnown(app: GlassCastApp, url: String): Boolean =
-        app.feedStore.feeds.value.any { it.imageUrl == url } ||
+        app.feedStore.feeds.value.any { it.imageUrl == url || it.art == url } ||
             app.feedStore.episodes.value.values.any { list -> list.any { it.imageUrl == url } }
 
     override fun query(

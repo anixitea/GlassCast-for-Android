@@ -37,7 +37,7 @@ import kotlin.coroutines.resumeWithException
 /**
  * Sign in with Google, on. The Cloud project is published (in production, no
  * user cap: the one permission is non-sensitive), with its home page and
- * privacy policy at anixitea.github.io (site/ in this project). Off hides the
+ * privacy policy at theglassmaker.github.io (site/ in this project). Off hides the
  * Settings card and stops every sync, for if that ever has to be undone; the
  * backup file is separate either way (docs/DEVELOPMENT.md, "Google sign-in
  * setup").
@@ -98,6 +98,9 @@ sealed interface GoogleAuth {
  *    everywhere ([recordBookmarkDeleted]);
  *  - folders (2.1): each show's, and each folder's cover, whichever device
  *    chose last; Heard before dismissals from every device;
+ *  - covers chosen for shows (2.7.5): whichever device chose last. Each
+ *    picture is a file of its own, in a folder beside the library
+ *    ([syncCovers]);
  *  - settings and the queue: taken from the account once, on a phone's first
  *    sign-in, and kept per phone after that.
  * It runs on signing in, when the app opens or closes (SyncWorker), once a
@@ -358,6 +361,13 @@ class GoogleAccount(private val app: GlassCastApp) {
         com.glasscast.app.background.SyncWorker.enqueue(app)
     }
 
+    /** Something here is wanted on the other devices soon (a cover was chosen): syncs now, whatever syncSoon's wait. */
+    fun syncChanged() {
+        if (!GOOGLE_SIGN_IN) return
+        val s = _state.value
+        if (s.signedIn && !s.needsSignIn) com.glasscast.app.background.SyncWorker.enqueue(app)
+    }
+
     /** The background job's: about once a day. */
     suspend fun syncIfDue() {
         if (!GOOGLE_SIGN_IN) return
@@ -379,7 +389,9 @@ class GoogleAccount(private val app: GlassCastApp) {
                     val remote = existing.firstOrNull()?.let { download(token, it) }
                         ?: if (!tv.signedIn) legacyLibrary(context) else null
                     val firstTime = !prefs.getBoolean(KEY_SYNCED_ONCE, false)
-                    if (remote != null) merge(JSONObject(remote), firstTime)
+                    val library = remote?.let { JSONObject(it) }
+                    if (library != null) merge(library, firstTime)
+                    syncCovers(token, library?.optJSONArray("showCovers"))
                     // Nothing worth sending from a phone with no library and no
                     // account copy yet: that would only be an empty document.
                     if (remote != null || app.feedStore.feeds.value.isNotEmpty()) {
@@ -413,7 +425,7 @@ class GoogleAccount(private val app: GlassCastApp) {
      * unfollows and deletions, and (2.3) History and its listening time.
      */
     private suspend fun document(): String {
-        val root = JSONObject(app.backup.build())
+        val root = JSONObject(app.backup.build(pictures = false))
         root.put("kind", "library")
         val followed = readTimes(KEY_FOLLOWED)
         root.optJSONArray("shows")?.let { shows ->
@@ -497,7 +509,7 @@ class GoogleAccount(private val app: GlassCastApp) {
         // Folders: whichever device chose last; covers the same way, by
         // folder; Heard before dismissals from every device.
         store.restoreFolders(app.backup.savedFolders(remoteShows))
-        app.backup.restoreFolderExtras(remote)
+        app.backup.restoreFolderExtras(remote, pictures = false)
         val eps = remote.optJSONArray("episodes") ?: JSONArray()
         val progress = HashMap<String, SavedProgress>(eps.length())
         for (i in 0 until eps.length()) {
@@ -559,9 +571,49 @@ class GoogleAccount(private val app: GlassCastApp) {
         store.flushNow()
     }
 
+    /**
+     * The covers chosen for shows (ShowArt). The library says which picture is
+     * whose; the pictures are files in a folder of their own, so a sync only
+     * moves the ones that are new. Those go up before the library that names
+     * them does. One nothing here names any more is taken out once it's a few
+     * days old: a younger one can be another device's, whose library isn't up
+     * yet. With no cover ever chosen it asks for nothing.
+     */
+    private suspend fun syncCovers(token: String, remote: JSONArray?) {
+        val art = app.showArt
+        if ((remote == null || remote.length() == 0) && art.refs().length() == 0) return
+        // Drive only lists what GlassCast made itself, so every picture in it is one of these.
+        val there = list(token, "drive", "mimeType = 'image/jpeg' and trashed = false", 1000).filter { it.name.startsWith(ShowArt.PREFIX) }
+        val byName = there.associateBy { it.name }
+        art.merge(remote) { name -> byName[name]?.let { bytes("GET", "$API/files/${it.id}?alt=media", token).second } }
+        val here = art.pictures()
+        val missing = here.filterKeys { it !in byName }
+        if (missing.isNotEmpty()) {
+            val folder = coversFolder(token)
+            for ((name, file) in missing) {
+                val metadata = JSONObject()
+                    .put("name", name).put("mimeType", "image/jpeg").put("parents", JSONArray().put(folder))
+                    .put("description", "A podcast cover you chose in GlassCast.")
+                create(token, metadata, "image/jpeg", withContext(Dispatchers.IO) { file.readBytes() })
+            }
+        }
+        val old = System.currentTimeMillis() - 3 * DAY_MS
+        there.filter { it.name !in here && (it.name.removeSuffix(".jpg").substringAfterLast('-').toLongOrNull() ?: Long.MAX_VALUE) < old }
+            .forEach { runCatching { call("DELETE", "$API/files/${it.id}", token) } }
+    }
+
+    /** The folder the covers are in, in My Drive. It's made the first time there's one to keep. */
+    private suspend fun coversFolder(token: String): String {
+        val folder = "application/vnd.google-apps.folder"
+        list(token, "drive", "name = '$COVERS_FOLDER' and mimeType = '$folder' and trashed = false", 1).firstOrNull()?.let { return it.id }
+        val metadata = JSONObject().put("name", COVERS_FOLDER).put("mimeType", folder)
+            .put("description", "The podcast covers you chose in GlassCast, so your other phones and your TV have them too.")
+        return JSONObject(call("POST", "$API/files?fields=id", token, metadata.toString().toByteArray()).second).optString("id")
+    }
+
     // ------------------------------------------------------------------ REST
 
-    private data class RemoteFile(val id: String, val modifiedTime: String)
+    private data class RemoteFile(val id: String, val modifiedTime: String, val name: String)
 
     /**
      * The account's library files, newest first (normally one). `drive.file`
@@ -572,12 +624,12 @@ class GoogleAccount(private val app: GlassCastApp) {
 
     private suspend fun list(token: String, spaces: String, query: String, size: Int): List<RemoteFile> {
         val q = URLEncoder.encode(query, "UTF-8")
-        val fields = URLEncoder.encode("files(id,modifiedTime)", "UTF-8")
+        val fields = URLEncoder.encode("files(id,name,modifiedTime)", "UTF-8")
         val (_, body) = call("GET", "$API/files?spaces=$spaces&q=$q&fields=$fields&orderBy=modifiedTime%20desc&pageSize=$size", token)
         val files = JSONObject(body).optJSONArray("files") ?: JSONArray()
         return (0 until files.length()).mapNotNull { i ->
             val f = files.optJSONObject(i) ?: return@mapNotNull null
-            RemoteFile(f.optString("id"), f.optString("modifiedTime"))
+            RemoteFile(f.optString("id"), f.optString("modifiedTime"), f.optString("name"))
         }
     }
 
@@ -604,6 +656,12 @@ class GoogleAccount(private val app: GlassCastApp) {
             put("mimeType", "application/json")
             put("description", "GlassCast keeps your shows, progress, bookmarks and history here so they follow you to your other phones and your TV.")
         }
+        val newId = create(token, metadata, "application/json; charset=UTF-8", json.toByteArray())
+        old.filter { it.id != newId }.forEach { f -> runCatching { call("DELETE", "$API/files/${f.id}", token) } }
+    }
+
+    /** Makes a file of [content], described by [metadata]. Returns its id. */
+    private suspend fun create(token: String, metadata: JSONObject, type: String, content: ByteArray): String {
         val boundary = "glasscast" + UUID.randomUUID().toString().replace("-", "")
         val body = ByteArrayOutputStream().apply {
             fun line(s: String) = write((s + "\r\n").toByteArray())
@@ -612,9 +670,9 @@ class GoogleAccount(private val app: GlassCastApp) {
             line("")
             line(metadata.toString())
             line("--$boundary")
-            line("Content-Type: application/json; charset=UTF-8")
+            line("Content-Type: $type")
             line("")
-            write(json.toByteArray())
+            write(content)
             write("\r\n".toByteArray())
             line("--$boundary--")
         }.toByteArray()
@@ -622,18 +680,26 @@ class GoogleAccount(private val app: GlassCastApp) {
             "POST", "$UPLOAD/files?uploadType=multipart&fields=id", token,
             body = body, contentType = "multipart/related; boundary=$boundary"
         )
-        val newId = JSONObject(created).optString("id")
-        old.filter { it.id != newId }.forEach { f -> runCatching { call("DELETE", "$API/files/${f.id}", token) } }
+        return JSONObject(created).optString("id")
     }
 
-    /** One request. Returns the status and the body; throws on anything but 2xx. */
+    /** One request. Returns the status and the body as text; throws on anything but 2xx. */
     private suspend fun call(
         method: String,
         url: String,
         token: String,
         body: ByteArray? = null,
         contentType: String? = null
-    ): Pair<Int, String> = withContext(Dispatchers.IO) {
+    ): Pair<Int, String> = bytes(method, url, token, body, contentType).let { (code, it) -> code to String(it, Charsets.UTF_8) }
+
+    /** The same, for a picture. */
+    private suspend fun bytes(
+        method: String,
+        url: String,
+        token: String,
+        body: ByteArray? = null,
+        contentType: String? = null
+    ): Pair<Int, ByteArray> = withContext(Dispatchers.IO) {
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = method
             connectTimeout = 15_000
@@ -650,9 +716,9 @@ class GoogleAccount(private val app: GlassCastApp) {
             val code = conn.responseCode
             if (code == 401) throw Unauthorized()
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val text = stream?.use { String(it.readBytes(), Charsets.UTF_8) }.orEmpty()
+            val got = stream?.use { it.readBytes() } ?: ByteArray(0)
             if (code !in 200..299) error("Drive $code")
-            code to text
+            code to got
         } finally {
             conn.disconnect()
         }
@@ -664,6 +730,7 @@ class GoogleAccount(private val app: GlassCastApp) {
         const val API = "https://www.googleapis.com/drive/v3"
         const val UPLOAD = "https://www.googleapis.com/upload/drive/v3"
         const val FILE_NAME = "GlassCast library.json"
+        const val COVERS_FOLDER = "GlassCast covers"
         const val LEGACY_FILE_NAME = "glasscast-library.json"
         const val KEY_SIGNED_IN = "signed_in"
         const val KEY_NAME = "name"
