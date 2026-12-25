@@ -75,7 +75,7 @@ show, and GlassTV's news.
     only for this) or is typed in.
 - *The menus* have Download next to Transcribe, simple or full, and This and
   Earlier only in the full one on a show's page.
-- *The address.* The GitHub account is theglassmaker now (it was anixitea), so
+- *The address.* The GitHub account is theglassmaker now, so
   the update source, the website and the links in Settings are too. GitHub
   sends the old repository's address on to the new one, which is how 2.7 and
   older find this.
