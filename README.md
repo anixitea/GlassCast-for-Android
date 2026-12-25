@@ -182,6 +182,10 @@ Google Sans is a trademark of Google; GlassCast isn't affiliated with Google.
 The Sea Glass look sets its text in [Figtree](https://github.com/erikdkennedy/figtree)
 by Erik Kennedy, also under the SIL Open Font License (see FIGTREE-OFL.txt).
 
+The Material Glass look started from [Rikin Marfatia](https://x.com/heyrikin)'s
+[Material Glass](https://github.com/Rahkeen/MaterialGlass), his blend of
+Material 3 Expressive and glass. GlassCast has its own code for it.
+
 Most of the Material Glass look's symbols
 are [Material Symbols](https://github.com/google/material-design-icons) by
 Google, used under the Apache License 2.0 (see MATERIAL-SYMBOLS-LICENSE.txt).
